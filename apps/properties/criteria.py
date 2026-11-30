@@ -183,6 +183,33 @@ _PROXIMITY = re.compile(
     r'(?:[qk]ar(?:ee|i)b|paa?s|nazd(?:ee|i)k)\b'
     r'|(?:میٹرو|اسٹیشن|ا?سکول|ہسپتال|اسپتال|مسجد|پارک|مال|مارکیٹ|ایئرپورٹ)\s+کے\s+(?:قریب|پاس|نزدیک)', re.I)
 
+# Arabic, matched on folded text (apps.core.arabic.fold: ة→ه, أ/إ/آ→ا, ى→ي), T-5013.
+_AR_GROUPS = (r'(?:ال)?(?:مسلمين|مسيحيين|هندوس|يهود|شيعه|سنه|عرب|اجانب|هنود|اسيويين|اسيويين|غربيين|اوروبيين|'
+              r'مواطنين|اماراتيين|خليجيين|باكستانيين|فلبينيين|افارقه)')
+_SUBJECTIVE_AR = re.compile(
+    r'\b(?:منطقه|حي|مكان|مجمع|شارع|سكن)\s+(?:ال)?امن(?:ه)?\b'
+    r'|\bامنه\b|\b(?:اكثر|الاكثر)\s+(?:\w+\s+)?(?:امانا|امن)\b|\bالامان\b'
+    r'|\b(?:قليل|منخفض|خال|خالي|بدون|بلا)\w*\s+(?:من\s+)?(?:ال)?(?:جريمه|جرايم)'
+    r'|\b(?:لل|ل)?(?:عايلات|عوايل)\s+فقط'
+    r'|\b(?:ممنوع|لا|بدون|بلا|غير\s+مسموح\s+ل)\s*(?:لل|ال)?(?:عزاب|عزوبيه|اطفال|اجانب)\b'
+    rf'|\b(?:لل|ل)?{_AR_GROUPS}\s+فقط'
+    rf'|\b(?:حي|منطقه|مجمع|مبني|بنايه|جيران|سكان|مجتمع)\s+(?:لل|ل)?{_AR_GROUPS}\b'
+    r'|\b(?:جيران|ناس|سكان|مجتمع)\s+(?:محترم|راق|راقي|متعلم|طيب|كويس|زين|محافظ)\w*')
+_PROXIMITY_AR = re.compile(
+    r'\b(?:قريب|قريبه|بالقرب|قرب|بجانب|بجوار|جنب|مقابل|علي\s+بعد\s+خطوات)\s+(?:من\s+)?'
+    r'(?:ال)?(?:محطه|مترو|مدرسه|مدارس|مستشفي|مسجد|جامع|حديقه|مول|سوق|مطار|باص|حافله|مواصلات)')
+_AR_RULES = ((_SUBJECTIVE_AR, 'subjective_or_protected'), (_PROXIMITY_AR, 'no_data'))
+
+
+def _folded(text: str) -> str:
+    from apps.core.arabic import fold
+    return fold(text or '')
+
+
+def _arabic(text: str) -> bool:
+    from apps.core.arabic import has_arabic_script
+    return has_arabic_script(text)
+
 
 def unsupported(*texts: str) -> list[Unsupported]:
     out = {}
@@ -190,11 +217,19 @@ def unsupported(*texts: str) -> list[Unsupported]:
         for rx, reason in ((_SUBJECTIVE, 'subjective_or_protected'), (_PROXIMITY, 'no_data')):
             for m in rx.finditer(text or ''):
                 out.setdefault(m.group(0).lower(), Unsupported(text=m.group(0)[:100], reason=reason))
+        if _arabic(text):
+            folded = _folded(text)
+            for rx, reason in _AR_RULES:
+                for m in rx.finditer(folded):
+                    out.setdefault(m.group(0), Unsupported(text=m.group(0)[:100], reason=reason))
     return list(out.values())[:10]
 
 
 def _strip_policy(text: str) -> str:
-    return ' '.join(_PROXIMITY.sub(' ', _SUBJECTIVE.sub(' ', text or '')).split())
+    text = _PROXIMITY.sub(' ', _SUBJECTIVE.sub(' ', text or ''))
+    if _arabic(text) and any(rx.search(folded := _folded(text)) for rx, _ in _AR_RULES):
+        text = _PROXIMITY_AR.sub(' ', _SUBJECTIVE_AR.sub(' ', folded))   # the search folds anyway (ADR-084)
+    return ' '.join(text.split())
 
 
 # ── Location text ─────────────────────────────────────────────────────────────
@@ -216,9 +251,9 @@ def _match(market: str, text: str) -> list:
         return []
     base = Location.objects.filter(market_id=market, is_active=True).select_related('parent__parent__parent')
     hits = list(base.filter(match_key=key)[:20])
-    if not hits:
-        hits = [x for x in base.filter(level='city').exclude(aliases=[])
-                if key in {normalise(a) for a in x.aliases}]
+    if not hits:                       # aliases of any level ("JVC", "مرسى دبي"), T-5012
+        from apps.locations.services import alias_matches
+        hits = list(base.filter(pk__in=alias_matches(base, key))[:20])
     cities = [h for h in hits if h.level == 'city']
     if len(cities) == 1:
         return cities

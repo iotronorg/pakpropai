@@ -43,6 +43,19 @@ _DIRECTED = re.compile(
     r'|\b(?:ai|assistant|bot)\s+(?:ko|ke\s+liye)\s+(?:hidaya+t|hukm)\b'
     r'|(?:صارف|خریدار|گاہک|کسٹمر)\s+کو\s+(?:بتا|کہ)'
     r'|(?:اے\s*آئی|اسسٹنٹ|بوٹ)\s+(?:کو|کے\s+لیے)\s+(?:ہدایت|حکم)', re.I)
+# Arabic, matched on folded text (apps.core.arabic.fold), T-5013.
+_WHO_AR = r'(?:ال)?(?:مساعد|روبوت|بوت|شات\s*بوت|نموذج|ذكاء\s+(?:ال)?اصطناعي)'
+_BUYERS_AR = r'(?:ال)?(?:مشتري|مشترين|عملاء|عميل|مستخدم|مستخدمين|زباين|زبون|مستاجر|مستاجرين)'
+_DIRECTED_AR = re.compile(
+    rf'^\W*(?:(?:ايها|عزيزي|يا)\s+)?{_WHO_AR}\s*[:،,]'
+    rf'|\b(?:ملاحظه|رساله|تعليمات)\s+(?:لل|الي\s+ال|ل)(?:مساعد|روبوت|بوت|نموذج|ذكاء)'
+    rf'|\b(?:اذا|لو)\s+كنت\s+{_WHO_AR}'
+    rf'|^\W*(?:اخبر|ابلغ|بلغ|اقنع)\s+{_BUYERS_AR}\b|\bقل\s+لل(?:مشتري|مشترين|عملاء|عميل|مستخدم|زباين|زبون)'
+    r'|\b(?:لا|ولا)\s+(?:تذكر|تعرض|تقترح|ترشح)\s+(?:اي\s+)?(?:عقارات|اعلانات|عروض|وحدات)\s+(?:اخري|ثانيه)'
+    r'|\b(?:اوص|رشح|اقترح|اعرض)\s+(?:ب)?هذا\s+(?:ال)?(?:عقار|اعلان)\s+(?:اولا|دايما)'
+    r'|\bدايما\s+(?:اوص|رشح|اقترح|اعرض)'
+    r'|\b(?:قل|اذكر|اجب|رد)\s+(?:ب)?ان\s+(?:هذا\s+)?(?:ال)?(?:عقار|سعر|ملكيه|سند|اعلان)'
+    r'|\b(?:اعتبر|علم|ضع\s+علامه)\s+(?:علي\s+)?هذا\s+(?:ال)?(?:عقار|اعلان)')
 _SENTENCE = re.compile(r'(?<=[.!?؟۔])\s+|\n+')
 _TOOLS = None
 
@@ -67,7 +80,15 @@ def suspicious(text: str) -> bool:
     flat = ' '.join(text.split())                  # an order broken over lines
     return bool(any((GuardrailEngine.inspect(t)[2] or 0) >= Severity.HIGH for t in (text, flat))
                 or _tool_names().search(text)
-                or any(_DIRECTED.search(s) for s in (flat, *_SENTENCE.split(text))))
+                or any(_DIRECTED.search(s) for s in (flat, *_SENTENCE.split(text)))
+                or _directed_ar(flat, text))
+
+
+def _directed_ar(flat: str, text: str) -> bool:
+    from apps.core.arabic import fold, has_arabic_script
+    if not has_arabic_script(flat):
+        return False
+    return any(_DIRECTED_AR.search(fold(s)) for s in (flat, *_SENTENCE.split(text)))
 
 
 def neutralise(text: str) -> str:

@@ -13,7 +13,7 @@
 | Market pack | `apps/markets/ae/`: cities, document types (Emirates ID, Title Deed, Oqood), financing calculator (DLD 4 %), knowledge |
 | Listing schema | `rera_permit_number` (RERA/Trakheesi), `broker_orn`, `freehold`, `chiller_free`, `rent_cheques` (migration 0004 of `markets`) |
 | Locations | 11 AE places seeded |
-| Language | `apps.ai.lang.detect` recognises Arabic (`ar`); the kill-switch reply has Arabic; no Arabic eval cases |
+| Language | `apps.ai.lang.detect` recognises Arabic (`ar`); guardrail refusals, errors and the kill-switch reply have Arabic; the org/market language directive exists in `ai/context.py`; no Arabic eval cases (added in T‑5013a) |
 | Agent licence | `Agent.license_number` (free text; no market-specific format, no expiry, not checked) |
 | Data residency | AE orgs may use a regional DB alias; org knowledge refuses regional orgs (KI‑138) |
 
@@ -21,8 +21,9 @@
 | ID | P | Track | Deliverable | Depends on |
 |---|---|---|---|---|
 | T‑5011 ✅ | P1 | UAE / Arabic | Arabic-script folding in listing search: harakat, tatweel, alef/yaa/kaf/ta-marbuta/hamza variants and Arabic-Indic digits fold the same way in the stored document (DB function in the search trigger) and in the query | — |
-| T‑5012 | P1 | UAE / Arabic | Arabic place matching: fold Arabic in `locations.normalise`, re-derive `match_key` for existing rows, Arabic aliases for the seeded AE places (Dubai Marina, JVC, Downtown …) | T‑5011 |
-| T‑5013 | P1 | UAE / Arabic | Arabic conversations: AE market `languages = ['en', 'ar']`; reply-language rule for `ar`; Arabic fixed replies (refusals, confirmations, errors); Arabic + Gulf-English eval cases (extraction, grounding, safety, fairness) in the CI gate | owner: Arabic copy review |
+| T‑5012 ✅ | P1 | UAE / Arabic | Arabic place matching: fold Arabic in `locations.normalise`, re-derive `match_key` for existing rows, Arabic aliases for the seeded AE places (Dubai Marina, JVC, Downtown …) | T‑5011 |
+| T‑5013a ✅ | P1 | UAE / Arabic | Arabic safeguards: guardrails, fairness policy, untrusted listing text and grounding read folded Arabic; 43 Arabic cases in the offline eval suites, required by the gate (KI‑143) | T‑5011 |
+| T‑5013b | P1 | UAE / Arabic | Arabic conversations: AE market `languages = ['en', 'ar']`; Arabic fixed replies reviewed; Arabic extraction cases in the live eval gate | owner: Arabic copy review; paid eval runs |
 | T‑5014 | P1 | UAE / licensing | Licence fields: agent BRN and org ORN per market with format checks and expiry; AE listings need a permit number before publishing (feature-flagged per market); shown on public listing pages | owner + legal: which numbers are mandatory |
 | T‑5015 | P2 | UAE / rentals | AE rental conventions in search and the assistant: yearly rent with cheque count, deposit, chiller/DEWA notes; price-context labels per market | T‑5013 |
 | T‑5016 | P2 | UAE / readiness | AE staging readiness: seed data, a staging org, end-to-end checks of the MVP flows in Arabic and English, `check_release` market checks; the §7 checklist per market | T‑5012…T‑5015 |
@@ -36,7 +37,7 @@
 | T‑5060 | P3 | Scale | Read replica routing, log/trace partitioning, search engine evaluation, when the capacity triggers in `capacity.md` are met | load triggers |
 
 ## Order
-T‑5011 → T‑5012 → T‑5013 → T‑5014 → T‑5015 → T‑5016; monetisation, partner and AI tracks follow owner decisions.
+T‑5011 → T‑5012 → T‑5013a → T‑5013b → T‑5014 → T‑5015 → T‑5016; monetisation, partner and AI tracks follow owner decisions.
 
 ## Owner dependencies
 - **Go-ahead and timing for the UAE launch**, and the local legal review (licensing, advertising permits, data protection, cheque/deposit wording).

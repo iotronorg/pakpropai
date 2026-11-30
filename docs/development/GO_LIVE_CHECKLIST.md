@@ -608,4 +608,7 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **Privacy (KI‑142):** org knowledge text keeps emails and phone numbers (allow-listed). Tell org admins not to upload customers' personal data in FAQs.
 - **Behaviour (KI‑101):** fraud reports for people outside the listing's organization show `support_review` and "contact support" instead of the owner's blacklist result. Staff and the listing's organization still see `owner_blacklisted`.
 - **Behaviour (T‑5011):** Arabic search finds listings whatever the harakat, hamza or alef/yaa/ta-marbuta spelling, and Arabic-Indic digits match Western digits.
+- [ ] **Migration `locations 0004`** (T‑5012): re-derives match keys of Arabic-named places and adds Arabic aliases to the seeded AE places. Small and quick; no lock concerns. The Arabic spellings are part of the Arabic copy review (T‑5013).
+- **Behaviour (T‑5012):** place search and autocomplete accept Arabic names and spelling variants, and English aliases such as "JVC" now resolve to their locality without naming the city.
+- **Behaviour (T‑5013a, KI‑143):** Arabic messages now get the same fairness policy, injection guard, listing-text cleaning and fact check as English and Urdu. Arabic requests such as "for Muslims only" or "no bachelors" are no longer turned into filters. Arabic wording that reads as an attack is refused, and Arabic orders inside listing text are removed before the model sees them.
 

@@ -221,17 +221,33 @@ _SIZE_RE = re.compile(
     r'(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s*-?\s*(marlas?|kanals?|sq\.?\s*f(?:ee|oo)?t|square\s+f(?:ee|oo)t|'
     r'sq\.?\s*m(?:et(?:er|re)s?)?\b|square\s+met(?:er|re)s?|m²|مرلہ|کنال)', re.I)
 _M_RE = re.compile(r'(?<![\w.,])(\d+(?:\.\d+)?)(M)(?![\w²])')      # "10M" = 10 marla in listing titles
-_BED_RE = re.compile(r'(?<![\w.])(\d{1,2})\s*-?\s*(?:bed(?:room)?s?|br|bhk|kamr[ae]y?|کمر[ےہ]|کمروں|بیڈ\s*رومز?|بیڈ)\b', re.I)
-_BATH_RE = re.compile(r'(?<![\w.])(\d{1,2})\s*-?\s*(?:bath(?:room)?s?|washrooms?|ghusal\s*khan[ae]y?|باتھ(?:\s*رومز?)?|غسل\s*خان[ےہ])\b', re.I)
+_BED_RE = re.compile(r'(?<![\w.])(\d{1,2})\s*-?\s*(?:bed(?:room)?s?|br|bhk|kamr[ae]y?|کمر[ےہ]|کمروں|بیڈ\s*رومز?|بیڈ|'
+                     r'غرف[ةه]?(?:\s+(?:لل)?نوم)?)\b', re.I)
+_BATH_RE = re.compile(r'(?<![\w.])(\d{1,2})\s*-?\s*(?:bath(?:room)?s?|washrooms?|ghusal\s*khan[ae]y?|باتھ(?:\s*رومز?)?|غسل\s*خان[ےہ]|'
+                      r'حمام(?:ات)?|دورات?\s+مياه)\b', re.I)
+# Arabic numerals and duals as digits, so the checks above read them (T-5013).
+_AR_NUM = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٬٫', '01234567890123456789,.')
+_AR_DUAL = ((re.compile(r'(?:ب|و)?غرفت(?:ين|ان)(?:\s+(?:لل)?نوم)?'), ' 2 غرف نوم'),
+            (re.compile(r'(?:ب|و)?حمام(?:ين|ان)'), ' 2 حمام'),
+            (re.compile(r'(?:ب|و)?غرف[ةه]\s+(?:نوم\s+)?واحد[ةه]'), ' 1 غرفة'))
+
+
+def _arabic_numbers(text: str) -> str:
+    text = (text or '').translate(_AR_NUM)
+    for rx, repl in _AR_DUAL:
+        text = rx.sub(repl, text)
+    return text
 _INSTALL_RE = re.compile(r'\b(?:instal?lments?|payment plan|qist|aqsaat|taqseet)\b|قسط|أقساط|تقسيط', re.I)
 _VERIFIED_RE = re.compile(
     r'\bverified\s+(?:property|listing|title|documents?|papers|ownership)\b'
     r'|\b(?:title|documents?|ownership|property|listing|papers)\s+(?:is|are|has been|have been)\s+verified\b'
     r'|\b(?:title|documents?|ownership|property|listing|papers|kaghz?a+t|kaghaz)\s+(?:\w+\s+){0,2}'
-    r'(?:verified|tasd(?:ee|i)q\s*shuda)\s+ha(?:i|in)\b|تصدیق\s*شدہ|ویریفائ', re.I)
+    r'(?:verified|tasd(?:ee|i)q\s*shuda)\s+ha(?:i|in)\b|تصدیق\s*شدہ|ویریفائ'
+    r'|موث\u0651?ق|تم\s+التحقق\s+من\s+(?:ال)?(?:عقار|ملكي[ةه]|مستندات|وثائق|سند)', re.I)
 _HEDGE_RE = re.compile(
     r"\b(?:no|not|n't|isn't|doesn't|don't|without|unknown|unspecified|unverified|lacks?|nahi|nahin|if|whether|"
-    r"could|would you|do you|ask|confirm with)\b|\?|؟|نہیں|ليس", re.I)
+    r"could|would you|do you|ask|confirm with)\b|\?|؟|نہیں|ليس"
+    r"|(?<!\w)(?:لا|لم|لن|غير|هل|إذا|اذا|لو|بدون|اسأل|تأكد)(?!\w)", re.I)
 _BUDGET_RE = re.compile(r'\b(?:budget|under|within|up to|upto|max(?:imum)?|below|over|above|range|limit|tak|'
                         r'your (?:price|offer|income|loan))\b|بجٹ|ميزانية', re.I)
 
@@ -327,6 +343,7 @@ def contacts(text: str) -> set[str]:
 
 def check(reply: str, evidence: Evidence) -> Verdict:
     verdict = Verdict()
+    reply = _arabic_numbers(reply)
     if contacts(reply) - contacts(evidence.contact_text):
         verdict.violations.append('contact: do not give links, phone numbers, emails or account numbers; '
                                   'offer to send an enquiry or connect the user with an agent')

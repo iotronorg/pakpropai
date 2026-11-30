@@ -22,7 +22,7 @@ class LocationListView(generics.ListAPIView):
         OpenApiParameter('market', str, description='Two-letter market code'),
         OpenApiParameter('parent', int, description='Direct children of this location'),
         OpenApiParameter('level', str, enum=Location.Level.values),
-        OpenApiParameter('q', str, description='Name/alias prefix (normalised), at least 2 characters'),
+        OpenApiParameter('q', str, description='Name or alias prefix (normalised; Arabic spelling variants fold), at least 2 characters'),
         OpenApiParameter('include_unverified', bool, description='Staff only'),
     ])
     def get(self, request, *args, **kwargs):
@@ -45,5 +45,7 @@ class LocationListView(generics.ListAPIView):
             key = normalise(q)
             if len(key) < 2:
                 raise ValidationError({'q': 'At least 2 characters.'})
-            qs = qs.filter(match_key__startswith=key)
+            from django.db.models import Q
+            from .services import alias_matches
+            qs = qs.filter(Q(match_key__startswith=key) | Q(pk__in=alias_matches(qs, key, prefix=True)))
         return qs.order_by('path')

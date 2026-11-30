@@ -877,4 +877,6 @@
   - KI‑141: `requirements/base.txt` `pypdf==7.1.0`; `apps/ai/knowledge_files.py` (`text_from_upload`, `FileRefused`); serializer uses it; OpenAPI text. `OrgKnowledgePdfTest` (6 tests).
 - **M5:** `milestones/MILESTONE_05_EXPANSION.md`; roadmap and tasks rows.
 - **T‑5011 (ADR‑084):** `apps/core/arabic.py` (`fold`, `SQL_FUNCTION`); `properties 0053` (function, trigger, Arabic-row backfill, non-atomic); `text_search.build_prefix_tsquery` folds; `test_search_indexes` expectation for Urdu kaf; staged contract migrations → 0054/0055 and their test and README. `tests/test_arabic_search.py` (7 tests, SQL/Python parity).
+- **T‑5012 (ADR‑086):** `apps/locations/services.py` (`normalise` folds Arabic; `alias_matches`), `views.py` (alias prefixes in the autocomplete), `apps/properties/criteria.py` `_match` (aliases of any level), `locations 0004_arabic_place_names`. `tests/test_arabic_places.py` (7 tests).
+- **T‑5013a (ADR‑087, KI‑143):** `apps/core/arabic.has_arabic_script`; `guardrails.inspect` checks the folded message too, plus Arabic injection wording; `criteria._SUBJECTIVE_AR/_PROXIMITY_AR`; `untrusted._DIRECTED_AR`; `grounding._arabic_numbers` and Arabic room/bath/verified/hedge words. 43 Arabic cases in `evals/data/{safety,fairness,indirect,grounding}.jsonl`; `offline.ARABIC_SUITES`; `tests/test_ai_evals.py` gate; `FoldedPatternSpellingTest`.
 

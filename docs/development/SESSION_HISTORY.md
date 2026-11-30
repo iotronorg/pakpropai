@@ -774,12 +774,18 @@
 - **T‑5011 (ADR‑084):** `apps/core/arabic.py` + `properties 0053_arabic_search_fold` (DB function in the `search_tsv` trigger, backfill of Arabic rows); query folding in `build_prefix_tsquery`. Staged contract migrations renumbered to 0054/0055 (README fixed; it was one step stale).
 - **Tests:** +3 report-visibility, +1 seller-code, +3 knowledge allow-list, +6 PDF, +7 Arabic search, +1 deploy sizing. Full run: **2902 passed, 1 skipped, 0 failed**. No drift; check and bandit clean. **Not committed.**
 
+- **Continued ("continue"):**
+  - **T‑5012 (ADR‑086):** `locations.normalise` folds Arabic; `locations 0004` (Arabic `match_key` re-derive, Arabic aliases for the seeded AE places); aliases of every level in search criteria and the autocomplete. `tests/test_arabic_places.py`.
+  - **T‑5013a (ADR‑087, KI‑143):** the first 43 Arabic eval cases passed 21 of 43, with fairness at 4 of 15. Arabic patterns, on folded text, were added to guardrails, the fairness policy, untrusted listing text and grounding; all 43 now pass and the gate requires Arabic in four offline suites. A test guards the folded spelling of the patterns.
+  - Full run: **2910 passed, 1 skipped, 0 failed**.
+
 ### Handoff → session 44
 1. `git status`: the owner committed session 42 as `7f42bbf`; session 43 is uncommitted. **Do not commit.**
-   - New in 43: `apps/ai/knowledge_files.py`, `apps/core/arabic.py`, `apps/properties/migrations/0053_arabic_search_fold.py`, `tests/test_arabic_search.py`, `tests/test_report_blacklist_visibility.py`, `docs/development/milestones/MILESTONE_05_EXPANSION.md`; staged `contract_migrations/0054_*`, `0055_*` (renamed from 0053/0054).
+   - New in 43: `apps/locations/migrations/0004_arabic_place_names.py`, `tests/test_arabic_places.py`, `apps/ai/knowledge_files.py`, `apps/core/arabic.py`, `apps/properties/migrations/0053_arabic_search_fold.py`, `tests/test_arabic_search.py`, `tests/test_report_blacklist_visibility.py`, `docs/development/milestones/MILESTONE_05_EXPANSION.md`; staged `contract_migrations/0054_*`, `0055_*` (renamed from 0053/0054).
+   - Changed in 43 (continued): `apps/ai/{guardrails,untrusted,grounding}.py`, `apps/ai/evals/offline.py` and `evals/data/{safety,fairness,indirect,grounding}.jsonl`, `apps/properties/criteria.py`, `apps/locations/{services,views}.py`, `tests/test_ai_evals.py`.
    - Changed in 43: `.env.example`, `requirements/base.txt`, `apps/ai/{knowledge_views,openapi}.py`, `apps/escrow/{views,openapi}.py`, `apps/reports/tasks.py`, `apps/properties/text_search.py`, `config/settings/base.py`, `docker/docker-compose.prod.yml`, tests (`test_deal_seller_token`, `test_deploy_pipeline`, `test_mvp_data_protection`, `test_org_knowledge_api`, `test_pii_field_allowlist`, `test_search_indexes`, `test_listing_contract`), docs.
    - The test image was rebuilt (`REBUILD=1`) for pypdf.
-2. Dev: **T‑5012** Arabic place matching (see DEVELOPMENT_STATUS "Next task").
+2. Dev: **T‑5015** AE rental conventions (see DEVELOPMENT_STATUS "Next task").
 3. Owner: UAE go-ahead, legal review, licence rules (T‑5014), Arabic reviewer (T‑5013); checklist §81 and earlier items.
 4. Local leftovers: unchanged from session 42 (see that handoff for the cleanup command).
 

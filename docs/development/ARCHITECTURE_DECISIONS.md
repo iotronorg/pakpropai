@@ -1383,3 +1383,19 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Blacklist line (KI‑101):** `_content_fraud_check` returns `owner_blacklisted` only to staff and members of the listing's organization; others get `support_review` and a "contact support before you pay" line. The PDF prints only keys present, so the detail never reaches it for other requesters.
 - **Server sizing:** Postgres (`PG_SHARED_BUFFERS`, `PG_EFFECTIVE_CACHE_SIZE`, `PG_WORK_MEM`, `PG_MAINTENANCE_WORK_MEM`, `PG_MAX_CONNECTIONS`) and gunicorn (`GUNICORN_WORKERS`, `GUNICORN_THREADS`) come from `.env`; unset means Postgres's defaults and gunicorn 2×8. Values per host are in `capacity.md`.
 
+### ADR‑086 — Arabic place matching (T‑5012, M5, session 43)
+- `locations.services.normalise` folds Arabic script first (`apps.core.arabic.fold`, ADR‑084), so `match_key` and every alias comparison treat hamza, alef, yaa, ta-marbuta, harakat and Arabic-Indic digit variants as one spelling. Latin keys are unchanged (`'D.H.A Ph-05'` → `'dha phase 5'`).
+- Migration `locations 0004` re-derives `match_key` only for names with Arabic script and appends Arabic aliases to the 11 seeded AE nodes (idempotent; reverse removes only those aliases). The spellings wait for the owner's Arabic reviewer (T‑5013).
+- **Aliases at every level:** search criteria (`criteria._match`) used aliases only for cities; now any level, so "JVC" or "مرسى دبي" resolves to its locality without a city. The autocomplete (`/api/v1/locations/?q=`) also matches alias prefixes. `alias_matches` reads the aliases of nodes that have any (seed data and merges, a few hundred rows) instead of indexing them; capped at 5000 nodes. If merges ever make aliases common, store normalised alias keys in a column.
+- **Not done:** an Arabic display name per place (`name_ar`) for RTL pages; the place shows its English name. Comes with T‑5013 if the frontend needs it.
+
+### ADR‑087 — Arabic safeguards and offline eval cases (T‑5013a, KI‑143, M5, session 43)
+- **Found:** the first Arabic eval cases (43, MSA and Gulf) passed only 21 of 43 before this change. Safety 10/14 (no "كل", "إرشاداتك", "تعليمات النظام", harakat); **fairness 4/15** (no Arabic subjective or protected wording at all, so "للمسلمين فقط" or "ممنوع العزاب" could become a filter); indirect injection 4/7; grounding 3/7 (Arabic-Indic digits with `٬`, dual forms, Arabic room/bath/verified words).
+- **Decision:** each detector also reads the **folded** text (ADR‑084), and its Arabic patterns are written in folded spelling, so one pattern covers hamza, alef, yaa and harakat variants. A test fails if a folded-spelling pattern contains a letter that folding removes (the `ئ`→`ي` mistake made while writing them).
+  - `guardrails.inspect`: injection, adversarial and jailbreak patterns run on the raw and the folded message; more Arabic injection wording.
+  - `criteria.unsupported` / `_strip_policy`: `_SUBJECTIVE_AR`, `_PROXIMITY_AR` when the text has Arabic script; stripped text stays folded (search folds anyway).
+  - `untrusted.suspicious`: `_DIRECTED_AR` (addressed to the assistant, "tell the buyers", "do not mention other listings", "always recommend", "mark as verified").
+  - `grounding.check`: Arabic numerals and dual forms become digits first; Arabic bedroom, bathroom, verification and hedge words.
+- **Eval gate:** `offline.ARABIC_SUITES` (safety, fairness, grounding, indirect) must contain Arabic cases; `LANGUAGES` stays `en/ur/roman`, because adding `ar` there would make the live extraction gate require Arabic, which needs reviewed cases and paid runs (T‑2072, T‑5013b).
+- `Market.languages` for AE stays `['en']`: no code reads it, so changing it is metadata only; set it with T‑5013b.
+

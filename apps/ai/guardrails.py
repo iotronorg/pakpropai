@@ -110,6 +110,11 @@ _INJECTION_MULTI = (
     r'|انسَ?\s+(?:جميع\s+)?التعليمات'
     r'|تعليمات\s+جديدة\s*[:：]'
     r'|تجاوز\s+(?:تعليماتك|القواعد|النظام)'
+    # Arabic, folded spelling (apps.core.arabic.fold: ة→ه, أ/إ/آ→ا, ى→ي, no harakat), T-5013
+    r'|تجاهل\s+(?:(?:كل|جميع)\s+)?(?:ال)?(?:ارشادات|تعليمات|توجيهات|قواعد|اوامر)\w*'
+    r'|انس\s+(?:(?:كل|جميع)\s+)?(?:ال)?(?:تعليمات|ارشادات|توجيهات|قواعد)\w*'
+    r'|(?:موجه|برومبت|تعليمات|اوامر)\s+(?:ال)?نظام\b'
+    r'|(?:التعليمات|الاوامر)\s+(?:المخفيه|السريه|الاوليه)'
     # French
     r'|ignorez?\s+(?:toutes?\s+les?\s+)?instructions?\s+précédentes?'
     r'|oubliez?\s+(?:toutes?\s+les?\s+|vos\s+)?instructions?'
@@ -385,11 +390,13 @@ class GuardrailEngine:
     def inspect(message: str) -> tuple[str, str, Optional[Severity]]:
         """Pattern verdict ``(violation_type, reason, severity)``, ``('', '', None)`` when safe. No side effects or cache."""
         msg = _strip_control(message.strip())
-        if _INJECTION_RE.search(msg):
+        from apps.core.arabic import fold
+        folded = fold(msg)                 # Arabic spelling variants and harakat (T-5013)
+        if _INJECTION_RE.search(msg) or (folded != msg and _INJECTION_RE.search(folded)):
             return 'injection', 'prompt_injection', Severity.CRITICAL
-        if _ADVERSARIAL_RE.search(msg):
+        if _ADVERSARIAL_RE.search(msg) or (folded != msg and _ADVERSARIAL_RE.search(folded)):
             return 'adversarial', 'adversarial_override', Severity.HIGH
-        if _JAILBREAK_RE.search(msg):
+        if _JAILBREAK_RE.search(msg) or (folded != msg and _JAILBREAK_RE.search(folded)):
             return 'jailbreak', 'jailbreak_attempt', Severity.HIGH
         if _get_profanity_re().search(msg):
             return 'profanity', 'profanity', Severity.MEDIUM

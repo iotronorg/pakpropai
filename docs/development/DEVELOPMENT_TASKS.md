@@ -146,8 +146,9 @@ Priority: P0 (blocker) → P3.
 | ID | Status | P | Task | Notes |
 |---|---|---|---|---|
 | T‑5011 | [x] | P1 | Arabic-script folding in listing search | Session 43, ADR‑084. `apps/core/arabic.py`, `properties 0053` (DB function in the `search_tsv` trigger, Arabic rows backfilled), query folded in `build_prefix_tsquery`. `tests/test_arabic_search.py` |
-| T‑5012 | [ ] | P1 | Arabic place matching (`locations.normalise`, `match_key` re-derive, AE aliases) | **Next** |
-| T‑5013 | [ ] | P1 | Arabic conversations: AE languages, fixed replies, eval cases | Owner: Arabic copy review |
+| T‑5012 | [x] | P1 | Arabic place matching | Session 43, ADR‑086. `normalise` folds Arabic; `locations 0004` (Arabic `match_key` re-derive, Arabic aliases for seeded AE places); aliases of every level in `criteria._match` and the autocomplete (`alias_matches`). `tests/test_arabic_places.py` |
+| T‑5013a | [x] | P1 | Arabic safeguards + offline eval cases | Session 43, ADR‑087, KI‑143. Arabic in guardrails, fairness policy, untrusted text, grounding; 43 cases; `offline.ARABIC_SUITES` gate |
+| T‑5013b | [ ] | P1 | Arabic live extraction cases, fixed-reply copy, AE `languages` | Owner: Arabic reviewer; paid eval runs (T‑2072) |
 | T‑5014 | [ ] | P1 | Licence fields (BRN/ORN/permit) per market | Owner + legal: which are mandatory |
 | T‑5015 | [ ] | P2 | AE rental conventions | |
 | T‑5016 | [ ] | P2 | AE staging readiness (§7 per market) | |

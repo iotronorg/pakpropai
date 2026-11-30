@@ -37,9 +37,11 @@ def normalise(text: str | None) -> str:
     """'D.H.A Ph-05, Block #C' → 'dha phase 5 block c' (stable matching key).
 
     Runs of two or more single letters are joined, so dotted acronyms
-    (D.H.A., P.E.C.H.S.) match their plain spelling.
+    (D.H.A., P.E.C.H.S.) match their plain spelling. Arabic script is folded first
+    (harakat, hamza/alef/yaa/ta-marbuta variants, Arabic-Indic digits): 'مَرْسَى دُبَيّ' → 'مرسي دبي'.
     """
-    text = unicodedata.normalize('NFKC', (text or '')[:MAX_TEXT]).lower()
+    from apps.core.arabic import fold          # Arabic spelling variants (T-5012, ADR-084)
+    text = fold(unicodedata.normalize('NFKC', (text or '')[:MAX_TEXT])).lower()
     out, letters = [], []
     for tok in _TOKEN_RE.findall(text):
         tok = _SYNONYMS.get(tok, tok)
@@ -73,6 +75,19 @@ def _find(rows, key):
     hits = [r for r in rows if key in _keys(r)]
     hits.sort(key=lambda r: not r['is_verified'])
     return hits[0]['id'] if hits else None
+
+
+def alias_matches(qs, key: str, *, prefix: bool = False, limit: int = 5000) -> list[int]:
+    """
+    Ids of nodes in ``qs`` with an alias whose key equals (or, with ``prefix``, starts with)
+    ``key``. Aliases are few (seed data and merges), so this reads them rather than indexing.
+    """
+    ids = []
+    for pk, aliases in qs.exclude(aliases=[]).values_list('id', 'aliases')[:limit]:
+        keys = {normalise(a) for a in aliases or []}
+        if any(k.startswith(key) for k in keys) if prefix else key in keys:
+            ids.append(pk)
+    return ids
 
 
 def country_node(market_code: str):

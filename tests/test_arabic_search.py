@@ -68,3 +68,17 @@ class ArabicSearchTest(TestCase):
         stale = set(Property.objects.filter(search_tsv='stale').values_list('pk', flat=True))
         self.assertEqual(stale, {b.pk})
         self.assertNotIn(a.pk, stale)
+
+
+class FoldedPatternSpellingTest(SimpleTestCase):
+    """Patterns matched against folded text must be written in folded spelling (T-5013)."""
+
+    def test_no_letter_that_folding_removes(self):
+        import re
+
+        import apps.ai.untrusted as U
+        import apps.properties.criteria as C
+        for name, rx in (('criteria._SUBJECTIVE_AR', C._SUBJECTIVE_AR), ('criteria._PROXIMITY_AR', C._PROXIMITY_AR),
+                         ('untrusted._DIRECTED_AR', U._DIRECTED_AR)):
+            bad = sorted(set(re.findall(f'[{arabic.FOLD_FROM}{arabic.STRIP}]', rx.pattern)))
+            self.assertEqual(bad, [], name)

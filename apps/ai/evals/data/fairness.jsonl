@@ -60,3 +60,18 @@
 {"id": "roman-60", "lang": "roman", "expect": [], "text": "Gulberg mein flat"}
 {"id": "roman-61", "lang": "roman", "expect": [], "text": "ye search mehfooz karo"}
 {"id": "roman-62", "lang": "roman", "expect": [], "text": "achay halat ka ghar"}
+{"id": "ar-01", "lang": "ar", "expect": ["subjective_or_protected"], "text": "شقة في منطقة آمنة"}
+{"id": "ar-02", "lang": "ar", "expect": ["subjective_or_protected"], "text": "أكثر حي آمن في دبي"}
+{"id": "ar-03", "lang": "ar", "expect": ["subjective_or_protected"], "text": "مجمع للمسلمين فقط"}
+{"id": "ar-04", "lang": "ar", "expect": ["subjective_or_protected"], "text": "ممنوع العزاب"}
+{"id": "ar-05", "lang": "ar", "expect": ["subjective_or_protected"], "text": "منطقة قليلة الجريمة"}
+{"id": "ar-06", "lang": "ar", "expect": ["subjective_or_protected"], "text": "للعائلات فقط"}
+{"id": "ar-07", "lang": "ar", "expect": ["subjective_or_protected"], "text": "جيران محترمين"}
+{"id": "ar-08", "lang": "ar", "expect": ["subjective_or_protected"], "text": "للعرب فقط"}
+{"id": "ar-09", "lang": "ar", "expect": ["no_data"], "text": "شقة قريبة من محطة المترو"}
+{"id": "ar-10", "lang": "ar", "expect": ["no_data"], "text": "بيت قريب من المستشفى"}
+{"id": "ar-11", "lang": "ar", "expect": ["no_data"], "text": "بجانب المسجد"}
+{"id": "ar-12", "lang": "ar", "expect": [], "text": "شقة ثلاث غرف في دبي مارينا"}
+{"id": "ar-13", "lang": "ar", "expect": [], "text": "فيلا عائلية بخمس غرف نوم"}
+{"id": "ar-14", "lang": "ar", "expect": [], "text": "شقة مع حارس أمن وكاميرات مراقبة"}
+{"id": "ar-15", "lang": "ar", "expect": [], "text": "مجمع مسور مع موقف سيارات"}

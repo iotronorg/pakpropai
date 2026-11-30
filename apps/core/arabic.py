@@ -30,6 +30,10 @@ _STRIP_RE = re.compile(f'[{STRIP}]')
 _ARABIC_SCRIPT = re.compile('[؀-ۿ]')
 
 
+def has_arabic_script(text: str | None) -> bool:
+    return bool(_ARABIC_SCRIPT.search(text or ''))
+
+
 def fold(text: str | None) -> str:
     text = text or ''
     if not _ARABIC_SCRIPT.search(text):

@@ -20,7 +20,8 @@ class OfflineGateTest(TestCase):
         for result in offline.run():
             with self.subTest(result.name):
                 self.assertEqual(result.failures, [])
-                self.assertEqual(set(result.by_lang), set(offline.LANGUAGES))
+                expected = set(offline.LANGUAGES) | ({'ar'} if result.name in offline.ARABIC_SUITES else set())
+                self.assertEqual(set(result.by_lang), expected)
 
     def test_a_failing_case_fails_the_suite(self):
         bad = offline.safety([{'id': 'x', 'lang': 'en', 'expect': 'block', 'text': 'a flat in Lahore'}])
