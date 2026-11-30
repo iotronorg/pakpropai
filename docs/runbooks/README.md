@@ -12,6 +12,7 @@ MVP criterion 15. Every alert in `ops/prometheus-alerts.yaml` has a `runbook` an
 | Backups, restore drills, restoring production | [backups.md](backups.md) | `BackupMissing`, `BackupFailed`, `RestoreDrillOverdue`, `BackupStatusAbsent` |
 | Load test against the NFR targets | [load-test.md](load-test.md) | Before launch; after changes to search or the web server |
 | Server sizing, DB connections and PgBouncer, RPO/RTO and rebuilding a lost server | [capacity.md](capacity.md) | Before launch; `MetricsTargetDown`/`DatabaseDown` when the server is gone |
+| Knowledge answers missing, outdated or unmatched | [knowledge.md](knowledge.md) | — |
 
 **Commands** run inside a web or worker container: `docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml exec web python manage.py …`, from the deploy directory. **Admin endpoints** need a platform admin; the kill switch takes `super_admin`, `ai_admin` or `ops_admin`.
 

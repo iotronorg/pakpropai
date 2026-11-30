@@ -7,7 +7,7 @@
 #   <DEPLOY_DIR>/.env                             (the operator's; never copied by CI)
 #
 # Steps: pull the images for IMAGE_TAG → start db and redis → migrate → check_release (stop at either
-# on failure: nothing has switched) → start the new containers → wait until /health/ reports IMAGE_TAG and
+# on failure: nothing has switched) → refresh knowledge (warns only) → start the new containers → wait until /health/ reports IMAGE_TAG and
 # is healthy → record the tag. If health fails, the previous tag is started again and the script
 # exits 1. Migrations are not reversed: they are expand-only and safe for the previous build (ADR-023).
 #
@@ -73,6 +73,13 @@ echo "deploy: release check"
 compose "$@" run --rm --no-deps migrate sh -c \
   'if python manage.py help check_release >/dev/null 2>&1; then exec python manage.py check_release; fi; echo "check_release is not in this build; skipped"' \
   || fail "release check failed; the running build is unchanged (fix the settings above and deploy again)"
+# T-4040c (ADR-080): refresh the market-pack knowledge. Idempotent (unchanged passages cost nothing);
+# older builds skip it; a failure only warns: without the embedding provider the text is stored and
+# full-text search still finds it (docs/runbooks/knowledge.md).
+echo "deploy: knowledge"
+compose "$@" run --rm --no-deps migrate sh -c \
+  'if python manage.py help ingest_knowledge >/dev/null 2>&1; then exec python manage.py ingest_knowledge --market-packs; fi; echo "ingest_knowledge is not in this build; skipped"' \
+  || echo "deploy: WARNING knowledge refresh failed; the deploy continues (docs/runbooks/knowledge.md)" >&2
 # shellcheck disable=SC2086
 compose "$@" up -d --no-build web ws worker worker-hr beat
 

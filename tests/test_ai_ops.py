@@ -28,7 +28,7 @@ def api(user):
 
 def trace(**kw):
     base = dict(route='llm', provider='gemini', model='gemini-2.5-flash', llm_calls=1, tokens_in=100, tokens_out=20,
-                latency_ms=900, prompt_name='agent.system', prompt_version=10)
+                latency_ms=900, prompt_name='agent.system', prompt_version=11)
     base.update(kw)
     return AITrace.objects.create(**base)
 

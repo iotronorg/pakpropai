@@ -79,6 +79,7 @@ echo "IMAGE_TAG=$IMAGE_TAG $*" >> "$LOG"
 case "$*" in
   "image inspect realtron-db:current") [ -z "$NO_DB_IMAGE" ] || exit 1 ;;
   "pull "*) [ -z "$FAIL_DB_PULL" ] || exit 1 ;;
+  *ingest_knowledge*) [ -z "$FAIL_INGEST" ] || exit 1 ;;
   *check_release*) [ -z "$FAIL_RELEASE_CHECK" ] || exit 1 ;;
   *" run --rm --no-deps migrate"*) [ -z "$FAIL_MIGRATE" ] || exit 1 ;;
   *" exec -T web "*)
@@ -125,6 +126,17 @@ class RemoteDeployScriptTest(SimpleTestCase):
         bad = [c for c in calls if not c.startswith(f'IMAGE_TAG={TAG} compose -p realtron --env-file .env -f ')
                and not c.endswith(' image inspect realtron-db:current')]
         self.assertEqual(bad, [])
+
+    def test_knowledge_refresh_runs_before_the_switch_and_only_warns(self):
+        """T-4040c: market packs are re-ingested each deploy; a failure never blocks the release."""
+        r, calls, tag = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        i = next(i for i, c in enumerate(calls) if 'ingest_knowledge --market-packs' in c)
+        self.assertLess(next(i for i, c in enumerate(calls) if 'check_release' in c), i)
+        self.assertLess(i, next(i for i, c in enumerate(calls) if ' up -d --no-build web' in c))
+        r, calls, tag = self.run_script(FAIL_INGEST='1')
+        self.assertEqual((r.returncode, tag), (0, TAG))
+        self.assertIn('knowledge refresh failed', r.stderr)
 
     def test_database_image_is_pulled_and_tagged_before_db_starts(self):
         """T-4040b / ADR-079: the tested db image becomes realtron-db:current, which compose uses."""

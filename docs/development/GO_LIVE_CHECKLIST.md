@@ -588,4 +588,6 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] The first deploy after this change restarts the `db` container once. It is a seconds-long restart, in the deploy window, with no data conversion. Before that deploy, take a backup (`ops/backup.sh`) and confirm it is recorded.
 - [ ] After the deploy: `docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select default_version from pg_available_extensions where name='vector'"` prints `0.8.0`.
 - [ ] The server's read-only registry token (`REGISTRY_TOKEN`) can pull the new `db` package, the same as `web` and `worker`. On GHCR, a new package may need the repository linked or access granted once.
+- [ ] After that deploy: the log shows `deploy: knowledge` with `embedded=` counts for PK, AE, GB and US. If it shows `pending_embedding`, the Gemini key is missing; after setting it, run `ingest_knowledge --embed-pending` (runbook `knowledge.md`).
+- [ ] Owner: name a content owner per market to review the market packs and set review dates (KI‑137).
 

@@ -15,7 +15,7 @@ Falls back to 'default' (returns None, which Django treats as "use default") whe
   - Any exception — fail-open, never block a request
 
 allow_migrate returns True for all databases so that migrations run on every cluster
-(keeps schema in sync across all regions).
+(keeps schema in sync across all regions), except for PRIMARY_ONLY models (default only).
 """
 import logging
 import threading
@@ -23,6 +23,11 @@ import threading
 logger = logging.getLogger(__name__)
 
 _ctx = threading.local()
+
+# Models that live on the primary database only, whatever the org's region (ADR-080): the knowledge
+# corpus is market content, not personal data, and needs pgvector, which regional clusters need not have.
+# Org-scoped knowledge for a regionally resident org is refused at ingestion (apps.ai.knowledge_store).
+PRIMARY_ONLY = frozenset({'ai.knowledgechunk'})
 
 
 # ── Public API for middleware ─────────────────────────────────────────────────
@@ -78,9 +83,13 @@ class OrgRegionalRouter:
             return None
 
     def db_for_read(self, model, **hints):
+        if model._meta.label_lower in PRIMARY_ONLY:
+            return 'default'
         return self._alias()
 
     def db_for_write(self, model, **hints):
+        if model._meta.label_lower in PRIMARY_ONLY:
+            return 'default'
         return self._alias()
 
     def allow_relation(self, obj1, obj2, **hints):
@@ -92,5 +101,8 @@ class OrgRegionalRouter:
         return None  # defer to next router
 
     def allow_migrate(self, db, app_label, model_name=None, **hints):
-        # Run every migration on every registered database so all clusters stay in sync
+        # Every migration runs on every registered database so all clusters stay in sync, except
+        # the primary-only models (and their RunSQL, which passes the model_name hint).
+        if model_name and f'{app_label}.{model_name}' in PRIMARY_ONLY:
+            return db == 'default'
         return True

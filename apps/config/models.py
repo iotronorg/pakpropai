@@ -107,6 +107,8 @@ class SystemConfig(models.Model):
         'feature_investment_commentary': 'false',
         # T-4030: written comparison of 2-4 listings (paid model call; facts only, checked).
         'feature_comparison_narrative': 'true',
+        # T-4040c: cited knowledge answers (get_market_info). One embedding call per new question.
+        'feature_market_knowledge':   'true',
         # Frozen for MVP (regulated token payments — MVP_SCOPE §4.2). Do not enable
         # without a licensed payment partner and legal sign-off.
         'feature_deal_lock':          'false',

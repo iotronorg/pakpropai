@@ -4,7 +4,7 @@ _Last updated: 2026-11-30 (session 40; git commit subjects number sessions diffe
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 39 (`ae1d895`). **Uncommitted:** session 40 (KI‑058 + ClamAV, KI‑135, KI‑055, KI‑134, KI‑136, KI‑112, KI‑127 hook, T‑4040a, T‑4040b) |
+| Branch | `development`. The owner committed through session 39 (`ae1d895`). **Uncommitted:** session 40 (KI‑058 + ClamAV, KI‑135, KI‑055, KI‑134, KI‑136, KI‑112, KI‑127 hook, T‑4040a/b/c) |
 | Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
@@ -12,9 +12,9 @@ _Last updated: 2026-11-30 (session 40; git commit subjects number sessions diffe
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
 | M4 progress | 5 of 10 tasks done + T‑4051. Rest owner-gated or needs volume |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 40, on the new database image: PG 15.19, pgvector 0.8.0, PostGIS 3.5.7): **2820 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; shellcheck and actionlint clean |
-| Last completed task | Session 40: KI‑058 + ClamAV (ADR‑076); KI‑135; KI‑055; KI‑134 (ADR‑077, 370 → 42 ms); KI‑136 org admins manage org listings, KI‑112 deletion in every market, KI‑127 S3 upload hook verified against an S3 API (ADR‑078); T‑4040a pgvector database image (ADR‑079); T‑4040b every environment on that image (production base unchanged in data terms) |
-| Next task | **Dev:** **T‑4040c**: migration `CREATE EXTENSION vector` + `KnowledgeChunk` (Python `pgvector` package, new dependency), Gemini embedding client (mocked in tests), ingestion command, hybrid retrieval (vector + tsvector), `get_market_info` tool with citations (AI spec §7, AIC‑11). Start from the static blocks in `apps/ai/knowledge.py`. **Owner:** §79 (one db restart on the next deploy; GHCR access for the `db` package); §78 S3 bucket; §75; §76; §77; §72; §73 |
+| Test suite | Last full run (session 40, final, after T‑4040c): **2844 passed, 1 skipped, 0 failed**. AI eval gate 100%; no migration drift; `manage.py check`, bandit, shellcheck and actionlint clean |
+| Last completed task | Session 40: KI‑058 + ClamAV (ADR‑076); KI‑135; KI‑055; KI‑134 (ADR‑077, 370 → 42 ms); KI‑136 org admins manage org listings, KI‑112 deletion in every market, KI‑127 S3 upload hook verified against an S3 API (ADR‑078); T‑4040a pgvector database image (ADR‑079); T‑4040b every environment on that image (production base unchanged in data terms); **T‑4040c** cited knowledge answers: `KnowledgeChunk` (primary DB only), Gemini embeddings, hybrid retrieval, `get_market_info`, `ingest_knowledge` (ADR‑080) |
+| Next task | **Dev (no owner input needed):** backend known issues, e.g. KI‑092, KI‑101, KI‑104, KI‑110, KI‑114 and KI‑121 (KNOWN_ISSUES); then T‑4040d org-admin knowledge API (KI‑138). **Owner:** §79 (db restart, GHCR `db` package access); §78 S3 bucket; §75; §76; §77; §72; §73; a content owner to date the market packs (KI‑137); T‑2072 golden set (also decides KI‑139) |
 
 ## Owner decisions (2026-11-30, session 40)
 - **KI‑136:** org **owners and admins** manage all organization listings. **KI‑112:** self-service deletion in **every market**. **KI‑127:** off-host backups to an **S3-compatible bucket**. **T‑4040:** **Gemini embeddings + pgvector**.

@@ -11,6 +11,7 @@ from ._tools_listings import compare_listings, get_listing, search_listings, upd
 from ._tools_search import search_properties                     # noqa: F401
 from ._tools_financial import calculate_7e_tax, check_loan_eligibility  # noqa: F401
 from ._tools_fraud import run_fraud_check                        # noqa: F401
+from ._tools_knowledge import get_market_info                    # noqa: F401
 from ._tools_enquiries import create_enquiry                    # noqa: F401
 from ._tools_viewings import (book_viewing, cancel_viewing, find_viewing_slots, my_viewings,  # noqa: F401
                               reschedule_viewing)

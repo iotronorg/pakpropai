@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.conf import settings
 
+from apps.ai.vector import VectorField
 from apps.core.crypto import EncryptedTextField
 
 
@@ -297,3 +298,40 @@ class AIEvalRun(models.Model):
 
     def __str__(self):
         return f'{self.kind} {"passed" if self.passed else "failed"} {self.created_at:%Y-%m-%d %H:%M}'
+
+
+class KnowledgeChunk(models.Model):
+    """
+    One retrievable passage of market or organization knowledge (T-4040c, AI spec §7, ADR-080).
+
+    ``organization`` NULL = the market's own knowledge, shown to every conversation in that market.
+    Lives on the primary database only (apps.infra.db_router.PRIMARY_ONLY). Never holds listings:
+    listing facts come from search_listings / get_listing.
+    """
+    market = models.CharField(max_length=2, db_index=True)
+    organization = models.ForeignKey('organizations.Organization', null=True, blank=True,
+                                     on_delete=models.CASCADE, related_name='knowledge_chunks')
+    language = models.CharField(max_length=8, default='en')
+    source = models.CharField(max_length=200, help_text='Stable source key, e.g. market.PK.knowledge or a file name')
+    title = models.CharField(max_length=200, help_text='Shown in citations')
+    section = models.CharField(max_length=200, blank=True)
+    position = models.PositiveIntegerField(default=0)
+    version = models.PositiveIntegerField(default=1)
+    effective_date = models.DateField(null=True, blank=True)
+    review_by = models.DateField(null=True, blank=True, help_text='After this date answers say it may be outdated')
+    content = models.TextField()
+    content_sha256 = models.CharField(max_length=64)
+    embedding = VectorField(dimensions=768, null=True, blank=True)
+    embedding_model = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'ai_knowledge_chunks'
+        ordering = ('source', 'position')
+        constraints = [models.UniqueConstraint(fields=('market', 'organization', 'source', 'position'),
+                                               name='knowledge_chunk_position_uniq',
+                                               nulls_distinct=False)]
+
+    def __str__(self):
+        return f'{self.market} {self.title} #{self.position}'

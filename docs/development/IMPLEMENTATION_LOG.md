@@ -823,3 +823,11 @@
   - New `scripts/ops/upload_s3.sh` and `ops/s3-lifecycle.json`; `.github/workflows/deploy.yml` copies them; `docs/runbooks/backups.md` step 4/4a.
   - New `tests/test_backup_upload_s3.py` (7 tests, fake docker).
   - **Verified for real:** the script against `adobe/s3mock` with the real `amazon/aws-cli:2.22.35`. Daily and monthly copies were size-verified and the downloaded sha256 matched. The lifecycle JSON was accepted and read back (35 / 400). shellcheck is clean.
+
+## Session 40 (cont.): T‑4040b/c, pgvector everywhere and cited knowledge answers
+- **T‑4040b (ADR‑079):**
+  - `docker/Dockerfile.db` takes `BASE_IMAGE`: `postgres:15.20-alpine` for production (the data needs no conversion, checked by simulation and amcheck), `postgis/postgis:15-3.5-alpine` for tests, CI, e2e and dev.
+  - CI pushes a content-addressed `db` image; the deploy pulls it as `realtron-db:current` (`pull_policy: never`).
+  - `.github/actions/start-db` serves `ci.yml` and `ai-evals-live.yml`.
+- **T‑4040c (ADR‑080):** `apps/ai/{vector,embeddings,knowledge_store,_tools_knowledge}.py`, `apps/ai/management/commands/ingest_knowledge.py`, migration `ai 0013_knowledge_chunks`, `apps/infra/db_router.PRIMARY_ONLY`, settings `GEMINI_EMBEDDING_MODEL`/`KNOWLEDGE_*`, flag `feature_market_knowledge`, `agent.system` v11, a deploy step and `docs/runbooks/knowledge.md`. Tests: `tests/test_knowledge_rag.py` (23) and 5 more deploy tests.
+

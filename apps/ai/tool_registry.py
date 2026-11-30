@@ -77,6 +77,8 @@ REGISTRY: dict[str, ToolSpec] = {s.name: s for s in (
     ToolSpec('submit_listing', side_effect=LOW, requires_confirmation=True, flag='feature_property_listing',
              terminal=True),
     ToolSpec('run_fraud_check', flag='feature_scam_check'),
+    # T-4040c: read-only, cited knowledge (AIC-11).
+    ToolSpec('get_market_info', flag='feature_market_knowledge'),
     ToolSpec('calculate_7e_tax', flag='feature_tax_advice'),
     ToolSpec('check_loan_eligibility', flag='feature_loan_eligibility'),
     ToolSpec('connect_to_agent', side_effect=CONTACT_SHARE, requires_confirmation=True,

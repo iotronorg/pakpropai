@@ -641,6 +641,13 @@ APP_VERSION = env('APP_VERSION', default='dev')
 
 GEMINI_API_KEY = env('GEMINI_API_KEY', default='')
 GEMINI_MODEL   = env('GEMINI_MODEL',   default='gemini-2.5-flash-lite')
+# T-4040c (ADR-080): knowledge answers. Multilingual embeddings, 768 dims (the column width:
+# changing it needs a migration and re-ingestion).
+GEMINI_EMBEDDING_MODEL = env('GEMINI_EMBEDDING_MODEL', default='gemini-embedding-001')
+KNOWLEDGE_EMBED_DIM    = 768
+KNOWLEDGE_TOP_K        = env.int('KNOWLEDGE_TOP_K', default=4)
+# Vector-only hits farther than this cosine distance are not relevant enough to cite.
+KNOWLEDGE_MAX_DISTANCE = env.float('KNOWLEDGE_MAX_DISTANCE', default=0.55)
 
 # AI backend switcher: 'gemini' (cloud) or 'local' (Ollama)
 AI_BACKEND         = env('AI_BACKEND',         default='gemini').strip().lower()

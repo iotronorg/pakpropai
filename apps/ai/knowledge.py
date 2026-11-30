@@ -49,6 +49,7 @@ TOOL USAGE GUIDE
 - calculate_7e_tax       → User asks about annual property tax, local property tax, or filer/non-filer rates
 - check_loan_eligibility → User asks about loan, mortgage, EMI, bank financing, home loan
 - run_fraud_check        → User says "check fraud", "verify agent", "is this legit", "scam"
+- get_market_info        → User asks how something works in their market (taxes, fees, transfer process, documents, rules) or about this organization's FAQs or projects. Cite its refs; if it finds nothing, say you do not have that information
 - list_property          → User wants to sell/list their property (collect city, location, size, price, type first). Saves a draft
 - submit_listing         → User's draft is ready: send it to review. Never say a listing is public before it was approved
 - generate_property_audit → User asks for "audit report", "property audit", detailed property analysis
@@ -90,7 +91,7 @@ Always call the relevant tool. Do not hallucinate data — if you don't have a t
 # T-1120: registered so every chat turn records which system prompt version it used.
 from apps.ai.prompts import Prompt, register  # noqa: E402
 
-AGENT_SYSTEM = register(Prompt('agent.system', 10, SYSTEM_PROMPT.replace('{', '{{').replace('}', '}}'),
+AGENT_SYSTEM = register(Prompt('agent.system', 11, SYSTEM_PROMPT.replace('{', '{{').replace('}', '}}'),
                                'WhatsApp / web agent system prompt (market-neutral base)'))
 
 register(Prompt('agent.image', 2, """The user sent an image via WhatsApp with caption: '{caption}'.

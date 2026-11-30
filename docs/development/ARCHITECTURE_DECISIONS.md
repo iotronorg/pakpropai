@@ -1302,3 +1302,29 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   - **Upgrade simulation:** a data directory created by `postgres:15-alpine` opened on the production variant. The sort order of a mixed-case and accented text column was identical (md5 of the ordered list), `amcheck bt_index_check` was clean, and `CREATE EXTENSION vector` worked.
   - The full suite passes on the new image.
 - **Operator note:** the first deploy with this change restarts the database container once (seconds, in the deploy window). There is no data conversion or reindex.
+
+### ADR‑080 — Knowledge retrieval with citations (T‑4040c, AIC‑11, owner decision 2026‑11‑30, session 40)
+- **Store:** `apps.ai.KnowledgeChunk`: market, optional organization, language, source, title, section, position, version, effective date, review-by date, content and its sha256, a `vector(768)` embedding, and the embedding model.
+  - Indexes: HNSW `vector_cosine_ops`, plus a GIN index on `to_tsvector('simple', title‖section‖content)`.
+  - No new Python dependency: `apps/ai/vector.py` provides a 40‑line `VectorField` and `CosineDistance`.
+- **Primary database only:** the corpus is market content, not personal data. `apps.infra.db_router.PRIMARY_ONLY` routes the model to `default` for every org, and the migration's `RunSQL` (`CREATE EXTENSION vector`, indexes) carries the model hint, so regional clusters never need pgvector. Org knowledge for an org whose regional cluster is configured is refused at ingestion, so it never leaves its region (KI‑138).
+- **Embeddings:**
+  - Model: Gemini `gemini-embedding-001` (multilingual; `RETRIEVAL_DOCUMENT` and `RETRIEVAL_QUERY` tasks), reduced to 768 dimensions and normalised to unit length (`apps/ai/embeddings.py`).
+  - Query vectors are cached for a day.
+  - A provider failure never breaks a turn: ingestion stores the text without a vector, and `--embed-pending` fills it later; retrieval falls back to full-text search.
+- **Ingestion:** `manage.py ingest_knowledge`, using either `--market-packs` or `--file` with `--market`, `--source`, `--title`, `--org`, `--language`, the dates and `--source-version`.
+  - Text is split at headings, including the ═══ titles of the packs, and paragraphs into passages of at most 2,400 characters (~600 tokens), carrying one short paragraph over.
+  - Idempotent: unchanged passages keep their vectors, and passages past the new end are deleted.
+  - Pack sections that instruct the assistant (language, listing intake) are not ingested.
+- **Retrieval:** two candidate lists merged by reciprocal-rank fusion (k = 60), top `KNOWLEDGE_TOP_K` (4).
+  - Scope: the market's knowledge plus the conversation's own organization's.
+  - Cosine candidates: up to 20, at a distance of at most `KNOWLEDGE_MAX_DISTANCE` (0.55, tunable).
+  - Full-text candidates: up to 20, an OR of the content words via `to_tsquery('simple')`, built from `\w` tokens only.
+  - Listings are never served from here.
+- **Tool:** `get_market_info(question, topic?, market?)`: read-only, no confirmation, flag `feature_market_knowledge` (on).
+  - It returns passages with refs (`K1`…), title, section, effective date, `possibly_outdated` (past review-by) and scope.
+  - Its instruction says to answer only from the passages, cite refs, say "I don't have that" when nothing matches, flag outdated passages, and add the professional-advice line.
+  - The runtime's `for_model` neutralises passage text like any third-party text, and the instruction key is kept.
+  - The prompt is `agent.system` v11, with the tool added to the usage guide.
+- **Not yet:** no org-admin upload API (KI‑138), and the static market block stays in the prompt until the golden set can measure its removal (KI‑139). Pack review dates need a content owner (KI‑137).
+
