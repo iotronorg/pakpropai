@@ -1271,3 +1271,27 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   The page query itself takes 0.07 ms (an index scan stopping at 21 rows). The rest is the total count.
 - **Staged contract migrations renumbered** to `0053_drop_listing_v1_columns`/`0054_drop_prop_fts_gin` (T‑1070g‑2, still unreleased).
 - **Unchanged:** a search with any criterion ranks by relevance as before (`purpose=sale`: 264–278 ms).
+
+### ADR‑078 — Org admins manage org listings; deletion everywhere; S3 off-host backups (KI‑136, KI‑112, KI‑127, owner decisions 2026‑11‑30, session 40)
+- **KI‑136:**
+  - `lifecycle.can_manage` admits an active `owner`/`org_admin` membership of the listing's organization, for **organization listings only** (`org_admin_of`, `ORG_MANAGER_ROLES`). They may edit, change status, add photos and see private fields.
+  - `views._manage_q` uses the same rule (`org_admin_q`), so drafts are visible to the people who may manage them.
+  - Moderator powers stay with staff (`is_staff` in `_check`).
+  - `moderation.decide` now checks `is_staff` instead of `can_manage`, and refuses (`own_listing`) a moderator who is an owner or admin of the listing's organization. DELETE still needs the owner or a platform admin.
+- **KI‑112:**
+  - `DELETE /compliance/my-data/` is open in every market, like export (KI‑085).
+  - A request still open is returned (200) instead of queuing a second erasure.
+  - The task is queued `on_commit`, and the user row is locked while checking.
+- **KI‑127:**
+  - `ops/upload_s3.sh` is the `BACKUP_UPLOAD_CMD`. It runs the aws CLI from the pinned `amazon/aws-cli:2.22.35` image, so nothing is installed on the host, and works with any S3-compatible provider (`BACKUP_S3_ENDPOINT`). Credentials come from a mode‑600 env file.
+  - Keys are `daily/<prefix>/…`, plus `monthly/<prefix>/…` on the 1st of the month. The object size is read back after each copy, and the script never deletes.
+  - Retention is the bucket's lifecycle rules (`ops/s3-lifecycle.json`: 35 / 400 days); the deploy copies both files. Versioning or object lock and a key without delete rights are recommended in the runbook.
+
+### ADR‑079 — Vector storage: pgvector in a single Alpine database image (T‑4040a, owner decision 2026‑11‑30, session 40)
+- **Context:** T‑4040 (knowledge answers with citations) uses Gemini embeddings and pgvector (owner). The milestone said "pgvector present", but it is not: production runs `postgres:15-alpine`, while dev, tests and CI run `postgis/postgis:15-3.4-alpine`, and neither has pgvector. The official `pgvector/pgvector` image is Debian (glibc). Moving existing data from musl to glibc changes text collation, so text indexes would need `REINDEX` and could return wrong results until then.
+- **Decision:** `docker/Dockerfile.db` = `postgis/postgis:15-3.4-alpine` plus pgvector **0.8.0** compiled from the pinned tarball (sha256 checked; `OPTFLAGS=""` so it runs on any x86‑64; `with_llvm=no`). It is one image for every environment: musl like today, the same Postgres major, and PostGIS included (T‑1060 needs it in every environment).
+- **Verified:** built for amd64 (630 MB). `CREATE EXTENSION vector` (0.8.0) and `postgis` (3.4.3) work, an HNSW `vector_cosine_ops` index builds, and a nearest-neighbour query returns the right row.
+- **Release coupling (T‑4040b):**
+  - CI must build and push the image, because CI service containers cannot build.
+  - `scripts/dev/test.sh`, `ci.yml`, `docker-compose.yml` and `docker-compose.prod.yml` switch to it together.
+  - Production switches **in or before** the release whose migration runs `CREATE EXTENSION vector`. It is a database container restart (seconds of downtime, done in the deploy window) with no data conversion.

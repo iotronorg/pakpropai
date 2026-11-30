@@ -684,7 +684,12 @@
   - On the 100k DB: 370 → 42 ms, with facets 453 → 109 ms, cursor pages 40 ms.
   - The staged contract migrations are renumbered to 0053/0054.
   - The load DB now has 0052 applied.
-- **Tests:** 2804 passed, 1 skipped, 0 failed; no drift; check and bandit clean. **Not committed.**
+- **Owner decisions (third round, the owner asked to be asked):** KI‑136 org owners and admins; KI‑112 deletion everywhere; KI‑127 S3-compatible bucket; T‑4040 Gemini embeddings + pgvector.
+- **KI‑136 done:** `can_manage` and `_manage_q` include org owners and admins. `moderation.decide` now requires staff and refuses an org admin on their own organization's listing.
+- **KI‑112 done:** deletion is open in every market, with one open request at a time.
+- **KI‑127 hook done:** `ops/upload_s3.sh` and `ops/s3-lifecycle.json`, verified with the real aws-cli against s3mock (byte-identical copies, lifecycle accepted). The owner creates the bucket.
+- **T‑4040a done:** pgvector was not in any image. `docker/Dockerfile.db` (PostGIS Alpine + pgvector 0.8.0) is built and checked. T‑4040b/c are recorded.
+- **Tests (final):** 2816 passed, 1 skipped, 0 failed; no drift; check, bandit and shellcheck clean. **Not committed.**
 
 ### Handoff → session 41 (supersedes the one above)
 1. `git status`: everything from session 40 is uncommitted. **Do not commit.**
@@ -693,7 +698,7 @@
    - Also new: `apps/properties/migrations/0052_newest_index.py`, `tests/test_search_empty.py`.
    - Also changed: `apps/properties/{models,listing_search,search_views,public_views}.py`, `tests/test_listing_search.py`, `tests/test_listing_contract.py`, `docs/runbooks/load-test.md`.
    - Staged migrations renamed (the old names show as deleted, the new ones as untracked): `contract_migrations/0053_drop_listing_v1_columns.py`, `0054_drop_prop_fts_gin.py`.
-2. Dev: the roadmap has no ready dev task left; everything open is owner-gated. Small follow-ups:
+2. Dev: **T‑4040b**, then **T‑4040c** (DEVELOPMENT_STATUS "Next task"; ADR‑079 explains the release coupling). Session 40 also added: `scripts/ops/upload_s3.sh`, `ops/s3-lifecycle.json`, `docker/Dockerfile.db`, `tests/test_backup_upload_s3.py`. Changed: `apps/properties/lifecycle.py`, `apps/moderation/services.py`, `apps/compliance/{views,openapi}.py`, `.github/workflows/deploy.yml`, `docs/runbooks/backups.md`. Small follow-ups:
    - `check_release` warns when `CLAMAV_HOST` is empty with `ENVIRONMENT=production`;
    - a Prometheus counter for document refusals by reason;
    - re-run `load_tests/nfr.js` with an image built from this tree (the load DB already has 0052).

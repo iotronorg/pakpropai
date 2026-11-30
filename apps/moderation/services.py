@@ -129,16 +129,17 @@ _TARGET = {'approve': (S.PUBLISHED, I.APPROVED), 'reject': (S.DRAFT, I.REJECTED)
 
 def decide(item_id, moderator, decision: str, *, seen: str, reason_code: str = '', note: str = '') -> ModerationItem:
     """``seen`` is the digest the moderator looked at; changed content must be read again."""
-    from apps.properties.lifecycle import TransitionError, can_manage, transition
+    from apps.properties.lifecycle import TransitionError, is_staff, org_admin_of, transition
     to, status = _TARGET[decision]
     with transaction.atomic():
         item = ModerationItem.objects.select_for_update().get(pk=item_id)
         if item.status != I.OPEN:
             raise ModerationError('This item was already decided.', 'decided')
         p = Property.objects.select_for_update().get(pk=item.listing_id)
-        if p.owner_id == moderator.pk or (p.listed_by_agent_id and p.listed_by_agent.user_id == moderator.pk):
+        if (p.owner_id == moderator.pk or (p.listed_by_agent_id and p.listed_by_agent.user_id == moderator.pk)
+                or org_admin_of(moderator, p)):       # KI-136: an agency admin never reviews its own listings
             raise ModerationError('You cannot decide on your own listing.', 'own_listing')
-        if not can_manage(moderator, p):
+        if not is_staff(moderator):                   # can_manage now also admits org admins (KI-136)
             raise ModerationError('Only moderators can decide.', 'forbidden')
         if seen != digest(p):
             raise ModerationError('The listing was changed. Read it again.', 'changed')

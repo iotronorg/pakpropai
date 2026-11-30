@@ -4,7 +4,7 @@ _Last updated: 2026-11-30 (session 40; git commit subjects number sessions diffe
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 39 (`ae1d895`). **Uncommitted:** session 40 (KI‑058 + ClamAV, KI‑135, KI‑055, KI‑134) |
+| Branch | `development`. The owner committed through session 39 (`ae1d895`). **Uncommitted:** session 40 (KI‑058 + ClamAV, KI‑135, KI‑055, KI‑134, KI‑136, KI‑112, KI‑127 hook, T‑4040a) |
 | Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
@@ -12,11 +12,12 @@ _Last updated: 2026-11-30 (session 40; git commit subjects number sessions diffe
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
 | M4 progress | 5 of 10 tasks done + T‑4051. Rest owner-gated or needs volume |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 40, after KI‑134): **2804 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; bandit `-ll` 0 findings |
-| Last completed task | Session 40: **KI‑058** document upload hardening + ClamAV (ADR‑076); **KI‑135** fixed (WhatsApp listing photos bypassed T‑1110); **KI‑055** (listing edits follow `can_manage`); **KI‑134** (empty search newest first via `prop_newest_idx`, 370 → 42 ms; ADR‑077). Found KI‑136 |
-| Next task | **Dev:** no ready dev task is left in the roadmap; the rest is owner-gated. Small follow-ups ready to build: (1) `check_release` warns when `CLAMAV_HOST` is empty with `ENVIRONMENT=production` (`apps/security/management/commands/check_release.py`); (2) a Prometheus counter for document refusals by reason (`apps/core/documents.py`, `apps/core/metrics.py`); (3) re-run the k6 mix (`load_tests/nfr.js`) with an image built from this tree. **Owner:** KI‑136; §75 proxy rule; §76 ClamAV; §77 run `properties 0052` on a direct DB connection; §71; §72; §73 |
+| Test suite | Last full run (session 40, final): **2816 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; bandit `-ll` 0 findings; shellcheck clean |
+| Last completed task | Session 40: KI‑058 + ClamAV (ADR‑076); KI‑135; KI‑055; KI‑134 (ADR‑077, 370 → 42 ms); KI‑136 org admins manage org listings, KI‑112 deletion in every market, KI‑127 S3 upload hook verified against an S3 API (ADR‑078); T‑4040a pgvector database image (ADR‑079) |
+| Next task | **Dev:** **T‑4040b**, switching every environment to `docker/Dockerfile.db`. First add a CI job that builds and pushes `realtron-db` (`.github/workflows/ci.yml`, next to the web/worker image build). Then `scripts/dev/test.sh` `PG_IMAGE` (build locally), the `ci.yml` postgres service, `docker-compose.yml` and `docker-compose.prod.yml` `db` + `remote_deploy.sh` pull. Then **T‑4040c** `KnowledgeChunk` (`apps/ai/knowledge.py` exists with static blocks; start there). **Owner:** §78 S3 bucket + key + `backup.env`; §75 proxy rule; §76 ClamAV; §77 `properties 0052` direct connection; §72; §73 |
 
 ## Owner decisions (2026-11-30, session 40)
+- **KI‑136:** org **owners and admins** manage all organization listings. **KI‑112:** self-service deletion in **every market**. **KI‑127:** off-host backups to an **S3-compatible bucket**. **T‑4040:** **Gemini embeddings + pgvector**.
 - **KI‑058:** malware scanning with a **self-hosted ClamAV container**. **KI‑134:** an empty search shows **newest first**. **KI‑055:** listing edits follow **`can_manage`** (org admins: KI‑136, still open).
 
 ## Owner decisions (2026-11-30)
@@ -49,7 +50,7 @@ _Last updated: 2026-11-30 (session 40; git commit subjects number sessions diffe
 - Meta: re‑submit the OTP template body with the RealTron name.
 
 ## Operator actions before deploying these changes
-- **Session 40** (checklist §76, §77): migration **`properties 0052`** (concurrent index; run it on a direct DB connection). Empty searches are now newest first, and both search responses gain `sort`. The staged contract migrations are renamed 0053/0054. §76: A new `clamav` container (up to 2 GB RAM) starts with web and the workers. Do not set `CLAMAV_HOST` in `.env`. PDFs are refused while clamd is down (fail closed). WhatsApp images are re-encoded before OCR. Listing photos sent over WhatsApp are sanitised (`sanitize_images` for older rows). The listing agent may now PATCH their listings.
+- **Session 40** (checklist §76, §77, §78): org admins gain listing rights; deletion opens everywhere; set up the S3 backup bucket (§78). migration **`properties 0052`** (concurrent index; run it on a direct DB connection). Empty searches are now newest first, and both search responses gain `sort`. The staged contract migrations are renamed 0053/0054. §76: A new `clamav` container (up to 2 GB RAM) starts with web and the workers. Do not set `CLAMAV_HOST` in `.env`. PDFs are refused while clamd is down (fail closed). WhatsApp images are re-encoded before OCR. Listing photos sent over WhatsApp are sanitised (`sanitize_images` for older rows). The listing agent may now PATCH their listings.
 - **Session 39** (checklist §75): no migration. **Add the proxy rule `/ws/` → `WS_PORT` (8001) before deploying**, or WebSockets break. `web` becomes gunicorn 2×8, and a new `ws` service is added. Reload Prometheus (`ws:8000` target). Redis is recreated with `volatile-lru`. API (additive): `platform_only_keys`; `true` for `feature_deal_lock` on org config → 400.
 - **Session 37** (checklist §73): no migration. CI's bandit step fails on medium findings; audit PDFs read the logo from storage; run `scan_plaintext` once per server.
 - **Session 36** (checklist §72): no migration. **The deploy now runs `check_release` and stops on a FAIL.** Set `ENVIRONMENT=production`/`staging` and run the check once on each server first.

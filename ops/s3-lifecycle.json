@@ -1,0 +1,18 @@
+{
+  "Rules": [
+    {
+      "ID": "realtron-backups-daily-35d",
+      "Filter": {"Prefix": "daily/"},
+      "Status": "Enabled",
+      "Expiration": {"Days": 35},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 2}
+    },
+    {
+      "ID": "realtron-backups-monthly-400d",
+      "Filter": {"Prefix": "monthly/"},
+      "Status": "Enabled",
+      "Expiration": {"Days": 400},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 2}
+    }
+  ]
+}

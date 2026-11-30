@@ -39,7 +39,8 @@ export_status = extend_schema(operation_id='compliance_export_status', responses
     'expires_at': s.DateTimeField(allow_null=True)}))
 deletion = extend_schema(responses={
     202: inline_serializer('DataDeletionQueued', {'id': s.UUIDField(), 'status': s.CharField()}),
-    404: GDPR_ONLY, 409: ERROR})
+    200: OpenApiResponse(description='A request is already open; it is returned'),
+    409: ERROR}, description='Open in every market (KI-112).')
 privacy_log = extend_schema(
     parameters=[OpenApiParameter('action', str), OpenApiParameter('jurisdiction', str)],
     responses={200: inline_serializer('PrivacyAuditEntry', PRIVACY_LOG, many=True), 403: ERROR},

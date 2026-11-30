@@ -808,3 +808,18 @@
   - New `tests/test_search_empty.py` (8 tests, 30 subtests): every criteria leaf classified; each narrowing field narrows; neutral fields do not; empty search ordered newest first despite scores; criteria keep relevance; explicit sorts kept; cursor pages; both APIs report `sort`; the main query's plan can use `prop_newest_idx`.
   - `tests/test_listing_search.py::test_cursor_is_bound_to_the_search` now uses a criterion, because an empty relevance search and an empty newest search are the same search.
 - **Measured** on the 100k load DB with `execute()` in process (numbers in ADR‑077). Not re-run: the k6 HTTP mix (`load_tests/nfr.js`), which needs a rebuilt web image.
+
+### KI‑136 org admins, KI‑112 deletion everywhere, KI‑127 S3 backups (ADR‑078) — session 40
+- **KI‑136:**
+  - `apps/properties/lifecycle.py`: `ORG_MANAGER_ROLES`, `org_admin_of`, `org_admin_q`; `can_manage` uses them.
+  - `apps/properties/views.py` `_manage_q`.
+  - `apps/moderation/services.py` `decide` (`is_staff`; own-organization refusal).
+  - `tests/test_listing_edit_rights.py`: `OrgAdminRightsTest` (5): owner/admin PATCH and transitions; team manager, another org's admin and an inactive admin refused; private listings excluded; no delete; a moderator who is the org's admin cannot decide. The KI‑055 test no longer expects the org owner to be refused.
+- **KI‑112:**
+  - `apps/compliance/views.py` `DataDeletionView`: no GDPR gate, dedup, `on_commit`.
+  - `apps/compliance/openapi.py`: 200 instead of 404.
+  - `tests/test_owner_decisions_s28.py`: `test_deletion_is_open_in_every_market_and_queues_once`. `tests/test_mvp_data_protection.py` no longer patches the gate.
+- **KI‑127:**
+  - New `scripts/ops/upload_s3.sh` and `ops/s3-lifecycle.json`; `.github/workflows/deploy.yml` copies them; `docs/runbooks/backups.md` step 4/4a.
+  - New `tests/test_backup_upload_s3.py` (7 tests, fake docker).
+  - **Verified for real:** the script against `adobe/s3mock` with the real `amazon/aws-cli:2.22.35`. Daily and monthly copies were size-verified and the downloaded sha256 matched. The lifecycle JSON was accepted and read back (35 / 400). shellcheck is clean.

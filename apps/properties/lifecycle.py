@@ -80,14 +80,45 @@ def is_staff(user) -> bool:
                 and (getattr(user, 'role', None) == 'admin' or user.is_staff or user.is_superuser))
 
 
+ORG_MANAGER_ROLES = ('owner', 'org_admin')
+
+
+def org_admin_of(user, prop) -> bool:
+    """
+    An active ``owner``/``org_admin`` membership in the organization of an
+    organization listing (KI-136, owner decision 2026-11-30). Moderator powers
+    (suspend, reinstate, review decisions) stay with staff (``is_staff``).
+    """
+    if not prop.organization_id or prop.listing_owner_type != Property.ListingOwnerType.ORGANIZATION:
+        return False
+    from apps.organizations.models import OrganizationMembership
+    return OrganizationMembership.objects.filter(
+        user_id=user.id, organization_id=prop.organization_id, is_active=True,
+        role__in=ORG_MANAGER_ROLES).exists()
+
+
+def org_admin_q(user):
+    """Queryset form of :func:`org_admin_of`: organization listings of orgs ``user`` owns or administers."""
+    from django.db.models import Q
+    from apps.organizations.models import OrganizationMembership
+    orgs = OrganizationMembership.objects.filter(user_id=user.id, is_active=True,
+                                                 role__in=ORG_MANAGER_ROLES).values('organization_id')
+    return Q(listing_owner_type=Property.ListingOwnerType.ORGANIZATION, organization_id__in=orgs)
+
+
 def can_manage(user, prop) -> bool:
-    """Owner, the listing agent, or staff (the edit rule, plus the listing agent)."""
+    """
+    Owner, the listing agent, staff, or an owner/admin of the listing's
+    organization (KI-136): edits, status changes, photos, private fields.
+    """
     if not user or not getattr(user, 'is_authenticated', False):
         return False
     if is_staff(user) or (prop.owner_id and prop.owner_id == user.id):
         return True
     agent = getattr(prop, 'listed_by_agent', None) if prop.listed_by_agent_id else None
-    return bool(agent and getattr(agent, 'user_id', None) == user.id)
+    if agent and getattr(agent, 'user_id', None) == user.id:
+        return True
+    return org_admin_of(user, prop)
 
 
 def market_settings(prop) -> dict:

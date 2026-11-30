@@ -288,6 +288,7 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 | 2026-11-30 | Same | Facets old vs new on 4 criteria; `POST /search/` with facets (25 serial requests) | Identical output; 391 → 95 ms, 320 → 85 ms; HTTP PK-wide median 739 → 440 ms (KI‑134 is the remainder) | — |
 | 2026-11-30 | Working tree after session 40 (KI‑058, ClamAV, KI‑135, KI‑055) | `scripts/dev/test.sh` | **2796 passed, 1 skipped, 0 failed** (392 subtests); new: `test_document_uploads.py` (30), `test_malware_scan.py` (6), `test_listing_edit_rights.py` (5). The `/Length` smuggling test was mutation-checked (fails with the guard disabled). No drift; `check` and bandit `-ll -r apps` clean | 16m01s |
 | 2026-11-30 | Working tree after KI‑134 (session 40, continued) | `scripts/dev/test.sh` | **2804 passed, 1 skipped, 0 failed** (422 subtests); new `test_search_empty.py` (8); `test_listing_search.py` cursor test updated. No drift; `check` and bandit `-ll -r apps` clean | 11m09s |
+| 2026-11-30 | Working tree after KI‑136, KI‑112, KI‑127, T‑4040a (session 40, final) | `scripts/dev/test.sh` | **2816 passed, 1 skipped, 0 failed** (432 subtests). New: `OrgAdminRightsTest` (5), the deletion test, `test_backup_upload_s3.py` (7). Also, outside the suite: `upload_s3.sh` against `adobe/s3mock` with the real aws-cli (sha256 match), and `Dockerfile.db` built and checked (vector 0.8.0, postgis 3.4.3, HNSW k-NN). No drift; check, bandit and shellcheck clean | 10m50s |
 
 ## Coverage
 Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.

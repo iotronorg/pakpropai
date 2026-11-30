@@ -27,12 +27,27 @@ No plaintext dump is written to disk at any point. The files contain personal da
    BACKUP_PASSPHRASE_FILE=/etc/realtron/backup-passphrase
    BACKUP_DIR=/var/backups/realtron
    BACKUP_KEEP_DAYS=14
-   # Off-host copy: the command gets the file as "$1" (called for the dump and its .sha256). Examples:
-   # BACKUP_UPLOAD_CMD='rclone copy "$1" offsite:realtron-backups/production/'
-   # BACKUP_UPLOAD_CMD='aws s3 cp "$1" s3://<bucket>/production/ --only-show-errors'
-   # BACKUP_UPLOAD_CMD='scp -q "$1" backup@<other-host>:/srv/backups/realtron/'
+   # Off-host copy (owner decision 2026-11-30: an S3-compatible bucket; KI-127). See step 4a.
+   BACKUP_UPLOAD_CMD='"/srv/realtron/ops/upload_s3.sh" "$1"'
+   BACKUP_S3_BUCKET=<bucket>
+   BACKUP_S3_CREDENTIALS_FILE=/srv/realtron/backup-s3.credentials
+   # BACKUP_S3_ENDPOINT=https://<provider endpoint>   # B2, R2, Wasabi, MinIO; leave unset for AWS S3
+   # BACKUP_S3_PREFIX=production                      # default: the host name
    ```
-   Until `BACKUP_UPLOAD_CMD` is set, every run says **"NOT copied off this host"** in its record. Give the off-host location its own retention (e.g. 35 daily + 12 monthly) and write-only credentials if the provider has them.
+   Until `BACKUP_UPLOAD_CMD` is set, every run says **"NOT copied off this host"** in its record.
+
+4a. **Off-host bucket (once per provider account):**
+   1. Create a private bucket in a region (or provider) other than the servers'. Turn on versioning or object lock if the provider has it, so a stolen key cannot delete old backups.
+   2. Create an access key limited to this bucket, with `PutObject` and `GetObject` (the script reads back each object's size) and no delete. Write the credentials file on each server, mode 600:
+      ```sh
+      install -m 600 /dev/null /srv/realtron/backup-s3.credentials
+      printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nAWS_DEFAULT_REGION=%s\n' '<id>' '<secret>' '<region>' \
+        > /srv/realtron/backup-s3.credentials
+      ```
+   3. Set retention once, from any machine with the credentials: `docker run --rm --env-file backup-s3.credentials -v /srv/realtron/ops:/x:ro amazon/aws-cli:2.22.35 s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-configuration file:///x/s3-lifecycle.json` (add `--endpoint-url …` for non-AWS providers). That keeps `daily/` for 35 days and `monthly/` (the copy made on the 1st of each month) for 400 days.
+   4. Test it: `sudo systemctl start realtron-backup.service`, then check that the record says `uploaded` and that `daily/<prefix>/` holds the dump and its `.sha256`.
+
+   `ops/upload_s3.sh` runs the aws CLI from the pinned image `amazon/aws-cli:2.22.35` (nothing is installed on the host). After each copy it checks the object's size, and it never deletes anything. Verified on 2026‑11‑30 against an S3 API (s3mock): the daily and monthly copies were byte-identical and the lifecycle rules were accepted.
 5. **Timers:** the deploy copies the units to `<DEPLOY_DIR>/ops/systemd/`. Edit `User=` and the `/srv/realtron` paths if yours differ, then:
    ```sh
    sudo cp <DEPLOY_DIR>/ops/systemd/realtron-*.{service,timer} /etc/systemd/system/

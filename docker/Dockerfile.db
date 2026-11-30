@@ -1,0 +1,24 @@
+# Postgres 15 + PostGIS 3.4 + pgvector (T-4040a, ADR-079).
+#
+# One database image for every environment: dev (docker-compose.yml), tests (scripts/dev/test.sh),
+# CI and production (docker/docker-compose.prod.yml). It stays on Alpine (musl) like the previous
+# postgres:15-alpine, so existing data directories keep their text collation and need no reindex.
+#
+# pgvector is compiled from a pinned release. OPTFLAGS="" avoids -march=native (the image must run on
+# any x86-64 CPU), with_llvm=no skips JIT bitcode (no clang needed).
+FROM postgis/postgis:15-3.4-alpine
+
+ARG PGVECTOR_VERSION=0.8.0
+ARG PGVECTOR_SHA256=867a2c328d4928a5a9d6f052cd3bc78c7d60228a9b914ad32aa3db88e9de27b0
+
+RUN set -eux; \
+    apk add --no-cache --virtual .pgvector-build build-base curl; \
+    curl -fsSL -o /tmp/pgvector.tar.gz \
+        "https://github.com/pgvector/pgvector/archive/refs/tags/v${PGVECTOR_VERSION}.tar.gz"; \
+    echo "${PGVECTOR_SHA256}  /tmp/pgvector.tar.gz" | sha256sum -c -; \
+    mkdir /tmp/pgvector; \
+    tar -xzf /tmp/pgvector.tar.gz -C /tmp/pgvector --strip-components=1; \
+    make -C /tmp/pgvector OPTFLAGS="" with_llvm=no; \
+    make -C /tmp/pgvector OPTFLAGS="" with_llvm=no install; \
+    rm -rf /tmp/pgvector /tmp/pgvector.tar.gz; \
+    apk del .pgvector-build

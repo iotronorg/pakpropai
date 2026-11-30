@@ -129,21 +129,31 @@ class DataExportDownloadView(APIView):
 
 
 class DataDeletionView(APIView):
+    """
+    Delete one's own account and data. Open to every signed-in person in every
+    market (KI-112, owner decision 2026-11-30), like export (KI-085). A request
+    still open is returned instead of queuing a second erasure.
+    """
     permission_classes = [IsAuthenticated]
 
     @API.deletion
     def delete(self, request):
-        _require_gdpr(request)
+        from django.db import transaction
         from .erasure import blocked_reason
         from .tasks import execute_data_deletion
         if reason := blocked_reason(request.user):
             return Response({'detail': reason}, status=status.HTTP_409_CONFLICT)
-        req = DataDeletionRequest.objects.create(user=request.user, request_source='api')
-        execute_data_deletion.delay(str(req.id))
-        return Response(
-            {'id': str(req.id), 'status': req.status},
-            status=status.HTTP_202_ACCEPTED,
-        )
+        S = DataDeletionRequest.Status
+        with transaction.atomic():
+            type(request.user).objects.select_for_update().filter(pk=request.user.pk).first()
+            open_req = (DataDeletionRequest.objects.filter(user=request.user, status__in=[S.PENDING, S.PROCESSING])
+                        .order_by('-requested_at').first())
+            if open_req is not None:
+                return Response({'id': str(open_req.id), 'status': open_req.status}, status=status.HTTP_200_OK)
+            req = DataDeletionRequest.objects.create(user=request.user, request_source='api')
+            req_id = str(req.id)
+            transaction.on_commit(lambda: execute_data_deletion.delay(req_id))
+        return Response({'id': req_id, 'status': req.status}, status=status.HTTP_202_ACCEPTED)
 
 
 # ── Privacy compliance views ────────────────────────────────────────────────

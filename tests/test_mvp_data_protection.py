@@ -321,8 +321,7 @@ class ErasureTest(PersonTest):
         self.assertEqual(E.blocked_reason(self.user), '')
         c = APIClient()
         c.force_authenticate(dev)
-        with patch('apps.compliance.views._require_gdpr'):
-            self.assertEqual(c.delete('/api/v1/compliance/my-data/').status_code, 409)
+        self.assertEqual(c.delete('/api/v1/compliance/my-data/').status_code, 409)
         self.assertFalse(DataDeletionRequest.objects.exists())
 
 

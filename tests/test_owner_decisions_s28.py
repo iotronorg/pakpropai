@@ -57,10 +57,19 @@ class ExportForEveryoneTest(TestCase):
     def test_anonymous_is_refused(self):
         self.assertEqual(APIClient().post('/api/v1/compliance/export/').status_code, 401)
 
-    def test_deletion_keeps_its_gate(self):
-        """Only export was decided; self-service deletion outside GDPR markets is unchanged."""
-        user = make_client(phone='+923215550124')
-        self.assertEqual(self.api(user).delete('/api/v1/compliance/my-data/').status_code, 404)
+    def test_deletion_is_open_in_every_market_and_queues_once(self):
+        """KI-112 (owner decision 2026-11-30): self-service deletion opens like export."""
+        from apps.compliance.models import DataDeletionRequest
+        user = make_client(phone='+923215550124')                       # PK, not a GDPR market
+        with patch('apps.compliance.tasks.execute_data_deletion.delay') as delay, \
+                self.captureOnCommitCallbacks(execute=True):
+            first = self.api(user).delete('/api/v1/compliance/my-data/')
+            again = self.api(user).delete('/api/v1/compliance/my-data/')
+        self.assertEqual((first.status_code, again.status_code), (202, 200))
+        self.assertEqual(again.data['id'], first.data['id'])
+        delay.assert_called_once_with(first.data['id'])
+        self.assertEqual(DataDeletionRequest.objects.filter(user=user).count(), 1)
+        self.assertEqual(APIClient().delete('/api/v1/compliance/my-data/').status_code, 401)
 
 
 # ── KI-105: Cloudinary files ──────────────────────────────────────────────────

@@ -577,3 +577,9 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **Behaviour:** a search with no criteria besides the market (`POST /api/v1/search/` with `{}` or public search with no filters) now lists the **newest** listings first, not the best-scored. Any filter or query keeps relevance.
 - **API (additive):** both search responses gain `sort`, the sort applied (`newest` for such a search). The frontend may show "Newest first" when `sort` differs from what it asked for.
 - **Staged contract migrations renamed** to `0053_drop_listing_v1_columns` and `0054_drop_prop_fts_gin`. When T‑1070g‑2 is released, move those two (contract_migrations/README.md).
+
+## 78. Session-40 changes: org admins, account deletion, off-host backups (KI‑136, KI‑112, KI‑127, ADR‑078)
+- **No migration.**
+- **Permissions (KI‑136):** organization owners and `org_admin` members can now edit, change the status of and add photos to **all** their organization's listings, and they see those listings in any status (`/properties/`, `mine`). Platform staff still moderate. An org admin who is also a platform moderator cannot decide on their own organization's listings.
+- **Account deletion (KI‑112):** `DELETE /api/v1/compliance/my-data/` now works in every market (it was 404 outside GDPR markets). Calling it again while a request is open returns that request (200). Give the frontend a delete-account button with a clear warning: erasure runs through the existing pipeline (30-day SLA).
+- **Off-host backups (KI‑127), on each server:** create the bucket, the limited key and the credentials file, apply `ops/s3-lifecycle.json`, and set `BACKUP_UPLOAD_CMD` and `BACKUP_S3_*` in `backup.env` ([backups.md](../runbooks/backups.md) step 4a). Then run one backup by hand and check that the record says `uploaded`. KI‑127 closes when production records say `uploaded`.

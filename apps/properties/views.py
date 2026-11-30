@@ -38,10 +38,11 @@ def _transition_api_error(exc):
 
 
 def _manage_q(user):
-    """Listings ``user`` manages (owner or listing agent): they see them in any status."""
+    """Listings ``user`` manages (owner, listing agent, org owner/admin; ``lifecycle.can_manage``): any status."""
     if not getattr(user, 'is_authenticated', False):
         return Q(pk__in=[])
-    return Q(owner=user) | Q(listed_by_agent__user=user)
+    from .lifecycle import org_admin_q
+    return Q(owner=user) | Q(listed_by_agent__user=user) | org_admin_q(user)
 
 
 def status_param(params) -> list[str] | None:
