@@ -170,3 +170,24 @@ class ToolTest(Dup):
         self.assertEqual(row['also_listed_count'], 1)
         self.assertNotIn('also_listed', row)
         self.assertIn('duplicates_note', out)
+
+
+class CollapseCostTest(Dup):
+    """T-6020: only clustered rows are ranked; unclustered ones pass straight through."""
+
+    def test_window_covers_clustered_rows_only_and_totals_match(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        a, b = self.make('a', price=10_000_000), self.make('b', price=10_100_000, org=self.other)
+        c, d = self.make('c', price=11_000_000), self.make('d', price=11_100_000)
+        solos = [self.make(f's{i}', price=12_000_000 + i) for i in range(3)]
+        self.cluster(a, b)
+        self.cluster(c, d)
+        with CaptureQueriesContext(connection) as q:
+            r = self.run_search(sort='price_asc')
+        self.assertEqual(r.total, 5)                                    # 2 clusters + 3 single listings
+        self.assertEqual(self.ids(r), [str(a.pk), str(c.pk), *[str(s.pk) for s in solos]])
+        ranked = [x['sql'] for x in q.captured_queries if 'ROW_NUMBER' in x['sql']]
+        self.assertTrue(ranked)
+        self.assertIn('"duplicate_cluster_id" IS NOT NULL', ranked[0])
+        self.assertFalse([x for x in q.captured_queries if 'COALESCE("properties"."duplicate_cluster_id"' in x['sql']])

@@ -269,6 +269,14 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 | 2026-11-27 | Working tree | Full suite (final, alone) | **2731 passed, 1 skipped, 0 failed** (+12: `test_endpoint_matrix.py` 6, `test_security_review.py` 6); collection matches `HEAD` + 12 | — |
 | 2026-11-27 | Working tree | `makemigrations --check`; `manage.py check`; `actionlint .github/workflows/ci.yml` | No changes; no issues; clean | — |
 | 2026-11-27 | — | External pentest | **Not run**: owner chooses the vendor (SECURITY_REVIEW §4) | — |
+| 2026-11-27 | Working tree (session 38, T‑6020) | `tests/test_load_seed.py` | 6 passed (2 failed first: `Enquiry.last_message_at` is required → fixed in the seeder) | 19s |
+| 2026-11-27 | Working tree | `seed_load_data --listings 100000 --orgs 50`, then CRM (`--skip-listings --leads-per-org 400`) on `postgres:15-alpine` | 100,000 listings (84,988 published), 299,613 amenity links, 20,000 leads, 9,969 enquiries; 350 MB | 442s |
+| 2026-11-27 | Working tree | k6 `load_tests/nfr.js`, 2‑min runs, web limited to 2 CPUs, before/after the KI‑131 fix, daphne and gunicorn gthread 2×8 | After the fix: gthread passes both NFRs at 20/30/40 req/s (search p95 126/160/143 ms, REST 34/30/31 ms); daphne at 20/30 (164/180, 68/66). Before: daphne 17 % 500s at 40 req/s (`too many clients`). Table: `docs/runbooks/load-test.md` | ~45 min |
+| 2026-11-27 | Working tree | Search, duplicate and public-listing tests after the collapse change | 115 passed; then `CollapseCostTest` added (pass) | 24s |
+| 2026-11-27 | Working tree | Full suite (1st run) | 1 failed: `test_markets` ratchet caught two `'PKR'` literals in the seeder (→ currency from `currency_for_country`) | 10m40s |
+| 2026-11-27 | Working tree | Full suite (final) | **2738 passed, 1 skipped, 0 failed** (+7: `test_load_seed.py` 6, `CollapseCostTest` 1) | 10m40s |
+| 2026-11-27 | Working tree | `makemigrations --check`; `manage.py check`; `bandit -r apps/ config/ -ll` | No changes; no issues; 0 findings | — |
+| 2026-11-27 | — | Load test on staging-sized hardware | **Not run**: needs the owner's servers; laptop results above | — |
 
 ## Coverage
 Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.

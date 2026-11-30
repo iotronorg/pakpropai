@@ -391,23 +391,30 @@ def collapse_default() -> bool:
     return bool(getattr(settings, 'SEARCH_COLLAPSE_DUPLICATES', True))
 
 
-def _group():
-    """One group per duplicate cluster; a listing outside any cluster is its own group."""
-    return Coalesce('duplicate_cluster_id', 'pk')
-
-
 def _collapsed(qs):
     """
     Keep one listing per group among the rows of ``qs`` (already filtered, scored and
     keyed): a confirmed cluster's canonical copy when it is among them, else the
     first in the result order. Ranked in a subquery, before any cursor condition,
     so a hidden copy never comes back on a later page.
+
+    Only clustered rows are ranked: a listing outside any cluster is alone in its
+    group, so it always stays. Ranking every match cost a disk sort of the whole
+    result set (T-6020: 500 ms for a broad query at 100k listings).
     """
     canonical = Case(When(duplicate_cluster__status='confirmed', duplicate_cluster__canonical_id=F('pk'),
                           then=Value(1)), default=Value(0), output_field=IntegerField())
-    ranked = qs.annotate(_dup_rank=Window(RowNumber(), partition_by=[_group()],
-                                          order_by=[canonical.desc(), F('sort_key').desc(), F('pk').asc()]))
-    return qs.filter(pk__in=ranked.filter(_dup_rank=1).values('pk'))
+    ranked = (qs.filter(duplicate_cluster_id__isnull=False)
+              .annotate(_dup_rank=Window(RowNumber(), partition_by=[F('duplicate_cluster_id')],
+                                         order_by=[canonical.desc(), F('sort_key').desc(), F('pk').asc()])))
+    return qs.filter(Q(duplicate_cluster_id__isnull=True) | Q(pk__in=ranked.filter(_dup_rank=1).values('pk')))
+
+
+def _collapsed_total(base) -> int:
+    """Groups among ``base``: listings outside a cluster, plus one per cluster."""
+    n = base.order_by().aggregate(single=Count('pk', filter=Q(duplicate_cluster_id__isnull=True)),
+                                  clusters=Count('duplicate_cluster_id', distinct=True))
+    return n['single'] + n['clusters']
 
 
 def _also_listed(base, rows) -> dict:
@@ -489,7 +496,7 @@ def execute(c: SearchCriteria, *, viewer_org=None, sort: str = 'relevance', limi
         last = (key, pk)
 
     base = filtered(c, viewer_org)
-    total = base.order_by().values(_g=_group()).distinct().count() if collapse else base.count()
+    total = _collapsed_total(base) if collapse else base.count()
     qs, names = _scored(base, c, as_of, weights)
     qs = qs.annotate(sort_key=_sort_key(sort, c))
     if collapse:

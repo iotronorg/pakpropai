@@ -1211,3 +1211,14 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Limit:** cross-organization access inside "signed in" endpoints is scoping in querysets; module tests (47 files) and the external pentest cover it, not the matrix.
 - **Bandit:** CI now fails on medium as well as high. A false positive is annotated `# nosec <id> - <reason>` on the flagged line, so every suppression carries its argument.
 - **PDF generation never fetches URLs:** the org logo is read through the storage backend as bytes (2 MB cap). The stored report download is https-only with a 20 MB cap.
+
+### ADR‑074 — Load test method; duplicate collapse ranks clustered rows only (T‑6020, NFR‑PERF‑001/002, session 38, 2026-11-27)
+- **Context:** the NFRs (REST p95 ≤ 300 ms, search p95 ≤ 400 ms at 100k listings) had never been measured; `load_tests/` only had v1 scripts against one endpoint with an 800 ms threshold.
+- **Decision — method:**
+  - `manage.py seed_load_data` builds the data through `Property.save()`, so stored values match production. It is guarded: it needs `--confirm-database` to name the connected DB, refuses `ENVIRONMENT=production`, and refuses a DB that holds other listings. Bulk inserts are used only for amenities, leads and enquiries, so no signals fire and nothing is sent.
+  - `config.settings.loadtest` is `prod` with the throttle rates lifted, but the throttles stay installed, so their cost is still measured. It refuses production.
+  - `load_tests/nfr.js` is an open model (constant arrival rate) with a realistic mix and per-kind thresholds. Capacity is the highest passing rate for a given CPU limit.
+  - The server under test is `postgres:15-alpine` plus the app image, the same as production. Results are in `docs/runbooks/load-test.md`.
+- **Decision — fix:** `_collapsed()` ranks only rows with a `duplicate_cluster_id`, and unclustered rows pass through. The semantics are unchanged: an unclustered listing is alone in its group. The collapsed total is `count(unclustered) + count(distinct cluster)` in one aggregate.
+- **New setting:** `DB_CONN_MAX_AGE` (default 60, unchanged). The per-thread connection lifetime is configurable, because ASGI deployments need `0` (Django's guidance).
+- **Not decided here:** which server the Docker deploy runs (KI‑132). That is a production architecture choice, so the measurements and options go to the owner.

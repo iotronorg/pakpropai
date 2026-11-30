@@ -134,7 +134,9 @@ ASGI_APPLICATION = 'config.asgi.application'
 DATABASES = {
     'default': {
         **env.db('DATABASE_URL'),
-        'CONN_MAX_AGE': 60,       # reuse DB connections for up to 60s per worker thread
+        # Reuse DB connections for up to N s per worker thread. 0 under ASGI/daphne: every request thread
+        # keeps its own connection there and exhausts max_connections (T-6020, KI-131).
+        'CONN_MAX_AGE': env.int('DB_CONN_MAX_AGE', default=60),
         'CONN_HEALTH_CHECKS': True,
     }
 }
@@ -142,7 +144,7 @@ DATABASES = {
 # ── Regional clusters — registered only when env var is present (GLOBAL-7) ───
 # Aliases must match _REGION_TO_DB in apps/compliance/regional_router.py.
 # Set EU_DATABASE_URL / UK_DATABASE_URL after provisioning the clusters via Terraform.
-_REGIONAL_DB_OPTS = {'CONN_MAX_AGE': 60, 'CONN_HEALTH_CHECKS': True}
+_REGIONAL_DB_OPTS = {'CONN_MAX_AGE': env.int('DB_CONN_MAX_AGE', default=60), 'CONN_HEALTH_CHECKS': True}
 
 if env('EU_DATABASE_URL', default=None):
     DATABASES['eu_cluster'] = {

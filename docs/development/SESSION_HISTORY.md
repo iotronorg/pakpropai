@@ -618,3 +618,26 @@
    - Then T‑6050 (capacity and RPO/RTO notes).
    - KI‑128 is a small follow-up.
 3. Owner: §71 backups; §72 set `ENVIRONMENT` and run `check_release` on each server; §73 choose the pentest vendor and run `scan_plaintext` on each server.
+
+## Session 38 — 2026-11-27
+- **T‑6020 done (ADR‑074, [load-test runbook](../runbooks/load-test.md)):**
+  - **Tooling:**
+    - `manage.py seed_load_data`: guarded, deterministic, listings through `save()`, plus leads and enquiries, with `--remove`;
+    - `config.settings.loadtest`: prod with the throttles lifted; refuses production;
+    - `load_tests/nfr.js`: k6 open model with per-kind p95 thresholds.
+  - **Data:** 100k listings, 20k leads and 10k enquiries on `postgres:15-alpine`, the same Postgres as production.
+  - **Found and fixed KI‑131:**
+    - Duplicate collapsing ranked every matching listing. `EXPLAIN` showed a disk sort over 63k rows taking 500 ms, although no listing was in a cluster.
+    - Only clustered rows are ranked now. Search max fell from 710 to 305 ms, and capacity on 2 CPUs doubled: gthread passes both NFRs at 40 req/s.
+  - **Found KI‑132 (owner):**
+    - Docker runs daphne, not the gthread setup in ADR‑041.
+    - Daphne has no limit on requests in flight. Under overload, Postgres runs out of connections (`too many clients`) and requests fail with 500s, and `DB_CONN_MAX_AGE=0` does not prevent it.
+    - Not changed: it is a production architecture choice. Option A (gthread for HTTP, daphne for `/ws/`) is recommended.
+  - **New setting:** `DB_CONN_MAX_AGE`, default 60 (unchanged).
+- **Tests:** 2738 passed, 1 skipped, 0 failed. **Not committed.**
+- **Left running:** the containers `rt-load-db` (with the 100k data) and `rt-load-redis` are stopped, not removed, and the network `rt-load-net` remains; reuse them for T‑6050 or remove them with `docker rm rt-load-db rt-load-redis && docker network rm rt-load-net`.
+
+### Handoff → session 39 (supersedes the one above)
+1. `git status`: uncommitted T‑6030 (session 37) and T‑6020. T‑6020's new files: `apps/properties/management/commands/seed_load_data.py`, `config/settings/loadtest.py`, `load_tests/nfr.js`, `tests/test_load_seed.py`, `docs/runbooks/load-test.md`. Changed: `apps/properties/listing_search.py`, `config/settings/base.py`, `tests/test_search_duplicates.py`, `docs/runbooks/README.md`. **Do not commit.**
+2. Dev: **T‑6050 capacity and recovery notes.** Base them on the load-test runbook numbers: roughly 20 req/s per CPU on gthread. Cover PgBouncer (needed for B/C in KI‑132, optional for A), worker and thread sizing per server size, Postgres `max_connections`, and WAL archiving or PITR as the option for RPO < 24 h. RPO and RTO targets stay with the owner. Then KI‑128.
+3. Owner: **KI‑132** (choose the web server); §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor and `scan_plaintext`; re-run the load test on staging hardware before launch.

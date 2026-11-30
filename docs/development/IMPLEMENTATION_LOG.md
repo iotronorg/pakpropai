@@ -740,3 +740,27 @@
 - **Added:** `apps/security/permission_matrix.py` (endpoint enumeration incl. schema-hidden views, placeholder paths verified with `resolve()`, audience from declared permission classes), `apps/security/management/commands/permission_matrix.py` (Markdown / `--json` / `--audience`), `tests/test_endpoint_matrix.py` (6; not `tests/test_permission_matrix.py`, which is the T‑1031a membership matrix and is unchanged), `tests/test_security_review.py` (6), `docs/development/SECURITY_REVIEW.md` (scan triage, matrix, data scan, pentest scope).
 - **Changed:** `apps/audit/pdf.py` (`OrgBrandContext.logo_bytes`; `logo_url` ignored, no URL fetch), `apps/audit/tasks.py` (`_read_logo` via storage, 2 MB cap; `_download_report` https-only, 20 MB cap), `apps/core/management/commands/seed_data.py` (client owner type), `.github/workflows/ci.yml` (bandit fails on medium), `# nosec <id> - <reason>` on 18 triaged lines (`apps/core/crypto.py`, `apps/core/views.py`, `check_system_health`, `sync_sanctions`, `apps/geo/{search,sql}.py`, `apps/properties/listing_contract.py`, migrations `geo 0001`, `properties 0028`, `0032`; the code is unchanged).
 - **Verified:** bandit `-ll` 20 → 0; pip-audit 0 vulns (123 packages); actionlint clean; data scan on a throwaway seeded DB clean, with a positive control found.
+
+### T‑6020 Load test vs NFR targets (ADR‑074) — session 38
+- **Added:**
+  - `apps/properties/management/commands/seed_load_data.py`:
+    - orgs, agents and N listings through `save()`, spread over the seeded PK location tree (approximate city centres because the tree has no coordinates);
+    - categories, subtypes, prices, sizes, rooms, statuses and amenities by weight, with ages spread over a year;
+    - leads and enquiries, bulk-created so nothing is routed or sent;
+    - flags `--skip-listings`, `--remove` and `--seed`;
+    - guards: the database name must match, production is refused, and so is any database with other listings.
+  - `config/settings/loadtest.py`.
+  - `load_tests/nfr.js`.
+  - `docs/runbooks/load-test.md`, plus its entry in the runbook index.
+  - `tests/test_load_seed.py` (6 tests).
+- **Changed:**
+  - `apps/properties/listing_search.py`:
+    - `_collapsed()` ranks clustered rows only;
+    - new `_collapsed_total()`;
+    - `_group()` removed.
+  - `config/settings/base.py`: `CONN_MAX_AGE` (default and regional databases) reads `DB_CONN_MAX_AGE` (default 60).
+  - `tests/test_search_duplicates.py`: `CollapseCostTest` checks that the window is limited to clustered rows and that the totals match on mixed data.
+- **Measured:** see the load-test runbook. The root causes came from `EXPLAIN (ANALYZE, BUFFERS)` (external merge sort over 63,286 rows, 501 ms) and from server logs (all 648 daphne 500s were `too many clients already`).
+- **Found while building:**
+  - The tenant-domain middleware answers 404 to any host other than `REALTRON_PLATFORM_DOMAIN`, localhost or registered org domains, so the load stack sets the platform domain. The runbook notes this.
+  - The Docker web server is daphne, not the gthread setup in ADR‑041 (KI‑132, owner decision).

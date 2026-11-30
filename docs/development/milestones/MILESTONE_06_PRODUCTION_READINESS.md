@@ -10,7 +10,7 @@
 | # | Criterion | Source | State |
 |---|---|---|---|
 | 1 | Encrypted database backups run on a schedule, leave the host, and a restore drill has passed and is recorded | MVP §7 "Backup restore drill completed"; TR‑17; D19 | Tooling done (T‑6010, ADR‑071); owner: off-host storage, timers installed and first drill on each server (checklist §71) |
-| 2 | Load test against the NFR targets (REST p95 ≤ 300 ms, search p95 ≤ 400 ms at 100k listings) with the results recorded and regressions fixed | NFR‑PERF‑001/002; TR‑19 "Load" | T‑6020 |
+| 2 | Load test against the NFR targets (REST p95 ≤ 300 ms, search p95 ≤ 400 ms at 100k listings) with the results recorded and regressions fixed | NFR‑PERF‑001/002; TR‑19 "Load" | Done (T‑6020, ADR‑074): both met on 2 CPUs up to 40 req/s (gthread); KI‑131 fixed; results in `docs/runbooks/load-test.md`. Owner: web server choice (KI‑132); re-run on staging hardware |
 | 3 | Security review pass: static scans clean or triaged, permissions matrix checked, data scan finds no plaintext secrets or national IDs | MVP §6 criterion 10; TR‑19 "Security" | Done (T‑6030, ADR‑073, [SECURITY_REVIEW](../SECURITY_REVIEW.md)); repeat before each release candidate, and run `scan_plaintext` on staging/production |
 | 4 | External pentest of the public API and chat with no open high/critical findings | MVP §6 criterion 12; TR 14.10 | Owner (vendor); scope ready ([SECURITY_REVIEW §4](../SECURITY_REVIEW.md)) |
 | 5 | Release flag audit: frozen modules off in production, verified by a command | MVP §7 "Feature flags verified" | Done (T‑6040, ADR‑072): `check_release`, run by every deploy; owner: run it on each server before the first deploy (checklist §72) |

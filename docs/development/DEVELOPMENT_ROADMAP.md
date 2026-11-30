@@ -18,7 +18,7 @@ The M5 milestone file will be created when it starts. Their scope is defined in 
 | ID | Status | P | Task | Notes |
 |---|---|---|---|---|
 | T‑6010 | [x] | P1 | Backups and restore drill | ADR‑071; owner: off-host storage, install timers, first drill (§71) |
-| T‑6020 | [ ] | P1 | Load test vs NFR targets | |
+| T‑6020 | [x] | P1 | Load test vs NFR targets | ADR‑074, `docs/runbooks/load-test.md`; KI‑131 fixed; owner: web server choice (KI‑132) |
 | T‑6030 | [x] | P1 | Security review pass | ADR‑073, SECURITY_REVIEW.md; owner: external pentest vendor |
 | T‑6040 | [x] | P2 | Release check command | ADR‑072; deploy runs it; owner: set `ENVIRONMENT`, run it once per server (§72) |
 | T‑6050 | [ ] | P2 | Capacity and recovery notes | Owner: RPO/RTO |
