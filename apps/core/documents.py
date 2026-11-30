@@ -55,7 +55,14 @@ _LENGTH = re.compile(rb'/Length\s+(\d+)(?!\s+\d+\s+R)')
 
 
 class DocumentRejected(ValueError):
-    """The upload is not an acceptable document (message is safe to show)."""
+    """The upload is not an acceptable document (message is safe to show).
+
+    ``reason`` is a short fixed label for the refusal metric (never user data).
+    """
+
+    def __init__(self, message: str, reason: str = 'invalid'):
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass
@@ -101,9 +108,9 @@ def _read(source, max_bytes: int) -> bytes:
                 pass
         data = source.read(max_bytes + 1)
     if len(data) > max_bytes:
-        raise DocumentRejected(f'File too large (max {max_bytes // (1024 * 1024)} MB).')
+        raise DocumentRejected(f'File too large (max {max_bytes // (1024 * 1024)} MB).', reason='too_large')
     if not data:
-        raise DocumentRejected('Empty file.')
+        raise DocumentRejected('Empty file.', reason='empty')
     return data
 
 
@@ -138,22 +145,22 @@ def _inflate(body: bytes, budget: int) -> bytes:
     try:
         out = d.decompress(body, budget + 1)
     except zlib.error:
-        raise DocumentRejected('The PDF has a damaged compressed section.') from None
+        raise DocumentRejected('The PDF has a damaged compressed section.', reason='invalid_pdf') from None
     if len(out) > budget or d.unconsumed_tail:
-        raise DocumentRejected('The PDF expands to too much data to check.')
+        raise DocumentRejected('The PDF expands to too much data to check.', reason='uninspectable')
     return out
 
 
 def check_pdf(data: bytes) -> None:
     """Raise :class:`DocumentRejected` unless ``data`` is a PDF without active content."""
     if not data.startswith(b'%PDF-'):
-        raise DocumentRejected('The file is not a valid PDF.')
+        raise DocumentRejected('The file is not a valid PDF.', reason='invalid_pdf')
     if b'%%EOF' not in data[-1024:]:
-        raise DocumentRejected('The PDF is incomplete or has data appended after its end.')
+        raise DocumentRejected('The PDF is incomplete or has data appended after its end.', reason='invalid_pdf')
     outside, streams = _split_streams(data)
     names = _names(outside)
     if 'Encrypt' in names:
-        raise DocumentRejected('Password-protected PDFs cannot be checked. Send an unprotected copy.')
+        raise DocumentRejected('Password-protected PDFs cannot be checked. Send an unprotected copy.', reason='encrypted')
     budget = PDF_INFLATE_BUDGET
     for header, body in streams:
         hnames = _names(header)
@@ -165,13 +172,13 @@ def check_pdf(data: bytes) -> None:
         filters = hnames & {'FlateDecode', 'Fl', 'LZWDecode', 'LZW', 'ASCIIHexDecode', 'AHx',
                             'ASCII85Decode', 'A85', 'RunLengthDecode', 'RL', 'Crypt'}
         if filters and filters - {'FlateDecode', 'Fl'}:
-            raise DocumentRejected('The PDF uses an encoding that cannot be checked.')
+            raise DocumentRejected('The PDF uses an encoding that cannot be checked.', reason='uninspectable')
         inner = _inflate(body, budget) if filters else body
         budget -= len(inner)
         names |= _names(inner)
     bad = names & FORBIDDEN_PDF_NAMES
     if bad:
-        raise DocumentRejected('PDFs with scripts, attachments or embedded actions are not accepted.')
+        raise DocumentRejected('PDFs with scripts, attachments or embedded actions are not accepted.', reason='active_content')
 
 
 def _scan(data: bytes) -> None:
@@ -180,21 +187,30 @@ def _scan(data: bytes) -> None:
     try:
         found = malware.scan(data)
     except malware.ScannerUnavailable:
-        raise DocumentRejected('Documents cannot be checked right now. Please try again later.') from None
+        raise DocumentRejected('Documents cannot be checked right now. Please try again later.', reason='scanner_unavailable') from None
     if found:
-        raise DocumentRejected('The file was flagged as harmful and was not accepted.')
+        raise DocumentRejected('The file was flagged as harmful and was not accepted.', reason='malware')
 
 
 def sanitize_document(source, declared_type: str | None = None, *, max_bytes: int | None = None) -> CleanDocument:
     """Sniff, check and clean an uploaded document (bytes or a file object)."""
+    try:
+        return _sanitize(source, declared_type, max_bytes)
+    except DocumentRejected as exc:
+        from .metrics import documents_rejected_total
+        documents_rejected_total.labels(reason=exc.reason).inc()
+        raise
+
+
+def _sanitize(source, declared_type, max_bytes) -> CleanDocument:
     max_bytes = max_bytes or DOCUMENT_MAX_BYTES
     data = _read(source, max_bytes)
     detected = sniff_document(data[:16])
     if detected is None:
-        raise DocumentRejected('Unsupported file type. Use a PDF, JPEG, PNG or WebP.')
+        raise DocumentRejected('Unsupported file type. Use a PDF, JPEG, PNG or WebP.', reason='unsupported_type')
     declared = _normalise(declared_type)
     if declared and declared != detected:
-        raise DocumentRejected('The file content does not match its declared type.')
+        raise DocumentRejected('The file content does not match its declared type.', reason='type_mismatch')
     if detected == PDF:
         check_pdf(data)
         _scan(data)
@@ -203,5 +219,5 @@ def sanitize_document(source, declared_type: str | None = None, *, max_bytes: in
     try:
         img = sanitize_image(ContentFile(data), max_bytes=max_bytes)
     except ImageRejected as exc:
-        raise DocumentRejected(str(exc)) from None
+        raise DocumentRejected(str(exc), reason='bad_image') from None
     return CleanDocument(content=img.content, content_type=img.content_type, size=img.size, sha256=img.sha256)

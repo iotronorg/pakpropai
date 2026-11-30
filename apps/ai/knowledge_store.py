@@ -59,6 +59,10 @@ class KnowledgeRefused(ValueError):
     pass
 
 
+class RegionRefused(KnowledgeRefused):
+    """The organization's data lives on a regional cluster; the corpus is primary-only (ADR-080)."""
+
+
 # ── Chunking ─────────────────────────────────────────────────────────────────
 
 def _sections(text: str) -> list[tuple[str, list[str]]]:
@@ -139,7 +143,7 @@ def _embedding_text(c: KnowledgeChunk) -> str:
 
 # ── Ingestion ────────────────────────────────────────────────────────────────
 
-def _check_org(organization) -> None:
+def check_org(organization) -> None:
     """Org knowledge stays in the org's region: the corpus is primary-only (ADR-080)."""
     if organization is None:
         return
@@ -147,22 +151,30 @@ def _check_org(organization) -> None:
     alias = RegionalDataRouter().get_db_alias(organization)
     # The router's effective rule: a region without a configured cluster lives on the primary.
     if alias != 'default' and alias in settings.DATABASES:
-        raise KnowledgeRefused(
+        raise RegionRefused(
             f'organization {organization.pk} has {organization.data_residency_region} data residency; '
             'its knowledge cannot be stored on the primary database')
 
 
 def ingest(*, source: str, title: str, text: str, market: str, organization=None, language: str = 'en',
            version: int = 1, effective_date: dt.date | None = None, review_by: dt.date | None = None,
-           skip_sections: re.Pattern | None = None) -> dict:
-    """Store one source; ``skip_sections`` drops sections whose heading matches (assistant instructions)."""
+           skip_sections: re.Pattern | None = None, embed: bool = True, max_passages: int | None = None) -> dict:
+    """
+    Store one source; ``skip_sections`` drops sections whose heading matches (assistant instructions).
+
+    ``embed=False`` stores the text only and reports the passages still to embed in
+    ``pending_embedding`` (the org API embeds them in a background task). ``max_passages``
+    refuses text that splits into more passages than that.
+    """
     market = (market or '').strip().upper()
     if not re.fullmatch(r'[A-Z]{2}', market):
         raise KnowledgeRefused(f'bad market {market!r}')
     if not source or not title:
         raise KnowledgeRefused('source and title are required')
-    _check_org(organization)
+    check_org(organization)
     pieces = [(h, c) for h, c in chunk_text(text) if not (skip_sections and skip_sections.search(h))]
+    if max_passages is not None and len(pieces) > max_passages:
+        raise KnowledgeRefused(f'the text splits into {len(pieces)} passages; the limit is {max_passages}')
     stats = {'chunks': len(pieces), 'created': 0, 'changed': 0, 'unchanged': 0, 'deleted': 0,
              'embedded': 0, 'pending_embedding': 0}
     model = embeddings.model_name()
@@ -193,7 +205,7 @@ def ingest(*, source: str, title: str, text: str, market: str, organization=None
             chunk.save()
             if chunk.embedding is None or chunk.embedding_model != model:
                 todo.append(chunk)
-    stats.update(embed_pending(todo))
+    stats.update(embed_pending(todo) if embed else {'embedded': 0, 'pending_embedding': len(todo)})
     return stats
 
 
@@ -213,6 +225,39 @@ def embed_pending(chunks=None) -> dict:
         KnowledgeChunk.objects.filter(pk=chunk.pk, content_sha256=chunk.content_sha256).update(
             embedding=vec, embedding_model=model)
     return {'embedded': len(chunks), 'pending_embedding': 0}
+
+
+def pending_for(*, organization, source: str, market: str | None = None) -> list[KnowledgeChunk]:
+    """One organization source's passages that still need a vector for the current model."""
+    qs = KnowledgeChunk.objects.filter(organization=organization, source=source).filter(
+        models.Q(embedding__isnull=True) | ~models.Q(embedding_model=embeddings.model_name()))
+    return list(qs.filter(market=market) if market else qs)
+
+
+# ── Organization sources (T-4040d) ───────────────────────────────────────────
+
+def org_sources(organization, source: str | None = None) -> list[dict]:
+    """One row per (source, market) of an organization's knowledge, newest first."""
+    qs = KnowledgeChunk.objects.filter(organization=organization)
+    if source is not None:
+        qs = qs.filter(source=source)
+    model = embeddings.model_name()
+    rows = (qs.values('source', 'market')
+            .annotate(passages=models.Count('id'),
+                      embedded=models.Count('id', filter=models.Q(embedding__isnull=False, embedding_model=model)),
+                      title=models.Max('title'), language=models.Max('language'), version=models.Max('version'),
+                      effective_date=models.Max('effective_date'), review_by=models.Max('review_by'),
+                      updated_at=models.Max('updated_at'))
+            .order_by('-updated_at', 'source', 'market'))
+    return list(rows)
+
+
+def delete_org_source(organization, source: str, market: str | None = None) -> int:
+    """Delete an organization source (in one market, or all); returns the passages removed."""
+    qs = KnowledgeChunk.objects.filter(organization=organization, source=source)
+    if market:
+        qs = qs.filter(market=market.upper())
+    return qs.delete()[0]
 
 
 # ── Retrieval ────────────────────────────────────────────────────────────────

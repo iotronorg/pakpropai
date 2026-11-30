@@ -163,6 +163,14 @@ def make_property(
     )
 
 
+def make_live_property(org=None, owner=None, **kwargs):
+    """A listing consumers can see (``visible_to``): ``is_sandbox`` cleared as at go-live (ADR-002)."""
+    prop = make_property(org=org, owner=owner, **kwargs)
+    Property.objects.filter(pk=prop.pk).update(is_sandbox=False)
+    prop.is_sandbox = False
+    return prop
+
+
 # ── Leads ─────────────────────────────────────────────────────────────────────
 
 def make_lead(user, org=None, **kwargs):

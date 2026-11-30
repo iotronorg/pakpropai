@@ -37,6 +37,7 @@ PROD = dict(
     WA_VERIFY_TOKEN='verify-value', GEOCODING_ENABLED=False, OPENAPI_SCHEMA_PUBLIC=False,
     EMAIL_HOST='smtp.example.com', SENTRY_DSN='https://k@sentry.example.com/1',
     CLOUDINARY_STORAGE={'CLOUD_NAME': 'c', 'API_KEY': 'k', 'API_SECRET': 's'}, APP_VERSION='0123456789ab',
+    CLAMAV_HOST='clamav',
 )
 
 
@@ -131,11 +132,11 @@ class ReleaseCheckTest(TestCase):
 
     def test_optional_settings_only_warn(self):
         with self.settings(EMAIL_HOST='', SENTRY_DSN='', APP_VERSION='dev', OPENAPI_SCHEMA_PUBLIC=True,
-                           CLOUDINARY_STORAGE={'CLOUD_NAME': '', 'API_KEY': '', 'API_SECRET': ''}):
+                           CLAMAV_HOST='', CLOUDINARY_STORAGE={'CLOUD_NAME': '', 'API_KEY': '', 'API_SECRET': ''}):
             findings = rc.check_settings('production')
             self.assertEqual(codes(findings, rc.FAIL), set())
             self.assertEqual({'settings.EMAIL_HOST', 'settings.SENTRY_DSN', 'settings.APP_VERSION',
-                              'settings.OPENAPI_SCHEMA_PUBLIC', 'settings.CLOUDINARY'},
+                              'settings.OPENAPI_SCHEMA_PUBLIC', 'settings.CLOUDINARY', 'settings.CLAMAV_HOST'},
                              codes(findings, rc.WARN))
             self.assertNotIn('settings.OPENAPI_SCHEMA_PUBLIC', codes(rc.check_settings('staging')))
 

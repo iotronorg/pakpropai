@@ -591,3 +591,9 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] After that deploy: the log shows `deploy: knowledge` with `embedded=` counts for PK, AE, GB and US. If it shows `pending_embedding`, the Gemini key is missing; after setting it, run `ingest_knowledge --embed-pending` (runbook `knowledge.md`).
 - [ ] Owner: name a content owner per market to review the market packs and set review dates (KI‑137).
 
+## 80. Session-41 changes: seller code hash, listing text redaction, org knowledge API (KI‑104, KI‑101, T‑4040d, ADR‑081/082)
+- [ ] **Migration `escrow 0009`** (rolling-safe): it widens `escrow_deals.seller_confirmation_token` to 64 characters and replaces any stored seller codes with their keyed hash. `FIELD_HASH_KEY` must be set and stable (§72 already checks it); changing it later invalidates open deals' codes.
+- **Behaviour (KI‑101):** on `/api/v1/properties/` (list and detail), phone numbers and emails typed into a **private seller's** title, description or photo captions show as `[contact hidden]` to anyone who does not manage the listing. Organization listings are unchanged. Deal locks (API and assistant) refuse sandbox, expired and inactive-market listings with 400 `property_id`.
+- **New API (T‑4040d):** `GET/POST /api/v1/ai/knowledge/` and `GET/DELETE /api/v1/ai/knowledge/<source>/` for organization owners and admins, to add FAQs and project notes as Markdown or text. Uploads are rate-limited (`KNOWLEDGE_UPLOAD_RATE`, default 30/hour) and limited per organization (`KNOWLEDGE_ORG_MAX_*`). They are embedded by a Celery task on the default queue, and each upload makes Gemini embedding calls. Organizations on a regional cluster get 409.
+- **Release check:** `check_release` now warns when `CLAMAV_HOST` is empty (documents not scanned).
+- **Metric:** `realtron_documents_rejected_total{reason}` counts refused document uploads. Optional alert: a rise in `scanner_unavailable` means clamd is down (§76).

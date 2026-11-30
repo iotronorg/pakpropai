@@ -120,9 +120,10 @@ class DealLockInitiateView(APIView):
 
         try:
             with transaction.atomic():
-                prop = Property.objects.select_for_update(of=('self',)).select_related(
-                    'organization'
-                ).get(id=property_id, is_active=True)
+                # KI-101: only listings the buyer can see (sandbox, expiry, inactive market).
+                prop = Property.objects.visible_to(get_user_org(request.user)).select_for_update(
+                    of=('self',)
+                ).select_related('organization').get(id=property_id)
 
                 org = prop.organization
                 if org is not None:
@@ -158,8 +159,11 @@ class DealLockInitiateView(APIView):
                     payment_gateway           = gateway,
                     initiated_via             = EscrowDeal.Channel.DASHBOARD,
                     status                    = EscrowDeal.Status.INITIATED,
-                    seller_confirmation_token = seller_token,
+                    seller_token_hash         = EscrowDeal.hash_seller_token(seller_token),
                 )
+        except Property.DoesNotExist:
+            # Hidden or withdrawn between validation and the locked read.
+            raise DRFValidationError({'property_id': ['Property not found or inactive.']})
         except IntegrityError as exc:
             # KI-088: only the one-active-lock rule means "already locked"; anything else is a bug to see.
             constraint = getattr(getattr(exc.__cause__, 'diag', None), 'constraint_name', None) or 'unknown'
@@ -395,7 +399,7 @@ class DealLockSellerConfirmView(APIView):
 
         token = request.data.get('token', '').strip().upper()
         if token and not is_admin:
-            if token != deal.seller_confirmation_token:
+            if not deal.check_seller_token(token):
                 return Response({'detail': 'Invalid confirmation token.'}, status=status.HTTP_400_BAD_REQUEST)
 
         deal.seller_confirmed = True

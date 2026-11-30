@@ -199,6 +199,10 @@ def check_settings(environment: str) -> list[Finding]:
     storage = getattr(s, 'CLOUDINARY_STORAGE', {}) or {}
     if not all(storage.get(k) for k in ('CLOUD_NAME', 'API_KEY', 'API_SECRET')):
         out.append(Finding(WARN, 'settings.CLOUDINARY', 'Cloudinary credentials are incomplete: media stays on local disk.'))
+    if not getattr(s, 'CLAMAV_HOST', ''):
+        # KI-058 / ADR-076: the compose file sets it; an empty value in .env turns scanning off.
+        out.append(Finding(WARN, 'settings.CLAMAV_HOST',
+                           'CLAMAV_HOST is empty: uploaded documents are not scanned for malware.'))
     if (getattr(s, 'APP_VERSION', '') or 'dev') == 'dev':
         out.append(Finding(WARN, 'settings.APP_VERSION', 'APP_VERSION is "dev": /health/ cannot report the build.'))
     return out

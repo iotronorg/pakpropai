@@ -716,3 +716,28 @@
    - re-run `load_tests/nfr.js` with an image built from this tree (the load DB already has 0052).
 4. Owner: **KI‑136** (org admins and listing rights); §75 proxy `/ws/` rule; §76 ClamAV RAM and the EICAR check on staging; §77 `properties 0052` on a direct connection; §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor.
 5. Local leftovers: unchanged from session 39 (`rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`).
+
+## Session 41 — 2026-11-30
+- **Verified:** the owner committed session 40 as `9b178a1`, and the working tree was clean at the start.
+- **KI‑104 done (ADR‑082):** the seller confirmation code is stored as `blind_index` (HMAC, `FIELD_HASH_KEY`) and checked in constant time.
+  - Migration `escrow 0009` keeps the column name and widens it (rolling-safe), then hashes existing codes.
+- **KI‑101, two items done:**
+  - The legacy `/api/v1/properties/` list and detail hide phone numbers and emails in private sellers' text from non-managers.
+  - Deal locks (API and AI tool) use `visible_to`, not `is_active` only.
+  - Left: the saved-search limits, and the report's blacklist line (owner/privacy decision).
+- **KI‑058 follow-ups done:** `check_release` warns when `CLAMAV_HOST` is empty, and the metric `realtron_documents_rejected_total{reason}` counts refused documents.
+- **T‑4040d done (ADR‑081):** `/api/v1/ai/knowledge/` for org owners and admins.
+  - Markdown or text, as JSON or a file; list, passages and delete.
+  - Limits, a rate limit, an organization lock, audit, background embedding, and 409 for regional organizations.
+  - The file text is PII-masked like JSON.
+- **New KIs:** KI‑140 (seller-confirm accepts no code), KI‑141 (PDF knowledge needs a library), KI‑142 (FAQ contacts are masked), all owner decisions.
+- **Tests:** the first full run had 14 failures from this session's changes, all fixed (sandbox fixtures, form-masking parsers). Final run: **2880 passed, 1 skipped, 0 failed**. No drift; check and bandit clean. **Not committed.**
+
+### Handoff → session 42
+1. `git status`: session 41 is uncommitted. **Do not commit.**
+   - New: `apps/ai/knowledge_views.py`, `apps/escrow/migrations/0009_hash_seller_token.py`, `tests/test_deal_seller_token.py`, `tests/test_legacy_listing_redaction.py`, `tests/test_org_knowledge_api.py`.
+   - Changed: `apps/ai/{knowledge_store,openapi,tasks,urls,_tools_deals}.py`, `apps/core/{documents,metrics,release_checks,throttles}.py`, `apps/escrow/{models,serializers,views}.py`, `apps/properties/serializers.py`, `config/settings/base.py`, `tests/factories.py` (`make_live_property`), several deal-lock tests, `docs/runbooks/knowledge.md` and the tracking docs.
+2. Dev: start with the load re-run. Build an image from this tree, then run `load_tests/nfr.js` against the 100k load DB (runbook `load-test.md`; the load DB already has `properties 0052`). Record the p95 values in TESTING_STATUS.
+   - Then: the KI‑101 saved-search limits (`apps/preferences/alerts.py` `run_due`), if the beta needs them.
+3. Owner: KI‑140, KI‑141, KI‑142, the KI‑101 blacklist line; checklist §80 (escrow 0009), §79, §78, §75, §76, §77, §72, §73; KI‑137 content owner; T‑2072 golden set.
+4. Local leftovers: unchanged (`rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`).

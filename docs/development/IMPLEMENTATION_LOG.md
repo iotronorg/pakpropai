@@ -831,3 +831,27 @@
   - `.github/actions/start-db` serves `ci.yml` and `ai-evals-live.yml`.
 - **T‑4040c (ADR‑080):** `apps/ai/{vector,embeddings,knowledge_store,_tools_knowledge}.py`, `apps/ai/management/commands/ingest_knowledge.py`, migration `ai 0013_knowledge_chunks`, `apps/infra/db_router.PRIMARY_ONLY`, settings `GEMINI_EMBEDDING_MODEL`/`KNOWLEDGE_*`, flag `feature_market_knowledge`, `agent.system` v11, a deploy step and `docs/runbooks/knowledge.md`. Tests: `tests/test_knowledge_rag.py` (23) and 5 more deploy tests.
 
+
+## Session 41: KI‑104, KI‑101 (two items), KI‑058 follow-ups, T‑4040d
+- **KI‑104 (ADR‑082):** `apps/escrow/models.py` adds `seller_token_hash` (`db_column='seller_confirmation_token'`), `hash_seller_token` and `check_seller_token` (constant time; a plain legacy value is still accepted while the rollout runs).
+  - Migration `escrow 0009_hash_seller_token`: the field is renamed in state only, the column is widened to 64 characters, and existing codes are hashed.
+  - `apps/escrow/views.py` stores the hash and checks through the model.
+  - Tests: new `tests/test_deal_seller_token.py` (9 on the hash and the confirm endpoint). `tests/test_outbox_adoption.py` now reads the code from the message. The `test_mvp_data_protection` PLAIN entry now says "keyed hash".
+- **KI‑101, legacy listing text:** `apps/properties/serializers.py` `PublicTextMixin` on `PropertyListSerializer` and `PropertyDetailSerializer`.
+  - It applies `public_text` to title, description and image caption/alt text, unless the viewer manages the listing (detail: `can_manage` or the exact-point rule; list: the exact-point rule).
+  - New `tests/test_legacy_listing_redaction.py` (4).
+- **KI‑101, deal locks:** `apps/escrow/serializers.py`, `apps/escrow/views.py` (a `DoesNotExist` race returns 400) and `apps/ai/_tools_deals.py` use `Property.objects.visible_to(<viewer org>)`. Tests: `DealLockVisibilityTest` (4) in `tests/test_deal_seller_token.py`.
+- **KI‑058 follow-ups:**
+  - `apps/core/release_checks.py` warns on an empty `CLAMAV_HOST`; `tests/test_release_check.py` is updated.
+  - `DocumentRejected.reason` is set at each refusal site. `sanitize_document` counts refusals in `realtron_documents_rejected_total{reason}` (`apps/core/metrics.py`).
+  - `DocumentRefusalMetricTest` (2) in `tests/test_document_uploads.py`.
+- **T‑4040d (ADR‑081):**
+  - New `apps/ai/knowledge_views.py` (`OrgKnowledgeView`, `OrgKnowledgeSourceView`, `KnowledgeUploadSerializer`) and the routes in `apps/ai/urls.py`.
+  - OpenAPI in `apps/ai/openapi.py`: the `AI knowledge` tag and an explicit `operation_id` for the list.
+  - `apps/ai/knowledge_store.py`: `RegionRefused`, public `check_org`, `ingest(embed=False, max_passages=…)`, `pending_for`, `org_sources`, `delete_org_source`.
+  - `apps/ai/tasks.py` `embed_org_knowledge_task`; `apps/core/throttles.py` `KnowledgeUploadThrottle`.
+  - Settings: `KNOWLEDGE_ORG_MAX_CHARS`, `_SOURCES`, `_PASSAGES` and the `knowledge_upload` rate.
+  - New `tests/test_org_knowledge_api.py` (17).
+- **Found by the first full run (14 failures, fixed):**
+  - Deal-lock fixtures in `test_deal_lock`, `test_compliance_views`, `test_sepa_payments` and `test_stripe_deal_lock` locked sandbox listings (platform demo or sandbox-org listings), which the KI‑101 change now correctly refuses. They now use the new `tests/factories.make_live_property`.
+  - `test_form_masking`: the knowledge view had its own parser list without the masked form parsers (KI‑094). It now uses the defaults. A file's text is PII-masked like a JSON `text` field (`_mask_like_a_body`), and a new test checks both give the same result.

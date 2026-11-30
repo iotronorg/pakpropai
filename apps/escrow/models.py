@@ -1,3 +1,4 @@
+import hmac
 import uuid
 from django.db import models
 from apps.markets.services import default_currency  # ADR-019
@@ -6,6 +7,10 @@ from django.utils import timezone
 from datetime import timedelta
 
 LOCK_DURATION_HOURS = 48
+
+
+def _normalise_code(code) -> str:
+    return str(code or '').strip().upper()
 
 
 class EscrowDeal(models.Model):
@@ -71,7 +76,12 @@ class EscrowDeal(models.Model):
     initiated_via   = models.CharField(max_length=20, choices=Channel.choices, default=Channel.WHATSAPP)
     buyer_confirmed          = models.BooleanField(default=False)
     seller_confirmed         = models.BooleanField(default=False)
-    seller_confirmation_token = models.CharField(max_length=8, blank=True)
+    # KI-104: an HMAC (blind_index) of the seller's confirmation code, never the code itself.
+    # Same column as the old plain `seller_confirmation_token` (widened), so a rolling deploy is safe.
+    seller_token_hash = models.CharField(
+        max_length=64, blank=True, db_column='seller_confirmation_token', editable=False,
+        help_text='Keyed hash of the seller confirmation code (KI-104)',
+    )
     lock_started_at = models.DateTimeField(null=True, blank=True, help_text='When admin confirmed payment')
     lock_expires_at = models.DateTimeField(null=True, blank=True, help_text='lock_started_at + 48h')
     admin_notes     = models.TextField(blank=True)
@@ -103,6 +113,22 @@ class EscrowDeal(models.Model):
         self.lock_started_at = now
         self.lock_expires_at = now + timedelta(hours=LOCK_DURATION_HOURS)
         self.save(update_fields=['status', 'buyer_confirmed', 'lock_started_at', 'lock_expires_at', 'updated_at'])
+
+    @staticmethod
+    def hash_seller_token(code: str) -> str:
+        """The keyed hash stored instead of the seller's confirmation code (KI-104)."""
+        from apps.core.crypto import blind_index
+        return blind_index(_normalise_code(code))
+
+    def check_seller_token(self, code: str) -> bool:
+        """Constant-time check of a confirmation code against the stored hash."""
+        code = _normalise_code(code)
+        stored = self.seller_token_hash or ''
+        if not code or not stored:
+            return False
+        if len(stored) != 64:  # a plain code written by a pre-KI-104 pod during the rollout
+            return hmac.compare_digest(stored.upper(), code)
+        return hmac.compare_digest(stored, self.hash_seller_token(code))
 
     def is_active(self) -> bool:
         return self.status == self.Status.LOCKED and (

@@ -17,7 +17,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.compliance.models import ComplianceSanctionRecord, SanctionScreeningResult
-from tests.factories import make_developer, make_user, make_property, make_deal
+from tests.factories import make_developer, make_user, make_property, make_live_property, make_deal
 
 
 def _auth(client, user):
@@ -171,7 +171,7 @@ class DealLockBlockedEntityTest(TestCase):
     def test_i_deal_lock_blocked_returns_403(self):
         buyer = make_user(role='client', name='Sanctioned Buyer')
         _, org = make_developer()
-        prop  = make_property(org=org)
+        prop  = make_live_property(org=org)   # KI-101: a deal targets a visible listing
 
         ComplianceSanctionRecord.objects.create(name='Sanctioned Buyer', list_source='LOCAL')
 

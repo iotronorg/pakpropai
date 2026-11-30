@@ -3,6 +3,7 @@ T-1022a — generic ``whatsapp.text`` outbox kind and its adoption at the alert 
 (hot lead, verification status, listing alerts; reminders are covered in
 ``test_follow_up_automation.py``).
 """
+import re
 import json
 from unittest.mock import patch
 
@@ -179,7 +180,10 @@ class DealLockNoticeTest(TestCase):
         (row,) = _rows(f'deal_lock_request:{deal.pk}')
         data = json.loads(row.payload)
         self.assertEqual(data['phone'], self.seller.phone.lstrip('+'))
-        self.assertIn(deal.seller_confirmation_token, data['text'])
+        # KI-104: the code is only in the message; the deal stores its keyed hash.
+        code = re.search(r'confirmation code: \*([0-9A-F]{8})\*', data['text']).group(1)
+        self.assertTrue(deal.check_seller_token(code))
+        self.assertNotIn(code, deal.seller_token_hash)
 
     def test_blocked_buyer_sends_no_code(self):
         from apps.compliance.models import ComplianceSanctionRecord

@@ -16,7 +16,9 @@ Run these in the `migrate` service: `docker compose -p realtron --env-file .env 
 | Load an organization's FAQ (markdown) | `ingest_knowledge --file /data/faq.md --market PK --source org-faq --title "Agency FAQ" --org <org uuid> --language en` |
 | Replace a source | Run the same command with the new text: changed passages are re-embedded, and passages past the new end are deleted |
 
-Org knowledge for an organization whose data lives on a configured regional cluster is refused, because the corpus is on the primary database (ADR‑080, KI‑138).
+**Org admins manage their own knowledge** through `/api/v1/ai/knowledge/` (ADR‑081): Markdown or text, list, view passages and delete. They do not need an operator. Uploads are embedded by a Celery task on the default queue. If the provider is down, the passages stay text-searchable and the task retries for about 25 minutes; after that, run `--embed-pending`. Limits are `KNOWLEDGE_ORG_MAX_CHARS`, `KNOWLEDGE_ORG_MAX_SOURCES`, `KNOWLEDGE_ORG_MAX_PASSAGES` and `KNOWLEDGE_UPLOAD_RATE`. Every change is in the audit trail as `ai.knowledge_saved` or `ai.knowledge_deleted`.
+
+Org knowledge for an organization whose data lives on a configured regional cluster is refused (the API answers 409 `knowledge_region_unsupported`), because the corpus is on the primary database (ADR‑080, KI‑138).
 
 ## Checks
 - **Passages and vectors per market:** `SELECT market, count(*), count(embedding) FROM ai_knowledge_chunks GROUP BY 1`. The two counts should match. If they don't, run `--embed-pending`.

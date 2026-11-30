@@ -85,3 +85,27 @@ def purge_ai_traces() -> int:
     """Delete AITrace rows past retention (T-2011)."""
     from apps.ai.tracing import purge
     return purge()
+
+
+@shared_task(bind=True, ignore_result=True, max_retries=5, default_retry_delay=300, queue='default')
+def embed_org_knowledge_task(self, org_id: str, source: str, market: str) -> None:
+    """
+    T-4040d: embed the passages an org admin just uploaded. The text is already searchable
+    (full-text); vectors that cannot be made now are retried, and `ingest_knowledge
+    --embed-pending` catches whatever is still missing after the retries.
+    """
+    from apps.ai import knowledge_store as K
+    from apps.organizations.models import Organization
+    org = Organization.objects.filter(pk=org_id).first()
+    if org is None:
+        return
+    chunks = K.pending_for(organization=org, source=source, market=market)
+    if not chunks:
+        return
+    stats = K.embed_pending(chunks)
+    if stats.get('pending_embedding'):
+        try:
+            raise self.retry()
+        except self.MaxRetriesExceededError:
+            logger.warning('embed_org_knowledge: %d passages left without vectors org=%s',
+                           stats['pending_embedding'], org_id)

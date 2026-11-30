@@ -22,7 +22,7 @@ from rest_framework.test import APIClient
 
 from apps.escrow.models import EscrowDeal
 from apps.payments.models import Payment
-from tests.factories import make_user, make_org, make_property, make_deal
+from tests.factories import make_user, make_org, make_property, make_live_property, make_deal
 
 _STRIPE_SECRET   = 'sk_test_fake'
 _WEBHOOK_SECRET  = 'whsec_test_fake'
@@ -84,8 +84,8 @@ class StripeCheckoutCreationTests(TestCase):
         self.buyer  = make_user(phone='+971501234567', role='client')
         self.client.force_authenticate(user=self.buyer)
 
-        self.ae_prop = make_property(org=self.ae_org, title='Dubai Marina Apt')
-        self.pk_prop = make_property(org=self.pk_org, title='Lahore House')
+        self.ae_prop = make_live_property(org=self.ae_org, title='Dubai Marina Apt')
+        self.pk_prop = make_live_property(org=self.pk_org, title='Lahore House')
 
     @patch('apps.core.circuit_breaker.stripe_circuit')
     @override_settings(**_STRIPE_SETTINGS)

@@ -261,6 +261,7 @@ REST_FRAMEWORK = {
         'price_context':     env('PRICE_CONTEXT_RATE', default='60/min'),       # T-4020
         'comparison_narrative': env('COMPARISON_NARRATIVE_RATE', default='30/hour'),   # T-4030, model calls
         'investment_commentary': env('INVESTMENT_COMMENTARY_RATE', default='20/hour'),   # T-4010, model calls
+        'knowledge_upload':  env('KNOWLEDGE_UPLOAD_RATE', default='30/hour'),   # T-4040d, embedding calls
         'whatsapp_webhook':  '300/min',  # 300 msgs/min per phone_number_id (~5/sec burst cap)
         'public_verify':     '50/min',   # viral referral click-tracking
         'public_convert':    '20/min',   # viral referral lead creation
@@ -648,6 +649,11 @@ KNOWLEDGE_EMBED_DIM    = 768
 KNOWLEDGE_TOP_K        = env.int('KNOWLEDGE_TOP_K', default=4)
 # Vector-only hits farther than this cosine distance are not relevant enough to cite.
 KNOWLEDGE_MAX_DISTANCE = env.float('KNOWLEDGE_MAX_DISTANCE', default=0.55)
+# T-4040d: org admins' own knowledge (FAQs, project notes): per-source text size, sources and
+# passages per organization (each passage is one embedding call on upload).
+KNOWLEDGE_ORG_MAX_CHARS    = env.int('KNOWLEDGE_ORG_MAX_CHARS', default=200_000)
+KNOWLEDGE_ORG_MAX_SOURCES  = env.int('KNOWLEDGE_ORG_MAX_SOURCES', default=50)
+KNOWLEDGE_ORG_MAX_PASSAGES = env.int('KNOWLEDGE_ORG_MAX_PASSAGES', default=2000)
 
 # AI backend switcher: 'gemini' (cloud) or 'local' (Ollama)
 AI_BACKEND         = env('AI_BACKEND',         default='gemini').strip().lower()

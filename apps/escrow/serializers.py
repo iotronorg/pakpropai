@@ -43,7 +43,11 @@ class InitiateDealLockSerializer(serializers.Serializer):
 
     def validate_property_id(self, value):
         from apps.properties.models import Property
-        if not Property.objects.filter(id=value, is_active=True).exists():
+        from apps.core.permissions import get_user_org
+        user = getattr(self.context.get('request'), 'user', None)
+        viewer_org = get_user_org(user) if getattr(user, 'is_authenticated', False) else None
+        # KI-101: the listings this buyer can see (sandbox, expiry, inactive market), not is_active only.
+        if not Property.objects.visible_to(viewer_org).filter(id=value).exists():
             raise serializers.ValidationError("Property not found or inactive.")
         return value
 

@@ -1328,3 +1328,36 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   - The prompt is `agent.system` v11, with the tool added to the usage guide.
 - **Not yet:** no org-admin upload API (KI‑138), and the static market block stays in the prompt until the golden set can measure its removal (KI‑139). Pack review dates need a content owner (KI‑137).
 
+
+### ADR‑081 — Organization knowledge API (T‑4040d, KI‑138, session 41)
+- **Endpoints** (`apps/ai/knowledge_views.py`, under `/api/v1/ai/knowledge/`):
+  - `GET` lists the active organization's sources (per source and market: passages, embedded, title, language, version, dates) and the limits.
+  - `POST` creates or replaces a source from JSON `text` or a `.md`/`.txt` `file` (UTF‑8, BOM stripped). It returns 201 when new and 200 when replacing.
+  - `GET <source>/` returns the passages as the assistant sees them. `DELETE <source>/` (optionally `?market=`) removes them, and the assistant stops citing them at once.
+- **Who:** `IsOrgAdmin`, the owner or `org_admin` of the **active** organization (`get_admin_org`). Platform admins keep the `ingest_knowledge` command. Agents, consumers and other organizations get 403 or 404.
+- **Scope:** rows carry the organization. Retrieval already limits org rows to that organization's conversations (`scope_for`). Source keys are `[a-z0-9][a-z0-9._-]{0,99}` and may not start with `market.`, so the market packs (organization NULL) are neither listed nor reachable.
+- **Market:** defaults to the organization's market; any market in `MARKET_REGISTRY` is accepted, since retrieval only serves a row to its own organization in that market.
+- **Limits** (settings, env-overridable):
+  - `KNOWLEDGE_ORG_MAX_CHARS` 200,000 characters per source.
+  - `KNOWLEDGE_ORG_MAX_SOURCES` 50 (source, market) pairs. Replacing a source does not count as a new one.
+  - `KNOWLEDGE_ORG_MAX_PASSAGES` 2,000 passages per organization, counting the other sources plus the new text (`ingest(max_passages=…)`).
+  - Upload throttle `knowledge_upload` `KNOWLEDGE_UPLOAD_RATE` (30/hour).
+  - The organization row is locked for the check-and-write, so parallel uploads cannot race past the limits.
+- **PII masking:** JSON `text` is masked by `PIIMaskingMiddleware` and multipart fields by the masked parsers (KI‑094). An uploaded file's text goes through the same `mask_fields`, so a phone number or email in an FAQ is masked whichever way it arrives. The endpoint is not on the T‑1033 allow-list; adding it would be an owner decision.
+- **Text hygiene:** NUL is refused (DRF). Other C0 controls and DEL are removed. The text reaches the model only through `get_market_info`, which neutralises passage text as third-party text (ADR‑080), so an org's text cannot speak as the system.
+- **Embedding:** `ingest(embed=False)` stores the text in the request, so full-text search finds it at once. `embed_org_knowledge_task` (default queue) embeds after commit and retries 5 × 5 min. A failure to queue is logged and never fails the upload; `ingest_knowledge --embed-pending` catches up.
+- **Regional organizations:** `check_org` raises `RegionRefused` and the API answers **409** `knowledge_region_unsupported` (the corpus is primary-only, ADR‑080).
+- **Audit:** `ai.knowledge_saved` / `ai.knowledge_deleted` (category `ai`, target `KnowledgeSource` `<market>:<source>`, counts only).
+- **Not done:** PDF upload (KI‑141, needs a dependency). Org knowledge for regional orgs (KI‑138).
+
+### ADR‑082 — Seller confirmation code stored as a keyed hash (KI‑104, session 41)
+- `EscrowDeal.seller_token_hash` stores `blind_index(code)`, an HMAC‑SHA256 with `FIELD_HASH_KEY`, the same keyed hash as the other lookup hashes. The code itself exists only in the outbox message to the seller, which is encrypted and wiped after delivery (T‑1022b).
+  - An 8‑hex code has 32 bits, so an unkeyed hash could be brute-forced from a database copy. The key is not in the database.
+- `check_seller_token` normalises the code (trim, upper case) and compares in constant time.
+- **Rolling-safe migration `escrow 0009`:**
+  - The model field is renamed in Django state only, with `db_column='seller_confirmation_token'`.
+  - The column is widened from varchar 8 to 64, a metadata-only change.
+  - Existing codes are hashed in place.
+  - While the rollout runs, a pod from the old release may still write a plain code. `check_seller_token` therefore still accepts a stored value whose length is not 64, as a plain code.
+  - The reverse does not hold: an old pod checking a code against a hashed row refuses it, until the rollout finishes. This is harmless while deal lock is frozen.
+- **Rotation:** changing `FIELD_HASH_KEY` makes open deals' codes fail, as it does other lookup hashes. Deal lock is frozen in the MVP. The confirm rule itself (code optional) is KI‑140.

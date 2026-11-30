@@ -151,6 +151,16 @@ outbox_deliveries_total = Counter(
     ['kind', 'result'],  # result: sent|retry|failed|expired
 )
 
+# ── Uploaded documents (KI-058, ADR-076) ──────────────────────────────────────
+
+documents_rejected_total = Counter(
+    'realtron_documents_rejected_total',
+    'Uploaded documents refused by the document checks',
+    # reason: too_large|empty|unsupported_type|type_mismatch|invalid_pdf|encrypted|
+    #         uninspectable|active_content|scanner_unavailable|malware|bad_image|invalid
+    ['reason'],
+)
+
 # ── Audit trail (T-3070, ADR-060) ─────────────────────────────────────────────
 
 audit_write_failures_total = Counter(

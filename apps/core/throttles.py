@@ -60,6 +60,11 @@ class BulkOperationThrottle(RoleAwareUserThrottle):
     scope = 'bulk_operation'
 
 
+class KnowledgeUploadThrottle(RoleAwareUserThrottle):
+    """T-4040d: org knowledge uploads (each one embeds its passages)."""
+    scope = 'knowledge_upload'
+
+
 class ScorePropertyThrottle(RoleAwareUserThrottle):
     """15 rescores/min — each rescore queues an AI Celery task."""
     scope = 'score_property'

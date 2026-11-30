@@ -3,11 +3,14 @@ from apps.ai.views import TokenUsageStatsView, TokenBudgetStatusView
 from apps.ai.cost_views import AICostReportView
 from apps.ai.kill_switch_views import KillSwitchListView, KillSwitchReleaseView
 from apps.ai import ops_views as O
+from apps.ai.knowledge_views import OrgKnowledgeSourceView, OrgKnowledgeView
 
 urlpatterns = [
     path('token-usage/', TokenUsageStatsView.as_view(), name='ai-token-usage'),
     path('token-budget/', TokenBudgetStatusView.as_view(), name='ai-token-budget'),
     path('costs/', AICostReportView.as_view(), name='ai-costs'),
+    path('knowledge/', OrgKnowledgeView.as_view(), name='ai-knowledge'),
+    path('knowledge/<str:source>/', OrgKnowledgeSourceView.as_view(), name='ai-knowledge-source'),
     path('kill-switches/', KillSwitchListView.as_view(), name='ai-kill-switches'),
     path('kill-switches/<uuid:pk>/release/', KillSwitchReleaseView.as_view(), name='ai-kill-switch-release'),
     # AI ops console (T-3090)

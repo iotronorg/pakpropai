@@ -291,7 +291,33 @@ class ListingV2ValidationMixin:
             return super().update(instance, validated_data)
 
 
-class PropertyListSerializer(GeoPointMixin, LegacyReadAliases, serializers.ModelSerializer):
+class PublicTextMixin:
+    """
+    KI-101: phone numbers and emails a private seller typed into the text are hidden from
+    people who do not manage the listing (as on the public pages, ADR-035). An
+    organization's own text is kept (`public_text`).
+    """
+    _TEXT = ('title', 'description')
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.listing_owner_type == Property.ListingOwnerType.ORGANIZATION or self._manages(instance):
+            return data
+        from .public_listings import public_text
+        for key in self._TEXT:
+            if data.get(key):
+                data[key] = public_text(instance, data[key])
+        for img in data.get('images') or ():
+            for key in ('caption', 'alt_text'):
+                if img.get(key):
+                    img[key] = public_text(instance, img[key])
+        return data
+
+    def _manages(self, obj) -> bool:
+        return viewer_sees_exact_point(self.context, obj)
+
+
+class PropertyListSerializer(PublicTextMixin, GeoPointMixin, LegacyReadAliases, serializers.ModelSerializer):
     """Lightweight serializer for list views."""
     primary_image = serializers.SerializerMethodField()
     amenities     = AmenityKeysField(many=True, read_only=True)
@@ -322,7 +348,7 @@ class PropertyListSerializer(GeoPointMixin, LegacyReadAliases, serializers.Model
         return request.build_absolute_uri(url) if request else url
 
 
-class PropertyDetailSerializer(GeoPointMixin, ListingV2ValidationMixin, LegacyWriteAliases,
+class PropertyDetailSerializer(PublicTextMixin, GeoPointMixin, ListingV2ValidationMixin, LegacyWriteAliases,
                                serializers.ModelSerializer):
     owner_phone   = serializers.CharField(source='owner.phone', read_only=True)
     images        = PropertyImageSerializer(many=True, read_only=True)

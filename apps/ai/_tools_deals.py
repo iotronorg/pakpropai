@@ -120,7 +120,8 @@ def initiate_deal_lock(
         from apps.escrow.models import EscrowDeal
 
         try:
-            prop = Property.objects.get(id=property_id, is_active=True)
+            # KI-101: the same listings the user can see (sandbox, expiry, inactive market), not is_active only.
+            prop = Property.objects.visible_to(org).get(id=property_id)
         except Property.DoesNotExist:
             return {'success': False, 'message': 'Property not found. Please search again and use the exact property ID.'}
 

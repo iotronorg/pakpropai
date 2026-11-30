@@ -19,7 +19,7 @@ from rest_framework.test import APIClient
 
 from apps.escrow.models import EscrowDeal
 from apps.markets.registry import EU_COUNTRIES, is_eu_country
-from tests.factories import make_user, make_org, make_property, make_deal
+from tests.factories import make_user, make_org, make_property, make_live_property, make_deal
 
 _STRIPE_SETTINGS = {
     'STRIPE_SECRET_KEY':                'sk_test_fake',
@@ -57,7 +57,7 @@ class AvailablePaymentMethodsTests(TestCase):
     def test_eu_org_deal_lock_includes_sepa(self):
         """EU org deal lock response includes sepa_debit in available_payment_methods."""
         eu_org  = make_org(name='Berlin Immobilien', country='DE')
-        eu_prop = make_property(org=eu_org, title='Berlin Flat')
+        eu_prop = make_live_property(org=eu_org, title='Berlin Flat')
 
         resp = self.client.post(reverse('deal-initiate'), {
             'property_id':     str(eu_prop.pk),
@@ -70,7 +70,7 @@ class AvailablePaymentMethodsTests(TestCase):
     def test_non_eu_org_deal_lock_excludes_sepa(self):
         """Non-EU org (AE) does NOT include sepa_debit in available_payment_methods."""
         ae_org  = make_org(name='Dubai Realty', country='AE')
-        ae_prop = make_property(org=ae_org, title='Dubai Apt')
+        ae_prop = make_live_property(org=ae_org, title='Dubai Apt')
 
         resp = self.client.post(reverse('deal-initiate'), {
             'property_id':     str(ae_prop.pk),

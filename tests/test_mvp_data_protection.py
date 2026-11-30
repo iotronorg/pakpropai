@@ -51,7 +51,7 @@ PLAIN = {
     'whatsapp.OrgWhatsAppConfig.otp_template_name': 'template name',
     'token_blacklist.OutstandingToken.token': 'always blank (KI-102)',
     'payments.Payment.checkout_token': 'short-lived checkout session id',
-    'escrow.EscrowDeal.seller_confirmation_token': 'deal lock is off in the MVP (KI-104)',
+    'escrow.EscrowDeal.seller_token_hash': 'keyed hash (KI-104)',
     'core.OutboxMessage.idempotency_key': 'internal id',
     'ai.PendingAction.conversation_key': 'conversation id',
     'locations.Location.match_key': 'normalised place name',

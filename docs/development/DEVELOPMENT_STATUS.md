@@ -1,20 +1,20 @@
 # Development Status
 
-_Last updated: 2026-11-30 (session 40; git commit subjects number sessions differently: `ae1d895` "session 76" is session 39 here)_
+_Last updated: 2026-11-30 (session 41; git commit subjects number sessions differently: `9b178a1` "session 81" is session 40 here)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 39 (`ae1d895`). **Uncommitted:** session 40 (KI‑058 + ClamAV, KI‑135, KI‑055, KI‑134, KI‑136, KI‑112, KI‑127 hook, T‑4040a/b/c) |
+| Branch | `development`. The owner committed through session 40 (`9b178a1`). **Uncommitted:** session 41 (KI‑104, KI‑101 two items, KI‑058 follow-ups, T‑4040d) |
 | Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
 | M2 progress | 16 of 17 tasks done. Open: T‑2072 (owner data and paid runs) |
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
-| M4 progress | 5 of 10 tasks done + T‑4051. Rest owner-gated or needs volume |
+| M4 progress | 6 of 10 tasks done + T‑4051 and T‑4040d. Rest owner-gated (T‑4070, T‑4080, T‑4100) or needs volume (T‑4090) |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 40, final, after T‑4040c): **2844 passed, 1 skipped, 0 failed**. AI eval gate 100%; no migration drift; `manage.py check`, bandit, shellcheck and actionlint clean |
-| Last completed task | Session 40: KI‑058 + ClamAV (ADR‑076); KI‑135; KI‑055; KI‑134 (ADR‑077, 370 → 42 ms); KI‑136 org admins manage org listings, KI‑112 deletion in every market, KI‑127 S3 upload hook verified against an S3 API (ADR‑078); T‑4040a pgvector database image (ADR‑079); T‑4040b every environment on that image (production base unchanged in data terms); **T‑4040c** cited knowledge answers: `KnowledgeChunk` (primary DB only), Gemini embeddings, hybrid retrieval, `get_market_info`, `ingest_knowledge` (ADR‑080) |
-| Next task | **Dev (no owner input needed):** backend known issues, e.g. KI‑092, KI‑101, KI‑104, KI‑110, KI‑114 and KI‑121 (KNOWN_ISSUES); then T‑4040d org-admin knowledge API (KI‑138). **Owner:** §79 (db restart, GHCR `db` package access); §78 S3 bucket; §75; §76; §77; §72; §73; a content owner to date the market packs (KI‑137); T‑2072 golden set (also decides KI‑139) |
+| Test suite | Last full run (session 41, final): **2880 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` and bandit clean |
+| Last completed task | Session 41: **KI‑104** seller code stored as a keyed hash (ADR‑082, migration `escrow 0009`); **KI‑101** (two items) private sellers' contacts hidden on the legacy listing API, and deal locks only on visible listings; KI‑058 follow-ups (`check_release` ClamAV warning, `realtron_documents_rejected_total{reason}`); **T‑4040d** org-admin knowledge API (ADR‑081) |
+| Next task | **Dev (no owner input needed):** KI‑092 needs document verification wired first; KI‑110 waits for the web chat frontend; KI‑114 and KI‑121 need product rules. So the next dev item is re-running `load_tests/nfr.js` with an image built from this tree (session 40 follow-up), then M5 if defined, or the remaining saved-search limits in KI‑101. **Owner:** KI‑140 (seller confirm rule), KI‑141 (PDF library), KI‑142 (FAQ contacts masked), KI‑101 blacklist line; §80; §79; §78; §75; §76; §77; §72; §73; KI‑137; T‑2072 |
 
 ## Owner decisions (2026-11-30, session 40)
 - **KI‑136:** org **owners and admins** manage all organization listings. **KI‑112:** self-service deletion in **every market**. **KI‑127:** off-host backups to an **S3-compatible bucket**. **T‑4040:** **Gemini embeddings + pgvector**.
@@ -50,6 +50,7 @@ _Last updated: 2026-11-30 (session 40; git commit subjects number sessions diffe
 - Meta: re‑submit the OTP template body with the RealTron name.
 
 ## Operator actions before deploying these changes
+- **Session 41** (checklist §80): migration **`escrow 0009`** (rolling-safe; needs a stable `FIELD_HASH_KEY`). New org knowledge API `/api/v1/ai/knowledge/` (Gemini embedding calls per upload, rate-limited). The legacy listing API hides contacts in private sellers' text. Deal locks refuse sandbox, expired and inactive-market listings. `check_release` warns on an empty `CLAMAV_HOST`.
 - **Session 40** (checklist §76, §77, §78): org admins gain listing rights; deletion opens everywhere; set up the S3 backup bucket (§78). migration **`properties 0052`** (concurrent index; run it on a direct DB connection). Empty searches are now newest first, and both search responses gain `sort`. The staged contract migrations are renamed 0053/0054. §76: A new `clamav` container (up to 2 GB RAM) starts with web and the workers. Do not set `CLAMAV_HOST` in `.env`. PDFs are refused while clamd is down (fail closed). WhatsApp images are re-encoded before OCR. Listing photos sent over WhatsApp are sanitised (`sanitize_images` for older rows). The listing agent may now PATCH their listings.
 - **Session 39** (checklist §75): no migration. **Add the proxy rule `/ws/` → `WS_PORT` (8001) before deploying**, or WebSockets break. `web` becomes gunicorn 2×8, and a new `ws` service is added. Reload Prometheus (`ws:8000` target). Redis is recreated with `volatile-lru`. API (additive): `platform_only_keys`; `true` for `feature_deal_lock` on org config → 400.
 - **Session 37** (checklist §73): no migration. CI's bandit step fails on medium findings; audit PDFs read the logo from storage; run `scan_plaintext` once per server.

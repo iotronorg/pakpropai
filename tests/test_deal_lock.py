@@ -13,7 +13,7 @@ from apps.agents.models import Agent
 from apps.escrow.models import EscrowDeal
 from apps.organizations.models import Organization, OrganizationMembership
 from apps.properties.models import Property
-from tests.factories import make_user, make_property, make_deal, make_developer, make_agent
+from tests.factories import make_user, make_property, make_live_property, make_deal, make_developer, make_agent
 
 _BSECURE_TEST_SECRET = 'test-bsecure-secret'
 
@@ -44,7 +44,7 @@ class DealLockConcurrencyTest(TransactionTestCase):
         enable_feature('feature_deal_lock')  # frozen by default (MVP §4.2)
         self.buyer1 = _user(phone='+923001000001')
         self.buyer2 = _user(phone='+923001000002')
-        self.prop   = _property()
+        self.prop   = make_live_property()   # KI-101: deals target visible listings
 
     def test_concurrent_lock_attempts_one_succeeds_one_400(self):
         results = [None, None]
@@ -91,7 +91,7 @@ class DealLockInitiateViewTest(TestCase):
         enable_feature('feature_deal_lock')  # frozen by default (MVP §4.2)
         self.client = APIClient()
         self.buyer  = _user()
-        self.prop   = _property()
+        self.prop   = make_live_property()   # KI-101: deals target visible listings
 
     def test_happy_path_returns_201_with_deal_id(self):
         self.client.force_authenticate(user=self.buyer)
@@ -185,7 +185,7 @@ class bSecureWebhookTest(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.buyer  = _user()
-        self.prop   = _property()
+        self.prop   = make_live_property()   # KI-101: deals target visible listings
         self.deal   = _deal(buyer=self.buyer, prop=self.prop)
 
     def _success_payload(self, order_id=None):
@@ -330,7 +330,7 @@ class OrgPaymentSettingsOverrideTest(TestCase):
         self.client = APIClient()
         self.buyer  = make_user(phone='+923008880001')
         self.admin, self.org = make_developer(phone='+923008880002', org_name='Payment Org')
-        self.prop   = make_property(org=self.org, title='Org Property')
+        self.prop   = make_live_property(org=self.org, title='Org Property')
         self.ps, _  = OrgPaymentSettings.objects.get_or_create(organization=self.org)
 
     def test_org_jazzcash_number_appears_in_payment_message(self):

@@ -278,3 +278,30 @@ class MediaArchiveTest(SimpleTestCase):
         with self.assertRaises(MediaCorruptedError):
             WhatsAppMediaDownloader.download('m2', 'application/pdf')
         self.assertEqual(upload.call_count, 1)
+
+
+class DocumentRefusalMetricTest(SimpleTestCase):
+    """Refusals are counted by a fixed reason label (session 41 follow-up to KI-058)."""
+
+    def _count(self, reason):
+        from prometheus_client import REGISTRY
+        return REGISTRY.get_sample_value('realtron_documents_rejected_total', {'reason': reason}) or 0.0
+
+    def _refused(self, data, declared, reason):
+        before = self._count(reason)
+        with self.assertRaises(DocumentRejected) as ctx:
+            sanitize_document(data, declared)
+        self.assertEqual(ctx.exception.reason, reason)
+        self.assertEqual(self._count(reason), before + 1)
+
+    def test_reasons_are_counted(self):
+        self._refused(b'', None, 'empty')
+        self._refused(b'GIF89a......', None, 'unsupported_type')
+        self._refused(_pdf(), 'image/png', 'type_mismatch')
+        self._refused(_pdf(b'<< /S /JavaScript /JS (app.alert(1)) >>'), 'application/pdf', 'active_content')
+        self._refused(_pdf(tail=b'junk' * 400), 'application/pdf', 'invalid_pdf')
+
+    def test_accepted_document_is_not_counted(self):
+        before = sum(self._count(r) for r in ('invalid_pdf', 'active_content', 'malware'))
+        sanitize_document(_pdf(), 'application/pdf')
+        self.assertEqual(sum(self._count(r) for r in ('invalid_pdf', 'active_content', 'malware')), before)
