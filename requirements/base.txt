@@ -61,3 +61,4 @@ cryptography>=42,<51   # field-level encryption (already a transitive dependency
 # Transitive (AI SDKs): floors for known vulnerabilities (pip-audit, session 30)
 httpx2>=2.12.0
 httpcore2>=2.10.0
+pypdf==7.1.0   # KI-141: text of org knowledge PDFs (owner approved 2026-11-30); after sanitize_document

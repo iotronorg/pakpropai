@@ -61,7 +61,7 @@ knowledge_upload = extend_schema(
                                          '(`code` knowledge_region_unsupported)'),
         429: ERROR},
     description='Create or replace a source from Markdown or plain text: JSON `text`, or a `.md`/`.txt` '
-                '`file` (multipart). Sending the same `source` again replaces it; unchanged passages '
+                'or text PDF `file` (multipart; PDFs pass the document checks and malware scan first). Sending the same `source` again replaces it; unchanged passages '
                 'keep their vectors. Rate-limited (`KNOWLEDGE_UPLOAD_RATE`).')
 knowledge_detail = extend_schema(
     tags=['AI knowledge'], parameters=[_MARKET],

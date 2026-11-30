@@ -36,7 +36,8 @@ confirm = extend_schema(request=ConfirmPaymentSerializer,
                         description='Admins or the property\'s organization: payment received; starts the 48h lock.')
 seller_confirm = extend_schema(
     request=inline_serializer('DealLockSellerConfirmRequest', {
-        'token': s.CharField(required=False, help_text='The code sent to the seller; not needed for admins')}),
+        'token': s.CharField(required=False, help_text="The code sent to the seller. Required from the deal's agent "
+                             'and the organization (400 `seller_code_required`); optional for the seller and admins')}),
     responses={200: inline_serializer('DealLockSellerConfirmed', {'detail': s.CharField(),
                                                                   'id': s.UUIDField(required=False)}),
                400: ERROR, 403: ERROR, 404: ERROR})

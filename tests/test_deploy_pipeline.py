@@ -358,9 +358,25 @@ class WebServerComposeTest(SimpleTestCase):
     def setUp(self):
         self.services = yaml.safe_load((ROOT / 'docker' / 'docker-compose.prod.yml').read_text())['services']
 
-    def test_web_is_gunicorn_2x8(self):
+    def test_web_is_gunicorn_2x8_unless_env_says_otherwise(self):
         env = self.services['web']['environment']
-        self.assertEqual((env['WEB_SERVER'], env['GUNICORN_WORKERS'], env['GUNICORN_THREADS']), ('gunicorn', '2', '8'))
+        self.assertEqual((env['WEB_SERVER'], env['GUNICORN_WORKERS'], env['GUNICORN_THREADS']),
+                         ('gunicorn', '${GUNICORN_WORKERS:-2}', '${GUNICORN_THREADS:-8}'))
+
+    def test_postgres_is_sized_from_env_with_postgres_defaults(self):
+        """Owner decision 2026-11-30: no default server size; unset values are Postgres's own defaults."""
+        cmd = self.services['db']['command']
+        self.assertEqual(cmd[0], 'postgres')
+        settings = dict(c.split('=', 1) for c in cmd[2::2])
+        self.assertEqual(cmd[1::2], ['-c'] * len(settings))
+        self.assertEqual(settings, {
+            'shared_buffers': '${PG_SHARED_BUFFERS:-128MB}', 'effective_cache_size': '${PG_EFFECTIVE_CACHE_SIZE:-4GB}',
+            'work_mem': '${PG_WORK_MEM:-4MB}', 'maintenance_work_mem': '${PG_MAINTENANCE_WORK_MEM:-64MB}',
+            'max_connections': '${PG_MAX_CONNECTIONS:-100}'})
+        example = (ROOT / '.env.example').read_text()
+        for var in ('PG_SHARED_BUFFERS', 'PG_EFFECTIVE_CACHE_SIZE', 'PG_WORK_MEM', 'PG_MAINTENANCE_WORK_MEM',
+                    'PG_MAX_CONNECTIONS', 'GUNICORN_WORKERS', 'GUNICORN_THREADS'):
+            self.assertIn(var, example)
 
     def test_ws_is_daphne_on_its_own_port_with_the_web_image(self):
         ws = self.services['ws']

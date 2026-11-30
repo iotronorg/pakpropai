@@ -867,3 +867,14 @@
   - `apps/preferences/alerts.py` `run_due(limit, budget_seconds)` loops batches with a per-pass `tried` set.
   - New setting `SAVED_SEARCH_RUN_BUDGET_SECONDS` (600).
   - `tests/test_mvp_listings_alerts.py`: the backlog test now uses `budget_seconds=0`, plus 2 new tests (several batches in one pass; a held or failing search is tried once).
+
+## 2026-11-30 — Session 43
+- **Owner decisions round 4 (ADR‑085):**
+  - Sizing: `docker/docker-compose.prod.yml` `db.command` with `${PG_*:-default}` flags and `web` `GUNICORN_WORKERS/THREADS` from `.env`; `.env.example` block; `capacity.md` updated. `tests/test_deploy_pipeline.py`.
+  - KI‑140: `apps/escrow/views.py` (`seller_code_required`), `apps/escrow/openapi.py`. `tests/test_deal_seller_token.py`.
+  - KI‑142: `PRIVACY_MASK_FIELD_ALLOWLIST` entry for `POST /api/v1/ai/knowledge/`. `tests/test_pii_field_allowlist.py`, `tests/test_org_knowledge_api.py`.
+  - KI‑101: `apps/reports/tasks.py` `_sees_owner_flags`, `support_review`, non-detail risk line. `tests/test_report_blacklist_visibility.py`; `test_mvp_data_protection` uses a staff requester.
+  - KI‑141: `requirements/base.txt` `pypdf==7.1.0`; `apps/ai/knowledge_files.py` (`text_from_upload`, `FileRefused`); serializer uses it; OpenAPI text. `OrgKnowledgePdfTest` (6 tests).
+- **M5:** `milestones/MILESTONE_05_EXPANSION.md`; roadmap and tasks rows.
+- **T‑5011 (ADR‑084):** `apps/core/arabic.py` (`fold`, `SQL_FUNCTION`); `properties 0053` (function, trigger, Arabic-row backfill, non-atomic); `text_search.build_prefix_tsquery` folds; `test_search_indexes` expectation for Urdu kaf; staged contract migrations → 0054/0055 and their test and README. `tests/test_arabic_search.py` (7 tests, SQL/Python parity).
+

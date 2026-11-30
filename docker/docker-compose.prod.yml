@@ -15,6 +15,21 @@ services:
       dockerfile: Dockerfile.db
     pull_policy: never
     restart: unless-stopped
+    # Sized per server from .env (owner decision 2026-11-30: no default size; runbooks/capacity.md has
+    # the values per host). The defaults are Postgres's own, so an unset .env changes nothing.
+    # shared_buffers and max_connections take effect only on a restart of this container.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-4MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-100}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-realtron}
       POSTGRES_USER: ${POSTGRES_USER:-realtron}
@@ -117,8 +132,9 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.prod
       CLAMAV_HOST: ${CLAMAV_HOST-clamav}
       WEB_SERVER: gunicorn
-      GUNICORN_WORKERS: "2"
-      GUNICORN_THREADS: "8"
+      # Workers ≈ CPUs given to web; threads cover I/O waits (capacity.md). Set per server in .env.
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-8}
     ports:
       - "${WEB_PORT:-8000}:8000"
     volumes:

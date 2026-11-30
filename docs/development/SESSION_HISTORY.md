@@ -762,3 +762,24 @@
    - New this session: images `realtron-web:s41` and `realtron-db:load`; container `rt-web-s41` (stopped); `rt-load-db` now runs `realtron-db:load` on the same volume; the old container is kept as `rt-load-db-old` (stopped).
    - Older: `rt-web`, `rt-ws`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`.
    - Remove all of these with `docker rm -f rt-web rt-ws rt-web-s41 rt-load-db rt-load-db-old rt-load-redis && docker network rm rt-load-net && docker rmi realtron-web:ki132 realtron-web:s41 realtron-db:load`. That deletes the load DB's container but not its volume.
+
+## Session 43 — 2026-11-30 ("ask the blockers and continue")
+- **Owner decisions asked and recorded** (ADR‑085):
+  - **Sizing:** `PG_*` and `GUNICORN_*` in `.env` drive `docker/docker-compose.prod.yml` (defaults unchanged); `.env.example` documents them; compose interpolation and the Postgres flags were checked against a real container.
+  - **KI‑140:** `DealLockSellerConfirmView` returns 400 `seller_code_required` when the deal's agent or an org developer sends no code.
+  - **KI‑142:** knowledge `text`/`title` on `PRIVACY_MASK_FIELD_ALLOWLIST`; file text follows the same allow-list.
+  - **KI‑101 blacklist:** `owner_blacklisted` only for staff and the listing's org; others get `support_review`.
+  - **KI‑141:** `pypdf==7.1.0` (newest release older than two weeks; pip-audit clean); `apps/ai/knowledge_files.py` (sanitize → pypdf, page/char budgets, no-text-layer refusal).
+- **M5 started:** `milestones/MILESTONE_05_EXPANSION.md` with an audit of existing AE support, 15 tasks over six tracks, order and owner dependencies.
+- **T‑5011 (ADR‑084):** `apps/core/arabic.py` + `properties 0053_arabic_search_fold` (DB function in the `search_tsv` trigger, backfill of Arabic rows); query folding in `build_prefix_tsquery`. Staged contract migrations renumbered to 0054/0055 (README fixed; it was one step stale).
+- **Tests:** +3 report-visibility, +1 seller-code, +3 knowledge allow-list, +6 PDF, +7 Arabic search, +1 deploy sizing. Full run: **2902 passed, 1 skipped, 0 failed**. No drift; check and bandit clean. **Not committed.**
+
+### Handoff → session 44
+1. `git status`: the owner committed session 42 as `7f42bbf`; session 43 is uncommitted. **Do not commit.**
+   - New in 43: `apps/ai/knowledge_files.py`, `apps/core/arabic.py`, `apps/properties/migrations/0053_arabic_search_fold.py`, `tests/test_arabic_search.py`, `tests/test_report_blacklist_visibility.py`, `docs/development/milestones/MILESTONE_05_EXPANSION.md`; staged `contract_migrations/0054_*`, `0055_*` (renamed from 0053/0054).
+   - Changed in 43: `.env.example`, `requirements/base.txt`, `apps/ai/{knowledge_views,openapi}.py`, `apps/escrow/{views,openapi}.py`, `apps/reports/tasks.py`, `apps/properties/text_search.py`, `config/settings/base.py`, `docker/docker-compose.prod.yml`, tests (`test_deal_seller_token`, `test_deploy_pipeline`, `test_mvp_data_protection`, `test_org_knowledge_api`, `test_pii_field_allowlist`, `test_search_indexes`, `test_listing_contract`), docs.
+   - The test image was rebuilt (`REBUILD=1`) for pypdf.
+2. Dev: **T‑5012** Arabic place matching (see DEVELOPMENT_STATUS "Next task").
+3. Owner: UAE go-ahead, legal review, licence rules (T‑5014), Arabic reviewer (T‑5013); checklist §81 and earlier items.
+4. Local leftovers: unchanged from session 42 (see that handoff for the cleanup command).
+

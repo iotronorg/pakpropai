@@ -426,27 +426,44 @@ def _content_fraud_check(report) -> dict:
     # Blacklist check on owner phone
     owner_phone = prop.owner.phone if prop.owner else ''
     blacklisted = FraudCheckService.is_blacklisted(owner_phone) if owner_phone else False
+    # KI-101 (owner decision 2026-11-30): only staff and the listing's own organization learn that the
+    # owner is blacklisted; anyone else is told a risk needs review and to contact support.
+    detail = _sees_owner_flags(report.user if report.user_id else None, prop)
 
+    owner = {'owner_blacklisted': blacklisted} if detail else {'support_review': blacklisted}
     return {
         'property_id':     str(prop.id),
         'property_title':  prop.title,
         'legal_status':    prop.legal_status,
         'risk_level':      prop.risk_level,
         'ai_score':        prop.ai_score,
-        'owner_blacklisted': blacklisted,
+        **owner,
         'latest_verification': {
             'status':       latest_v.status if latest_v else None,
             'signal_score': latest_v.signal_score if latest_v else None,
             'fraud_flags':  latest_v.fraud_flags if latest_v else [],
         } if latest_v else None,
-        'risk_summary': _fraud_risk_summary(prop, latest_v, blacklisted),
+        'risk_summary': _fraud_risk_summary(prop, latest_v, blacklisted, detail),
     }
 
 
-def _fraud_risk_summary(prop, verification, blacklisted: bool) -> str:
+def _sees_owner_flags(user, prop) -> bool:
+    """Platform staff, or an active member of the listing's own organization."""
+    from apps.properties.lifecycle import is_staff
+    if is_staff(user):
+        return True
+    if user is None or not prop.organization_id:
+        return False
+    from apps.organizations.models import OrganizationMembership
+    return OrganizationMembership.objects.filter(user=user, organization_id=prop.organization_id,
+                                                 is_active=True).exists()
+
+
+def _fraud_risk_summary(prop, verification, blacklisted: bool, detail: bool = True) -> str:
     issues = []
     if blacklisted:
-        issues.append('Owner phone is blacklisted')
+        issues.append('Owner phone is blacklisted' if detail
+                      else 'A risk indicator needs review: contact support before you pay anything')
     if prop.legal_status in ('disputed', 'unverified'):
         issues.append(f'Legal status is {prop.legal_status}')
     if prop.risk_level == 'high':

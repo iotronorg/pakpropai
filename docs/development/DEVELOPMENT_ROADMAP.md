@@ -9,10 +9,9 @@ Milestones follow the PRD roadmap phases (ADR‑000). Source: [PRODUCT_ROADMAP](
 | [M2 AI agent MVP](milestones/MILESTONE_02_AI_AGENT_MVP.md) | Phase 2 | **In progress** (16/17: all but T‑2072) | Explicit tool runtime, AITrace, durable confirmations, enquiries, viewings |
 | [M3 Professional workspace](milestones/MILESTONE_03_PROFESSIONAL_WORKSPACE.md) | Phase 3 | **In progress** (8/11 + T‑3100a/b: T‑3010, T‑3020, T‑3060, T‑3050, T‑3070, T‑3090, T‑3030, T‑3040; T‑3100c waits for the production backfill; owner-blocked T‑3080, T‑3110) | Agency workspace, listing assistant, plans |
 | [M4 AI intelligence](milestones/MILESTONE_04_AI_INTELLIGENCE.md) | Phase 4 | **In progress** (6/10: T‑4010, T‑4020, T‑4030, T‑4060, T‑4050, T‑4040; + follow-ups T‑4051, T‑4040d, both done) | RAG, price context, investment, documents |
-| M5 Expansion | Phase 5 | Not started | Second market, partners |
+| [M5 Expansion](milestones/MILESTONE_05_EXPANSION.md) | Phase 5 | **Started** (session 43; 1/15: T‑5011). UAE track first; owner: launch go-ahead, legal review, licence rules, Arabic copy review | Second market (UAE) live by configuration; partners, monetisation |
 | [M6 Production readiness](milestones/MILESTONE_06_PRODUCTION_READINESS.md) | cross‑phase | **Code complete** (5/5: T‑6010, T‑6040, T‑6030, T‑6020, T‑6050; hardening KI‑058 + ClamAV in session 40); owner items remain: off-host backups and first drill, pentest, `ENVIRONMENT` + `check_release` per server, proxy `/ws/` rule, ClamAV sizing | Proven restore, load vs NFRs, security review, release flag audit |
 
-The M5 milestone file will be created when it starts. Their scope is defined in the PRD roadmap.
 
 ## M6 — Production readiness ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md))
 | ID | Status | P | Task | Notes |

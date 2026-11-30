@@ -38,7 +38,10 @@ _REF_NO_RE = re.compile(r'^[A-Za-z]{2,5}-[A-Za-z0-9]{2,5}-\d{4}-\d{6,}$')
 
 
 def search_vector() -> SearchVector:
-    """The document expression: ``prop_fts_gin`` and the 0035 trigger must match it."""
+    """
+    The legacy expression of ``prop_fts_gin``. Since 0053 the stored document also folds
+    Arabic script (``realtron_fold_arabic``); for text without Arabic script the two are equal.
+    """
     return SearchVector(*SEARCH_FIELDS, config=SEARCH_CONFIG)
 
 
@@ -48,7 +51,8 @@ def build_prefix_tsquery(term: str) -> str | None:
     tokens of two or more characters match as prefixes. ``None`` when the input
     has no searchable token.
     """
-    tokens = _TOKEN_RE.findall((term or '')[:MAX_TERM_LENGTH].lower())[:MAX_TOKENS]
+    from apps.core.arabic import fold          # same folding as the stored document (0053, T-5011)
+    tokens = _TOKEN_RE.findall(fold((term or '')[:MAX_TERM_LENGTH]).lower())[:MAX_TOKENS]
     if not tokens:
         return None
     return ' & '.join(f'{t}:*' if len(t) > 1 else t for t in tokens)

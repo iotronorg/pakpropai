@@ -37,7 +37,6 @@ logger = logging.getLogger(__name__)
 
 SOURCE_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,99}$')
 _LANGUAGE_RE = re.compile(r'^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$')
-_FILE_EXTENSIONS = ('.md', '.markdown', '.txt')
 # Characters Postgres text cannot hold or that only hide content (C0 controls except tab/newline).
 _CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 
@@ -64,7 +63,7 @@ class KnowledgeUploadSerializer(serializers.Serializer):
                                    'lower-case letters, digits, ".", "_" and "-". Sending it again replaces the text.')
     title = serializers.CharField(max_length=200, help_text='Shown in citations')
     text = serializers.CharField(required=False, trim_whitespace=False, help_text='Markdown or plain text')
-    file = serializers.FileField(required=False, help_text='.md or .txt, UTF-8 (instead of text)')
+    file = serializers.FileField(required=False, help_text='.md or .txt (UTF-8), or a text PDF (instead of text)')
     market = serializers.CharField(required=False, max_length=2,
                                    help_text="Market code; defaults to the organization's market")
     language = serializers.CharField(required=False, default='en', max_length=12)
@@ -91,16 +90,11 @@ class KnowledgeUploadSerializer(serializers.Serializer):
         return value.strip()
 
     def validate_file(self, f):
-        limit = settings.KNOWLEDGE_ORG_MAX_CHARS
-        if not (f.name or '').lower().endswith(_FILE_EXTENSIONS):
-            raise ValidationError('Upload a .md or .txt file.')
-        if f.size > limit * 4:           # UTF-8: at most 4 bytes a character
-            raise ValidationError(f'The file is too large (at most {limit:,} characters).')
-        raw = f.read()
+        from .knowledge_files import FileRefused, text_from_upload
         try:
-            return raw.decode('utf-8-sig')
-        except UnicodeDecodeError:
-            raise ValidationError('The file is not UTF-8 text.') from None
+            return text_from_upload(f)
+        except FileRefused as exc:
+            raise ValidationError(str(exc)) from None
 
     def validate(self, attrs):
         has_text, has_file = attrs.get('text') is not None, attrs.get('file') is not None

@@ -1368,3 +1368,18 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - A pass tries each search once. A search skipped because another worker holds it, or one that failed and was pushed back one hour, is not picked up again in the same pass, so the loop cannot spin.
 - `saved_search.backlog` is logged only when the budget runs out while work is left. That is the signal to add worker capacity or raise the budget.
 - **Kept as product rules (KI‑101):** listings edited into criteria, market reopening, and "50+".
+
+### ADR‑084 — Arabic-script folding in listing search (T‑5011, M5, session 43)
+- **Problem:** Arabic is typed with and without harakat and with keyboard variants of the same letter (أ/إ/ا, ى/ي, ة/ه, Persian ی/ک, Arabic-Indic digits). Python's `\w` does not match harakat, so a voweled query split into single letters and found nothing; the stored document kept the exact spelling.
+- **Decision:** one folding, applied on both sides. `apps/core/arabic.py` holds the tables; `fold()` runs on the query in `build_prefix_tsquery`, and the SQL function `realtron_fold_arabic` (IMMUTABLE, generated from the same tables) runs inside the `search_tsv` trigger (`properties 0053`). A test checks that SQL and Python give the same output and that the migration's frozen copy equals the module's.
+- Latin text is unchanged. Urdu folds the same way on both sides, so it still matches itself; folding is a match key, never shown.
+- **Rollout:** 0053 is non-atomic and re-computes only rows that contain Arabic script, in batches of 2000 by id. Until old pods are gone, their unfolded Arabic queries may miss variant spellings (no other effect). The staged contract migrations move to `0054_drop_listing_v1_columns` / `0055_drop_prop_fts_gin`.
+- **Not done here:** stemming or light-stemming of Arabic (the `simple` config stays, ADR‑015); place-name matching is T‑5012.
+
+### ADR‑085 — Owner decisions 2026‑11‑30, round 4 (KI‑140, KI‑141, KI‑142, KI‑101, sizing; session 43)
+- **Seller code (KI‑140):** callers who act for the seller (the deal's agent, org developers) must send the code (`400 seller_code_required`); the listing owner and platform admins need not. Keeps the code's purpose: proof the seller agreed.
+- **PDF knowledge (KI‑141):** `pypdf` pinned to a release at least two weeks old and pip-audit clean. Order: extension → `sanitize_document` (type sniffing, active content, ClamAV) → pypdf with page and character budgets. Parse errors return one generic message and log only the exception type.
+- **Org contacts (KI‑142):** the knowledge upload's `text`/`title` are allow-listed from PII masking; the file path reuses `_mask_like_a_body`, which honours the same allow-list.
+- **Blacklist line (KI‑101):** `_content_fraud_check` returns `owner_blacklisted` only to staff and members of the listing's organization; others get `support_review` and a "contact support before you pay" line. The PDF prints only keys present, so the detail never reaches it for other requesters.
+- **Server sizing:** Postgres (`PG_SHARED_BUFFERS`, `PG_EFFECTIVE_CACHE_SIZE`, `PG_WORK_MEM`, `PG_MAINTENANCE_WORK_MEM`, `PG_MAX_CONNECTIONS`) and gunicorn (`GUNICORN_WORKERS`, `GUNICORN_THREADS`) come from `.env`; unset means Postgres's defaults and gunicorn 2×8. Values per host are in `capacity.md`.
+

@@ -141,6 +141,18 @@ Priority: P0 (blocker) → P3.
 | T‑4090 | [ ] | P3 | Learned re-ranking A/B | Needs volume |
 | T‑4100 | [ ] | P2 | Push; calendar sync | Owner: provider accounts |
 
+## M5 — Marketplace expansion ([MILESTONE_05](milestones/MILESTONE_05_EXPANSION.md))
+
+| ID | Status | P | Task | Notes |
+|---|---|---|---|---|
+| T‑5011 | [x] | P1 | Arabic-script folding in listing search | Session 43, ADR‑084. `apps/core/arabic.py`, `properties 0053` (DB function in the `search_tsv` trigger, Arabic rows backfilled), query folded in `build_prefix_tsquery`. `tests/test_arabic_search.py` |
+| T‑5012 | [ ] | P1 | Arabic place matching (`locations.normalise`, `match_key` re-derive, AE aliases) | **Next** |
+| T‑5013 | [ ] | P1 | Arabic conversations: AE languages, fixed replies, eval cases | Owner: Arabic copy review |
+| T‑5014 | [ ] | P1 | Licence fields (BRN/ORN/permit) per market | Owner + legal: which are mandatory |
+| T‑5015 | [ ] | P2 | AE rental conventions | |
+| T‑5016 | [ ] | P2 | AE staging readiness (§7 per market) | |
+| T‑5020…T‑5060 | [ ] | P2–P3 | Monetisation, partners, advanced AI, frozen modules, scale | Owner decisions; see the milestone file |
+
 ## M6 — Production readiness ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md))
 
 | ID | Status | P | Task | Notes |

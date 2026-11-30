@@ -397,10 +397,16 @@ class DealLockSellerConfirmView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        token = request.data.get('token', '').strip().upper()
-        if token and not is_admin:
-            if not deal.check_seller_token(token):
-                return Response({'detail': 'Invalid confirmation token.'}, status=status.HTTP_400_BAD_REQUEST)
+        # KI-140 (owner decision 2026-11-30): the code proves the seller agreed. The seller and platform
+        # admins may confirm without it; anyone acting for the seller (the deal's agent, the org's
+        # developers) must send it.
+        token = str(request.data.get('token') or '').strip().upper()
+        acts_for_seller = not is_admin and deal.property.owner_id != request.user.pk
+        if acts_for_seller and not token:
+            return Response({'detail': "Send the seller's confirmation code.", 'code': 'seller_code_required'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if token and not is_admin and not deal.check_seller_token(token):
+            return Response({'detail': 'Invalid confirmation token.'}, status=status.HTTP_400_BAD_REQUEST)
 
         deal.seller_confirmed = True
         deal.save(update_fields=['seller_confirmed', 'updated_at'])

@@ -1,20 +1,24 @@
 # Development Status
 
-_Last updated: 2026-11-30 (session 42; git commit subjects number sessions differently: `632e485` "session 82" is session 41 here)_
+_Last updated: 2026-11-30 (session 43; git commit subjects number sessions differently: `7f42bbf` "session 83" is session 42 here)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 41 (`632e485`, "session 82"). **Uncommitted:** session 42 |
-| Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
+| Branch | `development`. The owner committed through session 42 (`7f42bbf`, "session 83"). **Uncommitted:** session 43 |
+| Current milestone | **M5 — Marketplace expansion** ([MILESTONE_05](milestones/MILESTONE_05_EXPANSION.md)), started session 43 (UAE track first). M6 is code complete (owner items remain); M0–M4 are done apart from owner-gated and release-gated tasks |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
 | M2 progress | 16 of 17 tasks done. Open: T‑2072 (owner data and paid runs) |
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
 | M4 progress | 6 of 10 tasks done + T‑4051 and T‑4040d. Rest owner-gated (T‑4070, T‑4080, T‑4100) or needs volume (T‑4090) |
+| M5 progress | 1 of 15 (T‑5011). UAE track next: T‑5012 → T‑5016; the other tracks wait on owner decisions |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 41, final): **2880 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` and bandit clean |
-| Last completed task | Session 42: **NFR load re-run** with images built from this tree. Both NFRs hold up to **100 req/s on 2 CPUs** (search p95 254 ms, REST p95 116 ms); it saturates at about 104 req/s and queues without errors (load-test.md, capacity.md). **KI‑101:** saved-search passes are time-budgeted (ADR‑083). Session 41: KI‑104, KI‑101 (two items), KI‑058 follow-ups, T‑4040d |
-| Next task | **Dev:** the dev backlog that needs no owner input is empty. The rest waits on the owner: KI‑092 (document verification), KI‑110 (web chat frontend), KI‑114 and KI‑121 (product rules). Next: the go-live checklist items the dev side can prepare, e.g. `postgres -c` settings in `docker/docker-compose.prod.yml` for the launch size (capacity.md, needs the owner's server size), or M5 once it is defined. **Owner:** KI‑140, KI‑141, KI‑142, KI‑101 (blacklist line and product rules), server size for Postgres settings, staging load test; checklist §80, §79, §78, §75, §76, §77, §72, §73; KI‑137; T‑2072 |
+| Test suite | Last full run (session 43, final): **2902 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` and bandit clean |
+| Last completed task | Session 43: owner decisions round 4 (ADR‑085: KI‑140 seller code required from agents, KI‑141 PDF knowledge via pypdf, KI‑142 org contacts kept, KI‑101 blacklist hidden from non-staff, server sizing from `.env`); M5 milestone file; **T‑5011** Arabic-script folding in listing search (ADR‑084, `properties 0053`) |
+| Next task | **Dev:** **T‑5012** Arabic place matching: fold Arabic in `apps/locations/services.normalise`, a migration that re-derives `Location.match_key`, and Arabic aliases for the 11 seeded AE places; tests in a new `tests/test_arabic_places.py`. Then T‑5015/T‑5016 prep. **Owner:** UAE launch go-ahead and legal review, licence rules (T‑5014), Arabic copy reviewer (T‑5013); checklist §81 and earlier owner items |
+
+## Owner decisions (2026-11-30, session 42→43)
+- **Sizing:** Postgres and gunicorn from `.env`, no default size. **KI‑140:** agent and org developers must send the seller code. **KI‑141:** pypdf for PDF knowledge. **KI‑142:** org FAQ contacts stay unmasked. **KI‑101:** blacklist detail for staff and the listing's org only. **M5:** started.
 
 ## Owner decisions (2026-11-30, session 40)
 - **KI‑136:** org **owners and admins** manage all organization listings. **KI‑112:** self-service deletion in **every market**. **KI‑127:** off-host backups to an **S3-compatible bucket**. **T‑4040:** **Gemini embeddings + pgvector**.

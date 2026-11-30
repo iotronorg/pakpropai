@@ -88,6 +88,17 @@ class SellerConfirmViewTest(TestCase):
         self.deal.refresh_from_db()
         self.assertFalse(self.deal.seller_confirmed)
 
+    def test_agent_must_send_the_code_seller_and_admin_need_not(self):
+        """KI-140 (owner decision 2026-11-30)."""
+        r = self._post(self.agent_user, '')
+        self.assertEqual((r.status_code, r.data.get('code')), (400, 'seller_code_required'))
+        self.deal.refresh_from_db()
+        self.assertFalse(self.deal.seller_confirmed)
+        self.assertEqual(self._post(self.agent_user, CODE).status_code, 200)
+        for who in (self.seller, make_user(role='admin')):
+            EscrowDeal.objects.filter(pk=self.deal.pk).update(seller_confirmed=False)
+            self.assertEqual(self._post(who, '').status_code, 200, who.role)
+
     def test_submitting_the_stored_hash_is_refused(self):
         r = self._post(self.seller, self.deal.seller_token_hash)
         self.assertEqual(r.status_code, 400)

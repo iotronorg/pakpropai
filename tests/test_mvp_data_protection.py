@@ -124,7 +124,8 @@ class AtRestTest(TestCase):
         p = make_property(owner=u)
         FraudBlacklist.objects.create(token=u.phone)
         from apps.reports.tasks import _content_fraud_check
-        self.assertTrue(_content_fraud_check(Report(user=u, property=p, report_type='fraud_check'))['owner_blacklisted'])
+        staff = make_user(role='admin')
+        self.assertTrue(_content_fraud_check(Report(user=staff, property=p, report_type='fraud_check'))['owner_blacklisted'])
 
     def test_refresh_tokens_are_not_stored_and_still_revocable(self):
         u = make_client()

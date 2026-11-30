@@ -2,6 +2,8 @@
 T-4040d (KI-138, ADR-081): org owners and admins manage their organization's knowledge through the API.
 Embeddings are the deterministic fake from test_knowledge_rag (never a provider call).
 """
+from unittest import mock
+
 from django.conf import settings
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -202,7 +204,8 @@ class OrgKnowledgeApiTest(RagTestCase):
         embed_org_knowledge_task.run(str(self.other_org.pk), 'faq', 'PK')     # nothing to do
         embed_org_knowledge_task.run('00000000-0000-0000-0000-000000000000', 'faq', 'PK')   # org gone
 
-    def test_json_text_and_file_text_are_masked_alike(self):
+    def test_json_text_and_file_text_keep_the_orgs_contacts_alike(self):
+        """KI-142: both ways of uploading are on the PII allow-list (owner decision 2026-11-30)."""
         text = '## Contact\nCall Ahmed on 0300-1234567 or ahmed@example.com.'
         self._post(source='json', text=text)
         f = SimpleUploadedFile('c.md', text.encode(), content_type='text/markdown')
@@ -211,4 +214,102 @@ class OrgKnowledgeApiTest(RagTestCase):
         self.assertEqual(r.status_code, 201, r.data)
         by = {c.source: c.content for c in KnowledgeChunk.objects.filter(organization=self.org)}
         self.assertEqual(by['json'], by['file'])
+        self.assertIn('ahmed@example.com', by['file'])
+
+    @override_settings(PRIVACY_MASK_FIELD_ALLOWLIST=[])
+    def test_without_the_allow_list_both_are_masked_alike(self):
+        text = '## Contact\nMail ahmed@example.com.'
+        self._post(source='json', text=text)
+        f = SimpleUploadedFile('c.md', text.encode(), content_type='text/markdown')
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(URL, {'source': 'file', 'title': 'C', 'file': f}, format='multipart')
+        by = {c.source: c.content for c in KnowledgeChunk.objects.filter(organization=self.org)}
+        self.assertEqual(by['json'], by['file'])
         self.assertNotIn('ahmed@example.com', by['file'])
+
+
+def _text_pdf(*pages: str) -> bytes:
+    import io as _io
+
+    from reportlab.pdfgen import canvas
+    buf = _io.BytesIO()
+    c = canvas.Canvas(buf)
+    for page in pages:
+        y = 800
+        for line in page.split('\n'):
+            if line:
+                c.drawString(72, y, line)
+            y -= 16
+        c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+class OrgKnowledgePdfTest(RagTestCase):
+    """KI-141 (owner decision 2026-11-30): text PDFs, after the document checks."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.owner, self.org = make_developer(org_name='Alpha Estates')
+        self.org.country = 'PK'
+        self.org.save()
+        self.client = APIClient()
+        self.client.force_authenticate(self.owner)
+
+    def _upload(self, data: bytes, name='brochure.pdf', source='brochure'):
+        f = SimpleUploadedFile(name, data, content_type='application/pdf')
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(URL, {'source': source, 'title': 'Skyline brochure', 'file': f},
+                                    format='multipart')
+
+    def test_text_pdf_is_ingested_and_found(self):
+        r = self._upload(_text_pdf('Skyline Residency payment plan', 'Possession in December 2027.'))
+        self.assertEqual(r.status_code, 201, r.data)
+        content = ' '.join(KnowledgeChunk.objects.filter(organization=self.org).values_list('content', flat=True))
+        self.assertIn('Skyline Residency payment plan', content)
+        self.assertIn('Possession in December 2027', content)
+        hits, _ = K.retrieve('when is possession at Skyline', market='PK', organization=self.org)
+        self.assertIn('Skyline brochure', [h.chunk.title for h in hits])
+
+    def test_pdf_with_scripts_is_refused_before_parsing(self):
+        from tests.test_document_uploads import _pdf
+        with mock.patch('pypdf.PdfReader') as reader:
+            r = self._upload(_pdf(b'<< /S /JavaScript /JS (app.alert(1)) >>'))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('scripts', str(r.data['file']))
+        reader.assert_not_called()
+        self.assertFalse(KnowledgeChunk.objects.exists())
+
+    def test_pdf_without_text_layer_is_refused(self):
+        import io as _io
+
+        from reportlab.pdfgen import canvas
+        buf = _io.BytesIO()
+        c = canvas.Canvas(buf)
+        c.rect(72, 72, 300, 300, fill=1)             # like a scan: drawn content, no text
+        c.showPage()
+        c.save()
+        r = self._upload(buf.getvalue())
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('no text layer', str(r.data['file']))
+
+    def test_unreadable_or_fake_pdf_is_refused(self):
+        r = self._upload(b'%PDF-1.7\nnot really a pdf\n%%EOF\n')
+        self.assertEqual(r.status_code, 400, r.data)
+        r = self._upload(b'plain text pretending', name='x.pdf')
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertFalse(KnowledgeChunk.objects.exists())
+
+    def test_page_and_size_limits(self):
+        from apps.ai import knowledge_files
+        with mock.patch.object(knowledge_files, 'MAX_PDF_PAGES', 1):
+            r = self._upload(_text_pdf('one', 'two'))
+        self.assertIn('pages', str(r.data['file']))
+        with override_settings(KNOWLEDGE_ORG_MAX_CHARS=20):
+            r = self._upload(_text_pdf('a long line of brochure text', 'and more'))
+        self.assertIn('characters', str(r.data['file']))
+
+    def test_other_extensions_are_refused(self):
+        r = self._upload(b'MZ\x90\x00', name='brochure.exe')
+        self.assertIn('.pdf', str(r.data['file']))

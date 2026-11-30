@@ -597,3 +597,15 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **New API (T‑4040d):** `GET/POST /api/v1/ai/knowledge/` and `GET/DELETE /api/v1/ai/knowledge/<source>/` for organization owners and admins, to add FAQs and project notes as Markdown or text. Uploads are rate-limited (`KNOWLEDGE_UPLOAD_RATE`, default 30/hour) and limited per organization (`KNOWLEDGE_ORG_MAX_*`). They are embedded by a Celery task on the default queue, and each upload makes Gemini embedding calls. Organizations on a regional cluster get 409.
 - **Release check:** `check_release` now warns when `CLAMAV_HOST` is empty (documents not scanned).
 - **Metric:** `realtron_documents_rejected_total{reason}` counts refused document uploads. Optional alert: a rise in `scanner_unavailable` means clamd is down (§76).
+
+## 81. Session-43 changes: owner decisions round 4, PDF knowledge, Arabic search (ADR‑084, ADR‑085)
+- [ ] **New dependency `pypdf==7.1.0`** (in `requirements/base.txt`): the next image build installs it. CI's pip-audit covers it.
+- [ ] **Migration `properties 0053`** (non-atomic): creates `realtron_fold_arabic()`, replaces the `search_tsv` trigger function and recomputes the document of listings with Arabic-script text in batches. Run it on a direct DB connection like 0052. Seconds at today's size.
+- [ ] **Staged contract migrations renamed again** to `0054_drop_listing_v1_columns` and `0055_drop_prop_fts_gin` (T‑1070g‑2, not yet released).
+- [ ] **Server sizing in `.env`** (optional): `PG_SHARED_BUFFERS`, `PG_EFFECTIVE_CACHE_SIZE`, `PG_WORK_MEM`, `PG_MAINTENANCE_WORK_MEM`, `PG_MAX_CONNECTIONS`, `GUNICORN_WORKERS`, `GUNICORN_THREADS` (values per host in [capacity.md](../runbooks/capacity.md)). Unset keeps today's behaviour. A change to a `PG_*` value restarts the `db` container on the next `up`: do it in the deploy window.
+- **API (KI‑140):** `POST /api/v1/deals/lock/<id>/seller-confirm/` from the deal's agent or an org developer without `token` now returns 400 `{"code": "seller_code_required"}`. Deal lock is frozen in the MVP, so no client sees this until `feature_deal_lock` is on.
+- **API (KI‑141):** `POST /api/v1/ai/knowledge/` accepts a text PDF as `file`. Scans without a text layer, PDFs with scripts or over 300 pages are refused with 400. ClamAV must be running for PDFs to be accepted when `CLAMAV_HOST` is set.
+- **Privacy (KI‑142):** org knowledge text keeps emails and phone numbers (allow-listed). Tell org admins not to upload customers' personal data in FAQs.
+- **Behaviour (KI‑101):** fraud reports for people outside the listing's organization show `support_review` and "contact support" instead of the owner's blacklist result. Staff and the listing's organization still see `owner_blacklisted`.
+- **Behaviour (T‑5011):** Arabic search finds listings whatever the harakat, hamza or alef/yaa/ta-marbuta spelling, and Arabic-Indic digits match Western digits.
+

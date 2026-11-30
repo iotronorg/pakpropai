@@ -855,4 +855,8 @@ PRIVACY_MASK_FIELD_ALLOWLIST = [
      'fields': ['phone', 'email']},                           # admin creates an org: business contact
     {'path': r'^/api/v1/organizations/(me|[0-9a-f-]{36})/$', 'methods': ['PATCH', 'PUT'],
      'fields': ['phone', 'email']},                           # org business contact
+    # KI-142 (owner decision 2026-11-30): an org admin publishes the org's own FAQ, office phones
+    # and emails included; the file upload's text follows the same rule (ai.knowledge_views).
+    {'path': r'^/api/v1/ai/knowledge/$', 'methods': ['POST'],
+     'fields': ['text', 'title']},
 ]

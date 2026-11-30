@@ -63,6 +63,13 @@ class AllowlistTest(TestCase):
         self.assertNotIn('/api/v1/agents/register/', settings.PRIVACY_MASK_EXEMPT_PATHS)
         self.assertNotIn('/api/v1/organizations/me/members/', settings.PRIVACY_MASK_EXEMPT_PATHS)
 
+    def test_org_knowledge_text_keeps_contacts(self):
+        """KI-142: an org's own FAQ keeps its office contacts; other fields and paths stay masked."""
+        out = _run('/api/v1/ai/knowledge/', {'text': f'Call {PHONE}', 'title': f'Mail {EMAIL}', 'source': EMAIL})
+        self.assertEqual((out['text'], out['title']), (f'Call {PHONE}', f'Mail {EMAIL}'))
+        self.assertNotIn(EMAIL, out['source'])
+        self.assertNotIn(PHONE, _run('/api/v1/ai/knowledge/faq/', {'text': f'Call {PHONE}'}, method='patch')['text'])
+
     @override_settings(PRIVACY_MASK_FIELD_ALLOWLIST=[])
     def test_empty_allowlist_masks_everything(self):
         out = _run('/api/v1/agents/register/', {'phone': PHONE})

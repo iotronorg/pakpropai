@@ -123,7 +123,8 @@ class BuildPrefixTsqueryTest(TestCase):
         )
 
     def test_unicode_words_are_kept(self):
-        self.assertEqual(build_prefix_tsquery('لاہور مکان'), 'لاہور:* & مکان:*')
+        # Keyboard variants fold to one letter on both sides (T-5011): Urdu/Persian kaf ک → ك.
+        self.assertEqual(build_prefix_tsquery('لاہور مکان'), 'لاہور:* & مكان:*')
 
     def test_empty_or_punctuation_only_is_none(self):
         for term in ('', '   ', '!!! & |', None, '___'):
