@@ -641,3 +641,29 @@
 1. `git status`: uncommitted T‑6030 (session 37) and T‑6020. T‑6020's new files: `apps/properties/management/commands/seed_load_data.py`, `config/settings/loadtest.py`, `load_tests/nfr.js`, `tests/test_load_seed.py`, `docs/runbooks/load-test.md`. Changed: `apps/properties/listing_search.py`, `config/settings/base.py`, `tests/test_search_duplicates.py`, `docs/runbooks/README.md`. **Do not commit.**
 2. Dev: **T‑6050 capacity and recovery notes.** Base them on the load-test runbook numbers: roughly 20 req/s per CPU on gthread. Cover PgBouncer (needed for B/C in KI‑132, optional for A), worker and thread sizing per server size, Postgres `max_connections`, and WAL archiving or PITR as the option for RPO < 24 h. RPO and RTO targets stay with the owner. Then KI‑128.
 3. Owner: **KI‑132** (choose the web server); §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor and `scan_plaintext`; re-run the load test on staging hardware before launch.
+
+## Session 39 — 2026-11-30
+- **Verified:** the owner committed session 38 as `32e8465`; working tree clean at start. The roadmap still said M6 3/5 (now 5/5).
+- **Owner decisions (asked at start):** KI‑132 option A; RPO 24 h / RTO 4 h (ADR‑075).
+- **KI‑132 done:** `web` runs gunicorn gthread 2×8 (`WEB_SERVER`), a new `ws` container runs daphne for `/ws/`, deploy and rollback include it, and deploy.md has the proxy rule.
+  - Verified in a freshly built image on the load network: WebSocket 101 with a JWT on `ws` (403 without one).
+  - k6 at 40 req/s: search p95 171 ms, REST p95 35 ms, 0 of 4,805 failed, at most 19 DB connections.
+- **T‑6050 done:** `docs/runbooks/capacity.md` (targets, RTO budget 3 h 15 min, WAL archiving path, sizing, connection budget about 30/100, PgBouncer threshold). Dump and restore of 100k listings: 2.3 s and 6.2 s.
+- **Found and fixed:** KI‑133 (Redis `allkeys-lru` could evict Celery queues → `volatile-lru`).
+- **Fixed:** KI‑128 (frozen org keys); KI‑068 (facets one scan: 391 → 95 ms). **Found:** KI‑134 (an unfiltered relevance search scores every row, 354 ms).
+- **Note:** the load DB was re-created and re-seeded, because session 38's encryption key was gone. Its env file (with the new key) is in this session's scratchpad and may be lost; re-seed if so (7–8 min).
+- **Tests:** 2755 passed, 1 skipped, 0 failed; no drift; check, bandit and shellcheck clean. **Not committed.**
+
+### Handoff → session 40 (supersedes the one above)
+1. `git status`: everything from session 39 is uncommitted. **Do not commit.**
+   - New: `docs/runbooks/capacity.md`, `tests/test_org_config_frozen.py`.
+   - Changed: `docker/entrypoint.web.sh`, `docker/docker-compose.prod.yml`, `scripts/deploy/remote_deploy.sh`, `ops/targets.prod/api.yml`, `apps/organizations/{models,services,views,openapi}.py`, `apps/properties/listing_search.py`, `tests/test_deploy_pipeline.py`, `tests/test_service_layer.py`, `tests/test_listing_search.py`, runbooks (deploy, backups, load-test, README) and the tracking docs.
+2. Dev: **KI‑058 document upload hardening** without a vendor. Start in `apps/core/validators.py` `validate_document`:
+   - sniff the magic bytes against the declared type;
+   - re-encode image documents through `apps/core/images.py`;
+   - refuse PDFs carrying `/JavaScript`, `/JS`, `/EmbeddedFile`, `/Launch` or `/OpenAction`;
+   - tests in a new `tests/test_document_uploads.py`.
+   
+   Malware scanning (ClamAV container or a provider) is an owner decision; ask for it at the end. KI‑134 and KI‑055 need product/RBAC decisions; ask for those once too.
+3. Owner: **§75, the proxy `/ws/` rule before the next deploy**; §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor; Postgres settings for the chosen server size; load test on staging.
+4. Local leftovers: containers `rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis` (network `rt-load-net`) and image `realtron-web:ki132`. Remove with `docker rm -f rt-web rt-ws rt-load-db rt-load-redis && docker network rm rt-load-net && docker rmi realtron-web:ki132`.

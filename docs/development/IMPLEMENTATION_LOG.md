@@ -764,3 +764,22 @@
 - **Found while building:**
   - The tenant-domain middleware answers 404 to any host other than `REALTRON_PLATFORM_DOMAIN`, localhost or registered org domains, so the load stack sets the platform domain. The runbook notes this.
   - The Docker web server is daphne, not the gthread setup in ADR‑041 (KI‑132, owner decision).
+
+### KI‑132 web servers, T‑6050 capacity and recovery notes, KI‑133, KI‑128 (ADR‑075) — session 39
+- **Owner decisions (2026‑11‑30):** KI‑132 option A; RPO 24 h / RTO 4 h.
+- **KI‑132:**
+  - `docker/entrypoint.web.sh`: `WEB_SERVER` (`gunicorn` default, `daphne`, anything else exits 64, checked before collectstatic). gunicorn `config.wsgi:application`, gthread, `GUNICORN_WORKERS`/`GUNICORN_THREADS`/`GUNICORN_TIMEOUT` (2/8/120), graceful 30 s, keep-alive 5, access log. Prometheus multiprocess directory defaults to `/tmp/prometheus-web` and is emptied on start. Daphne skips collectstatic.
+  - `docker/docker-compose.prod.yml`: `web` sets `WEB_SERVER: gunicorn`, 2 × 8 (the unused 4/2 is gone); new `ws` service (same image, `WEB_SERVER: daphne`, `DB_CONN_MAX_AGE: "0"`, `${WS_PORT:-8001}:8000`, media volume, healthcheck).
+  - `scripts/deploy/remote_deploy.sh`: `ws` is pulled, started and rolled back with the rest.
+  - `ops/targets.prod/api.yml`: `ws:8000` (label `component: ws`).
+  - Runbooks: deploy.md step 1 (two upstreams, nginx and Caddy rules), backups.md (stop `ws` during a restore; the targets).
+- **KI‑133:** Redis `--maxmemory-policy volatile-lru`.
+- **T‑6050:** `docs/runbooks/capacity.md` (targets, RTO budget, WAL archiving path, web servers, sizing table, connection budget, PgBouncer conditions, pre-launch steps); runbook index; checklist §75.
+- **KI‑128:** `OrganizationConfig.PLATFORM_ONLY_KEYS`; `OrgConfigService.get` returns the platform value for them and `set` refuses `true`; `_config_values()` in `apps/organizations/views.py` checks a whole PATCH body first (both routes) and raises `ApiError(…, 'organizations.platform_only_key')`; GET adds `platform_only_keys`; OpenAPI text. `tests/test_service_layer.py`'s cache test uses another key.
+- **Tests:** `tests/test_org_config_frozen.py` (7); `tests/test_deploy_pipeline.py` gains `EntrypointTest` (4 new, stubbed `python`/`gunicorn`/`daphne`) and `WebServerComposeTest` (4), and the deploy-order checks now include `ws`.
+- **Verified in a real image** (`docker build -f docker/Dockerfile.web`) on the load-test network: `web` logs `WSGIRequest` (gunicorn), `ws` logs `ASGIRequest`. An agent JWT on `/ws/agent/org/<id>/` gets 101 on `ws` and stays open; with no token it gets 403. The same upgrade request to `web` is not served as a WebSocket. Each gunicorn worker uses about 130 MB RSS. Dump and restore of the 100k-listing database (358 MB): `pg_dump -Fc` 2.3 s to 38 MB, `pg_restore` 6.2 s.
+
+### KI‑068 faster facets — session 39
+- **Changed:** `apps/properties/listing_search.py` `facets()`: one `values_list(purpose, category, subtype, bedrooms).annotate(Count('pk'))` scan, summed per field; `_top()` keeps the 15 biggest (ties by the typed value, as before); amenities by `amenity_id` without DISTINCT and one `Amenity` key lookup. New `FACET_FIELDS`, `FACET_TOP`.
+- **Measured** on the 100k load DB: facets 391 → 95 ms, 320 → 85 ms, 117 → 51 ms, 396 → 94 ms (with an amenity filter), and identical output to the old queries in each case. Found KI‑134 (an unfiltered relevance search scores every row).
+- **Tests:** `tests/test_listing_search.py`: `test_facets_count_each_listing_once_in_three_queries` (3 queries; parity with per-field distinct counts; null skipped; numeric ordering) and `test_facets_keep_the_top_fifteen`.

@@ -10,7 +10,7 @@ T‑6010 (M6), MVP launch checklist "Backup restore drill completed", TR‑17. P
 
 No plaintext dump is written to disk at any point. The files contain personal data in encrypted form; the key decides who can read them.
 
-**RPO/RTO.** Daily dumps lose up to 24 hours of data (RPO ≤ 24 h). The drill reports how long a restore of the current database takes; add the time to provision a server and deploy for the RTO. Targets are the owner's to set (PRD `ASSUMPTION`); less than 24 h of loss needs WAL archiving (T‑6050).
+**RPO/RTO.** Daily dumps lose up to 24 hours of data (RPO ≤ 24 h). The drill reports how long a restore of the current database takes; add the time to provision a server and deploy for the RTO. **Targets (owner, 2026‑11‑30): RPO 24 h, RTO 4 h**; how the 4 hours are spent, and WAL archiving as the way to less than 24 h of loss, are in [capacity.md](capacity.md).
 
 ## One-time setup (each server: staging and production)
 
@@ -76,7 +76,7 @@ Only when the live data is lost or damaged. It is reversible until the last step
 2. **Stop the application** so nothing writes (the database stays up), in `DEPLOY_DIR`:
    ```sh
    C="docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml"
-   $C stop web worker worker-hr beat
+   $C stop web ws worker worker-hr beat
    ```
 3. **Keep what is there:** if the database still answers, run `ops/backup.sh` once more (the damaged state, for later investigation).
 4. **Restore into a new database** next to the live one:

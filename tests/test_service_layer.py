@@ -46,11 +46,11 @@ class OrgConfigServiceTest(TestCase):
 
     def test_get_uses_cache_on_second_call(self):
         from apps.organizations.services import OrgConfigService
-        OrgConfigService.set(self.org, 'feature_deal_lock', 'true')
+        OrgConfigService.set(self.org, 'feature_property_audit', 'true')
         cache.clear()
-        OrgConfigService.get(self.org, 'feature_deal_lock')   # populate cache
+        OrgConfigService.get(self.org, 'feature_property_audit')   # populate cache
         with self.assertNumQueries(0):
-            val = OrgConfigService.get(self.org, 'feature_deal_lock')
+            val = OrgConfigService.get(self.org, 'feature_property_audit')
         self.assertEqual(val, 'true')
 
     def test_is_feature_enabled_true(self):

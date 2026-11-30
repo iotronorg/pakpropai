@@ -1,20 +1,24 @@
 # Development Status
 
-_Last updated: 2026-11-27 (session 38; git commit subjects number sessions differently: `f981b4e` "session 73" is session 36 here)_
+_Last updated: 2026-11-30 (session 39; git commit subjects number sessions differently: `32e8465` "session 75" is session 38 here)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through T‑6040 (`f981b4e`, "session 73" = session 36 here). **Uncommitted:** T‑6030 security review (session 37), T‑6020 load test (session 38) |
-| Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)), started 2026‑11‑27. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
+| Branch | `development`. The owner committed through session 38 (`32e8465`). **Uncommitted:** session 39 (KI‑132, T‑6050, KI‑133, KI‑128, KI‑068) |
+| Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
-| M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated); API debt cleared: T‑1092 and T‑1091 done (schema complete, 0 errors / 0 warnings) |
+| M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
 | M2 progress | 16 of 17 tasks done. Open: T‑2072 (owner data and paid runs) |
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
-| M4 progress | 5 of 10 tasks done (T‑4010, T‑4020, T‑4030, T‑4060, T‑4050) + follow-up T‑4051. Rest owner-gated (T‑4040 embedding model, T‑4070 OCR vendor, T‑4080 POI licence, T‑4100 accounts) or needs volume (T‑4090) |
-| M6 progress | 4 of 5 tasks done (T‑6010 backups, ADR‑071; T‑6040 release check, ADR‑072; T‑6030 security review, ADR‑073; T‑6020 load test, ADR‑074, [load-test runbook](../runbooks/load-test.md)). Owner: pentest vendor and window (criterion 4); off-host backup storage, key custody, RPO/RTO, timers and first drill (§71); `ENVIRONMENT` + `check_release` on each server (§72); **web server choice (KI‑132, §74)** |
-| Test suite | Last full run (session 38): **2738 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; bandit `-ll` 0 findings. See [TESTING_STATUS](TESTING_STATUS.md) |
-| Last completed task | T‑6020 (M6): 100k-listing seed command, k6 NFR scenarios, measured on `postgres:15-alpine` with 2 CPUs — gthread 2×8 meets both NFRs at 40 req/s (search p95 143 ms, REST 31 ms). Fixed KI‑131 (duplicate collapse ranked every match; capacity ×2). Found KI‑132 (Docker runs daphne, which exhausts DB connections under overload) — owner decision. Before it: T‑6030 security review |
-| Next task | **Dev:** T‑6050 capacity and recovery notes (from the T‑6020 numbers; PgBouncer and worker sizing depend on KI‑132); KI‑128 small follow-up. **Owner:** KI‑132 web server (A recommended: gthread for HTTP + daphne for `/ws/`); §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor, `scan_plaintext` on each server |
+| M4 progress | 5 of 10 tasks done + T‑4051. Rest owner-gated or needs volume |
+| M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
+| Test suite | Last full run (session 39): **2755 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; bandit `-ll` 0 findings; shellcheck clean |
+| Last completed task | Session 39: **KI‑132 option A** (`web` gunicorn gthread 2×8, new `ws` daphne container; verified in a real image: 40 req/s, search p95 171 ms, REST 35 ms, 0 failures), **T‑6050** (RPO 24 h / RTO 4 h, sizing, connection budget, PgBouncer threshold, WAL path), **KI‑133** (Redis `volatile-lru`), **KI‑128** (frozen org keys), **KI‑068** (facets about 4× faster). Found KI‑134 |
+| Next task | **Dev:** KI‑058 document upload hardening, the parts that need no vendor: sniff the real type (magic bytes) against the declared one, re-encode image documents with Pillow (strips EXIF/GPS and payloads), refuse PDFs with JavaScript or embedded files. Malware scanning stays an owner choice (ClamAV container or a provider). Start in `apps/core/validators.py` (`validate_document`) and reuse `apps/core/images.py` (the T‑1110 re-encoder). Then KI‑134 needs a product rule; KI‑055 needs an RBAC decision. **Owner:** §75 proxy rule; §71; §72; §73 |
+
+## Owner decisions (2026-11-30)
+- **KI‑132:** option **A**: gunicorn gthread for HTTP, a daphne container for `/ws/`, routed by the proxy.
+- **T‑6050:** **RPO 24 h, RTO 4 h.** WAL archiving is documented only.
 
 ## Owner decisions (2026-11-25, deploys)
 - **Deploys:** Docker over SSH for staging and production. **Approval:** required reviewers on the GitHub `production` environment.
@@ -42,6 +46,7 @@ _Last updated: 2026-11-27 (session 38; git commit subjects number sessions diffe
 - Meta: re‑submit the OTP template body with the RealTron name.
 
 ## Operator actions before deploying these changes
+- **Session 39** (checklist §75): no migration. **Add the proxy rule `/ws/` → `WS_PORT` (8001) before deploying**, or WebSockets break. `web` becomes gunicorn 2×8, and a new `ws` service is added. Reload Prometheus (`ws:8000` target). Redis is recreated with `volatile-lru`. API (additive): `platform_only_keys`; `true` for `feature_deal_lock` on org config → 400.
 - **Session 37** (checklist §73): no migration. CI's bandit step fails on medium findings; audit PDFs read the logo from storage; run `scan_plaintext` once per server.
 - **Session 36** (checklist §72): no migration. **The deploy now runs `check_release` and stops on a FAIL.** Set `ENVIRONMENT=production`/`staging` and run the check once on each server first.
 - **Session 35** (checklist §69, §70): no migration; alerts skip copies of announced properties; ~35 refusals gain `detail` and specific `error_info.code`; `SEARCH_COLLAPSE_DUPLICATES` (default on); search hits gain `also_listed`/`also_listed_count`, `total` counts properties.

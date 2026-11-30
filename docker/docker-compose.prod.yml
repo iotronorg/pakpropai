@@ -21,10 +21,13 @@ services:
       retries: 5
 
   # ── Redis ──────────────────────────────────────────────────────────────────
+  # One instance is the Celery broker, the cache and the Channels layer. volatile-lru (KI-133): when full,
+  # only keys with an expiry (cache entries, throttles, locks, channel messages) are evicted, never the
+  # Celery queues, which have none. allkeys-lru could drop queued tasks (outbox relays, WhatsApp replies).
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly yes
+    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --appendonly yes
     volumes:
       - redis_data:/data
     healthcheck:
@@ -81,7 +84,9 @@ services:
         condition: service_completed_successfully
     restart: on-failure
 
-  # ── Django web (gunicorn) ──────────────────────────────────────────────────
+  # ── Django web: HTTP on gunicorn gthread (ADR-041, KI-132) ─────────────────
+  # Requests in flight are bounded by workers x threads (16), and so are DB connections: an overload
+  # queues here instead of exhausting Postgres max_connections. WebSockets are the `ws` service.
   web:
     build:
       context: ..
@@ -91,8 +96,9 @@ services:
     env_file: ../.env
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.prod
-      GUNICORN_WORKERS: "4"
-      GUNICORN_THREADS: "2"
+      WEB_SERVER: gunicorn
+      GUNICORN_WORKERS: "2"
+      GUNICORN_THREADS: "8"
     ports:
       - "${WEB_PORT:-8000}:8000"
     volumes:
@@ -114,6 +120,36 @@ services:
       interval: 30s
       timeout: 10s
       start_period: 60s
+      retries: 3
+
+  # ── Django WebSockets: daphne, /ws/ only (KI-132) ──────────────────────────
+  # The HTTPS proxy sends every /ws/ path (Upgrade: websocket) to WS_PORT and everything else to
+  # WEB_PORT (docs/runbooks/deploy.md). gunicorn cannot serve WebSockets. DB_CONN_MAX_AGE=0: daphne runs
+  # each socket's database work in a thread pool, and kept connections there would add up.
+  ws:
+    image: ${WEB_IMAGE:-realtron-web}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      WEB_SERVER: daphne
+      DB_CONN_MAX_AGE: "0"
+    ports:
+      - "${WS_PORT:-8001}:8000"
+    volumes:
+      - media_files:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
       retries: 3
 
   # ── Celery worker — default queue (notifications, scoring, billing) ─────────

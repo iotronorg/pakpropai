@@ -22,6 +22,10 @@ class OrgConfigService:
         Resolve a config key for an organization.
         Falls back to platform SystemConfig, then to DEFAULTS.
         """
+        if key in OrganizationConfig.PLATFORM_ONLY_KEYS:
+            # What the gates read (KI-128); an old org row saying "true" must not show as on.
+            from apps.config.services import SystemConfigService
+            return SystemConfigService.get(key)
         cache_key = cls._cache_key(organization.pk, key)
         cached = cache.get(cache_key)
         if cached is not None:
@@ -57,6 +61,8 @@ class OrgConfigService:
     def set(cls, organization, key: str, value: str, user=None):
         if key not in OrganizationConfig.ALLOWED_KEYS:
             raise ValueError(f"'{key}' is not an overridable org config key.")
+        if key in OrganizationConfig.PLATFORM_ONLY_KEYS and value == 'true':
+            raise ValueError(f"'{key}' can only be switched on for the whole platform.")
         OrganizationConfig.objects.update_or_create(
             organization=organization,
             key=key,

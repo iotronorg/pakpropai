@@ -1222,3 +1222,16 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Decision — fix:** `_collapsed()` ranks only rows with a `duplicate_cluster_id`, and unclustered rows pass through. The semantics are unchanged: an unclustered listing is alone in its group. The collapsed total is `count(unclustered) + count(distinct cluster)` in one aggregate.
 - **New setting:** `DB_CONN_MAX_AGE` (default 60, unchanged). The per-thread connection lifetime is configurable, because ASGI deployments need `0` (Django's guidance).
 - **Not decided here:** which server the Docker deploy runs (KI‑132). That is a production architecture choice, so the measurements and options go to the owner.
+
+### ADR‑075 — Web servers, recovery targets and capacity model (KI‑132, T‑6050, owner decisions of 2026‑11‑30, session 39)
+- **Context:** the Docker web container ran daphne, which does not bound requests in flight. In the T‑6020 load test an overload ran Postgres out of connections and 11–17 % of requests failed. ADR‑041 had already chosen gunicorn gthread 2×8. The RPO/RTO targets were `ASSUMPTION` in the PRD.
+- **Decision — web servers (owner: option A):**
+  - HTTP runs on gunicorn gthread (`web`, 2 × 8, 120 s); WebSockets run on daphne (`ws`, `/ws/` only, `DB_CONN_MAX_AGE=0`). One image, one entrypoint, chosen with `WEB_SERVER` (`gunicorn` default, `daphne`; anything else exits 64).
+  - The HTTPS proxy routes `/ws/` by path. There is no proxy container: each server keeps its own proxy (ADR‑053), and deploy.md gives nginx and Caddy rules.
+  - Rollbacks stay safe: an older image ignores `WEB_SERVER` and runs daphne in both containers, which still serves everything.
+- **Decision — targets (owner):** **RPO 24 h, RTO 4 h.** The daily encrypted dump meets the RPO. The RTO is a written budget in `docs/runbooks/capacity.md`: 3 h 15 min of steps and 45 min of margin. WAL archiving (pgBackRest or WAL‑G) is documented as the way to a lower RPO but is not built.
+- **Decision — capacity model:**
+  - About 20 req/s per web CPU at the NFR mix. Workers equal the web CPUs, with 8 threads each; raise threads first if AI chat turns grow, since they wait on the network.
+  - DB connections are fixed by the sizes, about 30 of 100 at launch, so **PgBouncer is not needed until about 80 % of `max_connections`**. With it: transaction pooling, `DB_CONN_MAX_AGE=0`, `DISABLE_SERVER_SIDE_CURSORS`, and migrations on a direct connection.
+- **Decision — Redis eviction:** `volatile-lru` instead of `allkeys-lru` (KI‑133). The shared instance must never evict Celery queues.
+- **Decision — frozen org keys (KI‑128):** `OrganizationConfig.PLATFORM_ONLY_KEYS`. An organization can switch such a key off or reset it, never on, and its feature list reports the platform value. The key stays in `allowed_keys`, so the API shape is unchanged for the frontend.

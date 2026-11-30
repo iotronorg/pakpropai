@@ -278,6 +278,15 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 | 2026-11-27 | Working tree | `makemigrations --check`; `manage.py check`; `bandit -r apps/ config/ -ll` | No changes; no issues; 0 findings | — |
 | 2026-11-27 | — | Load test on staging-sized hardware | **Not run**: needs the owner's servers; laptop results above | — |
 
+### Session 39 (2026-11-30)
+| Date | Tree | Command | Result | Time |
+|---|---|---|---|---|
+| 2026-11-30 | Working tree (KI‑132, T‑6050, KI‑133, KI‑128) | `scripts/dev/test.sh` (full) | 2753 passed, 1 skipped, 0 failed | 11m46s |
+| 2026-11-30 | Working tree, final (+ KI‑068) | `scripts/dev/test.sh` (full) | **2755 passed, 1 skipped, 0 failed** | 16m24s |
+| 2026-11-30 | Working tree | `makemigrations --check`; `manage.py check`; `bandit -r apps/ config/ -ll`; `shellcheck` entrypoint + deploy script | No changes; no issues; 0 findings; clean | — |
+| 2026-11-30 | Built image `realtron-web:ki132` on the 100k load DB | WebSocket handshake to `ws` (JWT / none); k6 `nfr.js` at 40 req/s for 2 min against `web` (gunicorn 2×8, 2 CPUs) | 101 + stays open / 403; search p95 171 ms, REST p95 35 ms, 0 / 4,805 failed, ≤ 19 DB connections | — |
+| 2026-11-30 | Same | Facets old vs new on 4 criteria; `POST /search/` with facets (25 serial requests) | Identical output; 391 → 95 ms, 320 → 85 ms; HTTP PK-wide median 739 → 440 ms (KI‑134 is the remainder) | — |
+
 ## Coverage
 Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 

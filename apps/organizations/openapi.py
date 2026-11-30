@@ -50,12 +50,15 @@ activate = extend_schema(request=None, responses={200: OrganizationDetailSeriali
 FEATURES = s.DictField(child=s.BooleanField(), help_text='feature key → enabled (organization override or platform)')
 CONFIG = inline_serializer('OrganizationConfig', {
     'features': FEATURES, 'overrides': s.ListField(child=s.CharField()),
-    'allowed_keys': s.ListField(child=s.CharField())})
+    'allowed_keys': s.ListField(child=s.CharField()),
+    'platform_only_keys': s.ListField(child=s.CharField(), help_text='Frozen keys: only `false` or a reset is '
+                                      'accepted; `features` shows the platform value (KI-128).')})
 UPDATED = inline_serializer('OrganizationFeatures', {'features': FEATURES})
 RESET = inline_serializer('OrganizationConfigReset', {'detail': s.CharField()})
 config = extend_schema(responses={200: CONFIG, 403: ERROR, 404: ERROR})
 config_update = extend_schema(request=OpenApiTypes.OBJECT, responses={200: UPDATED, 400: ERROR, 403: ERROR, 404: ERROR},
-                              description='Body: `{allowed key: true|false}`; any other key → 400.')
+                              description='Body: `{allowed key: true|false}`; any other key → 400. `true` for a key in '
+                              '`platform_only_keys` → 400 `organizations.platform_only_key`, nothing written.')
 config_reset = extend_schema(responses={200: RESET, 400: ERROR, 403: ERROR, 404: ERROR},
                              description='Back to the platform default.')
 

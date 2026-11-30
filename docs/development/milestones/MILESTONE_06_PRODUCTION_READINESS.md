@@ -14,21 +14,21 @@
 | 3 | Security review pass: static scans clean or triaged, permissions matrix checked, data scan finds no plaintext secrets or national IDs | MVP §6 criterion 10; TR‑19 "Security" | Done (T‑6030, ADR‑073, [SECURITY_REVIEW](../SECURITY_REVIEW.md)); repeat before each release candidate, and run `scan_plaintext` on staging/production |
 | 4 | External pentest of the public API and chat with no open high/critical findings | MVP §6 criterion 12; TR 14.10 | Owner (vendor); scope ready ([SECURITY_REVIEW §4](../SECURITY_REVIEW.md)) |
 | 5 | Release flag audit: frozen modules off in production, verified by a command | MVP §7 "Feature flags verified" | Done (T‑6040, ADR‑072): `check_release`, run by every deploy; owner: run it on each server before the first deploy (checklist §72) |
-| 6 | Documented RPO/RTO and capacity notes (PgBouncer, worker pools) | TR‑16, TR‑17 | T‑6050; targets are the owner's |
+| 6 | Documented RPO/RTO and capacity notes (PgBouncer, worker pools) | TR‑16, TR‑17 | Done (T‑6050, ADR‑075, [capacity.md](../../runbooks/capacity.md)): owner set RPO 24 h / RTO 4 h; web servers per KI‑132 option A |
 
 ## Tasks
 | ID | P | Deliverable | Ref | Depends on |
 |---|---|---|---|---|
 | T‑6010 ✅ | P1 | Backups and restore drill: host-side encrypted `pg_dump` (version-matched, `gpg` AES‑256), retention, optional off-host upload hook, restore drill into a throwaway container with checks, runs recorded in the database and exposed as metrics, alert when backups stop | MVP §7, TR‑17, D19 | owner: off-host storage, key custody, RPO/RTO |
-| T‑6020 | P1 | Load test: seed 100k listings, extend the k6 scenarios to search v2 and the public API, measure p95 against the NFRs, fix what misses | NFR‑PERF‑001/002 | — |
+| T‑6020 ✅ | P1 | Load test: seed 100k listings, extend the k6 scenarios to search v2 and the public API, measure p95 against the NFRs, fix what misses | NFR‑PERF‑001/002 | — |
 | T‑6030 ✅ | P1 | Security review pass: bandit and pip-audit locally, triage; role × endpoint permission matrix test; data scan for plaintext secrets/national IDs; pentest scope document | MVP §6.10, §6.12 | — |
 | T‑6040 ✅ | P2 | `check_release` command: frozen modules off, required settings present, safe defaults; run by the deploy before switching | MVP §7, checklist §3 | — |
-| T‑6050 | P2 | Capacity and recovery notes: RPO/RTO, PgBouncer, worker pool sizing from T‑6020 numbers; point-in-time recovery option (WAL archiving) | TR‑16, TR‑17 | T‑6020; owner targets |
+| T‑6050 ✅ | P2 | Capacity and recovery notes: RPO/RTO, PgBouncer, worker pool sizing from T‑6020 numbers; point-in-time recovery option (WAL archiving) | TR‑16, TR‑17 | T‑6020; owner targets |
 
 ## Order
 T‑6010 → T‑6040 → T‑6030 → T‑6020 → T‑6050.
 
 ## Owner dependencies
 - **Off-host backup storage** (an S3-compatible bucket or another server; possibly paid) and who holds the backup encryption key outside the server.
-- **RPO/RTO targets** (PRD marks them `ASSUMPTION`). Daily dumps give an RPO of up to 24 hours; less needs WAL archiving (T‑6050).
+- ~~RPO/RTO targets~~: decided 2026‑11‑30, RPO 24 h and RTO 4 h (ADR‑075). WAL archiving is documented, not built.
 - External pentest vendor (criterion 4).

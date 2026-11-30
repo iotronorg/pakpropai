@@ -10,7 +10,7 @@ Milestones follow the PRD roadmap phases (ADR‑000). Source: [PRODUCT_ROADMAP](
 | [M3 Professional workspace](milestones/MILESTONE_03_PROFESSIONAL_WORKSPACE.md) | Phase 3 | **In progress** (8/11 + T‑3100a/b: T‑3010, T‑3020, T‑3060, T‑3050, T‑3070, T‑3090, T‑3030, T‑3040; T‑3100c waits for the production backfill; owner-blocked T‑3080, T‑3110) | Agency workspace, listing assistant, plans |
 | [M4 AI intelligence](milestones/MILESTONE_04_AI_INTELLIGENCE.md) | Phase 4 | **In progress** (5/10: T‑4010, T‑4020, T‑4030, T‑4060, T‑4050; + follow-up T‑4051) | RAG, price context, investment, documents |
 | M5 Expansion | Phase 5 | Not started | Second market, partners |
-| [M6 Production readiness](milestones/MILESTONE_06_PRODUCTION_READINESS.md) | cross‑phase | **In progress** (3/5: T‑6010 backups and restore drill, T‑6040 release check, T‑6030 security review) | Proven restore, load vs NFRs, security review, release flag audit |
+| [M6 Production readiness](milestones/MILESTONE_06_PRODUCTION_READINESS.md) | cross‑phase | **Code complete** (5/5: T‑6010, T‑6040, T‑6030, T‑6020, T‑6050); owner items remain: off-host backups and first drill, pentest, `ENVIRONMENT` + `check_release` per server, proxy `/ws/` rule | Proven restore, load vs NFRs, security review, release flag audit |
 
 The M5 milestone file will be created when it starts. Their scope is defined in the PRD roadmap.
 

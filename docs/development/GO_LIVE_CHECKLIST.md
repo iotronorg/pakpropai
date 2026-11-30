@@ -552,3 +552,14 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **New optional setting:** `DB_CONN_MAX_AGE` (seconds a worker thread keeps its DB connection). Default 60, the same as before, so leave it unset under gunicorn. Under daphne/ASGI, set it to `0`.
 - **Owner decision before launch (KI‑132):** the web container runs daphne. It does not bound concurrent requests, and under overload it runs out of Postgres connections and returns 500s. Choose A (gthread for HTTP plus daphne for `/ws/`; recommended), B or C (see KI‑132).
 - **Capacity measured:** on 2 CPUs, gthread 2×8 meets both NFRs at 40 req/s and daphne at 30 req/s (`docs/runbooks/load-test.md`). Re-run the load test against staging-sized hardware before launch.
+
+## 75. Session-39 changes: web servers, Redis eviction, recovery targets (KI‑132, KI‑133, KI‑128, T‑6050, ADR‑075)
+- **No migration.**
+- **Proxy change, required before this deploy (otherwise WebSockets break):** a new `ws` container (daphne) listens on `WS_PORT` (default 8001). On each server, make the HTTPS proxy send every `/ws/` path to `WS_PORT` with the WebSocket upgrade headers, and everything else to `WEB_PORT` as before ([deploy.md](../runbooks/deploy.md) step 1 has nginx and Caddy rules). Keep 8001 closed to the public. Check after the deploy: the agent inbox connects (browser dev tools → WS → 101).
+- **The `web` container now runs gunicorn gthread 2 × 8** (was daphne). Requests beyond 16 at once wait instead of failing. `GUNICORN_WORKERS` and `GUNICORN_THREADS` in compose now take effect; they were unused before, and their old values 4/2 are now 2/8. Size them for the server ([capacity.md](../runbooks/capacity.md)).
+- **Monitoring:** `ops/targets.prod/api.yml` gains `ws:8000`. Reload Prometheus; `MetricsTargetDown` now also covers the WebSocket server.
+- **Redis:** the eviction policy is now `volatile-lru` (KI‑133). Recreate the container so it takes effect (`up -d` does this when the command changed). Queued Celery tasks are no longer evictable.
+- **Restore procedure:** stop `ws` too (`stop web ws worker worker-hr beat`, backups.md step 2).
+- **API (additive, KI‑128):** `GET …/organizations/me/config/` and `…/{id}/config/` gain `platform_only_keys` (`["feature_deal_lock"]`). PATCH with `true` for such a key answers 400 `organizations.platform_only_key`, and nothing in that body is written. The frontend settings page should disable the toggle for these keys.
+- **Recovery targets (owner, 2026‑11‑30): RPO 24 h, RTO 4 h.** They hold only with off-host backups (KI‑127), secrets kept off the server, DNS TTL ≤ 300 s and a passing monthly drill (capacity.md "RTO budget").
+- **Before launch:** set the Postgres settings for the chosen server size on the `db` service (capacity.md "Sizing a server"; image defaults today), then re-run the load test on staging.

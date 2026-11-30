@@ -12,7 +12,27 @@ On each server `remote_deploy.sh` pulls the images, starts the database and Redi
 ## One-time setup
 
 ### A server (staging and production alike)
-1. A Linux host with Docker Engine and the Compose plugin. Open ports 80/443 to the public, via your HTTPS proxy in front of `WEB_PORT`, and SSH only from where you need it.
+1. A Linux host with Docker Engine and the Compose plugin. Open ports 80/443 to the public, via your HTTPS proxy, and SSH only from where you need it. The proxy has **two upstreams** (KI‑132): every path under `/ws/` goes to `WS_PORT` (default 8001, the `ws` container: daphne, WebSockets) and everything else to `WEB_PORT` (default 8000, the `web` container: gunicorn). gunicorn cannot serve WebSockets, so without the `/ws/` rule the agent inbox, copilot stream and hand-over sockets fail with 404. Keep both ports closed to the public. For example:
+   ```nginx
+   location /ws/ {
+       proxy_pass http://127.0.0.1:8001;
+       proxy_http_version 1.1;
+       proxy_set_header Upgrade $http_upgrade;
+       proxy_set_header Connection "upgrade";
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_read_timeout 1h;
+   }
+   location / {
+       proxy_pass http://127.0.0.1:8000;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_buffering off;   # the chat answer streams (text/event-stream)
+       proxy_read_timeout 130s;
+   }
+   ```
+   With Caddy: `handle /ws/* { reverse_proxy 127.0.0.1:8001 }` and `handle { reverse_proxy 127.0.0.1:8000 }` (Caddy passes the WebSocket upgrade and flushes streams by itself).
 2. A deploy user in the `docker` group, with an SSH key used for nothing else (`ssh-keygen -t ed25519 -f realtron-deploy`).
 3. A directory, e.g. `/srv/realtron`, holding the `.env` built from `.env.example` with production values. CI never copies `.env`. Include `localhost` in `ALLOWED_HOSTS`: the health probe inside the container uses it.
 4. Set a fixed `FIELD_HASH_KEY` (checklist §53).

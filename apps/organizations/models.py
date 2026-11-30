@@ -281,6 +281,10 @@ class OrganizationConfig(models.Model):
         'feature_follow_up_automation',
         'feature_auto_assign',
     }
+    # Frozen for the MVP (MVP_SCOPE §4.2): every gate reads the platform value, so an organization row
+    # cannot switch these on (KI-128). They stay in ALLOWED_KEYS so `false` and resets still work, but
+    # `true` is refused and the org's feature list shows the platform value.
+    PLATFORM_ONLY_KEYS = frozenset({'feature_deal_lock'})
 
     organization = models.ForeignKey(
         Organization,

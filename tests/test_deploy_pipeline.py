@@ -118,7 +118,7 @@ class RemoteDeployScriptTest(SimpleTestCase):
         self.assertEqual(tag, TAG)
         order = [next(i for i, c in enumerate(calls) if p in c)
                  for p in (' pull ', ' up -d --no-build --wait db redis', 'run --rm --no-deps migrate',
-                           'check_release', ' up -d --no-build web worker')]
+                           'check_release', ' up -d --no-build web ws worker')]
         self.assertEqual(order, sorted(order))
         bad = [c for c in calls if not c.startswith(f'IMAGE_TAG={TAG} compose -p realtron --env-file .env -f ')]
         self.assertEqual(bad, [])
@@ -152,7 +152,7 @@ class RemoteDeployScriptTest(SimpleTestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn('rolling back to aaaaaaaaaaaa', r.stderr)
         self.assertTrue(calls[-1].startswith('IMAGE_TAG=aaaaaaaaaaaa compose'))
-        self.assertIn(' up -d --no-build web worker worker-hr beat', calls[-1])
+        self.assertIn(' up -d --no-build web ws worker worker-hr beat', calls[-1])
         self.assertEqual(tag, 'aaaaaaaaaaaa')
 
     def test_rejects_unsafe_input(self):
@@ -237,6 +237,52 @@ class EntrypointTest(SimpleTestCase):
                            capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, 'ran the command'))
 
+    def _start(self, **env):
+        """Runs the entrypoint with `python`, `gunicorn` and `daphne` stubbed: returns (result, calls)."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ['rm', '-rf', str(tmp)])
+        bin_dir = tmp / 'bin'
+        bin_dir.mkdir()
+        log = tmp / 'calls.log'
+        for name in ('python', 'gunicorn', 'daphne'):
+            stub = bin_dir / name
+            stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "$LOG"\n')
+            stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+        r = subprocess.run(['sh', str(ROOT / 'docker' / 'entrypoint.web.sh')], capture_output=True, text=True,
+                           timeout=30, env={'PATH': f'{bin_dir}:/usr/bin:/bin', 'LOG': str(log),
+                                            'PROMETHEUS_MULTIPROC_DIR': str(tmp / 'prom'), **env})
+        return r, (log.read_text().splitlines() if log.exists() else []), tmp
+
+    def test_web_runs_gunicorn_gthread_by_default(self):
+        """KI-132 (option A): HTTP is served by gunicorn gthread 2x8 (ADR-041), not daphne."""
+        r, calls, tmp = self._start()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(calls[0], 'python manage.py collectstatic --noinput')
+        server = calls[-1].split()
+        self.assertEqual(server[:2], ['gunicorn', 'config.wsgi:application'])
+        args = dict(zip(server[2::2], server[3::2]))
+        self.assertEqual((args['--worker-class'], args['--workers'], args['--threads'], args['--timeout']),
+                         ('gthread', '2', '8', '120'))
+        self.assertTrue((tmp / 'prom').is_dir())   # multiprocess metrics directory, emptied on start
+
+    def test_web_sizes_come_from_the_environment(self):
+        r, calls, _ = self._start(GUNICORN_WORKERS='4', GUNICORN_THREADS='4', PORT='9000')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('--workers 4 --threads 4', calls[-1])
+        self.assertIn('--bind 0.0.0.0:9000', calls[-1])
+
+    def test_ws_runs_daphne_without_collectstatic(self):
+        r, calls, _ = self._start(WEB_SERVER='daphne')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].startswith('daphne config.asgi:application --bind 0.0.0.0 --port 8000'))
+
+    def test_unknown_web_server_is_refused(self):
+        r, calls, _ = self._start(WEB_SERVER='runserver')
+        self.assertEqual(r.returncode, 64)
+        self.assertIn('WEB_SERVER must be gunicorn or daphne', r.stderr)
+        self.assertEqual(calls, [])
+
     def test_images_create_the_directories_they_write(self):
         for name, dirs in (('Dockerfile.web', ('/app/staticfiles', '/app/media')), ('Dockerfile.worker', ('/app/media',))):
             text = (ROOT / 'docker' / name).read_text()
@@ -244,3 +290,34 @@ class EntrypointTest(SimpleTestCase):
                 self.assertRegex(text, rf'mkdir -p [^\n]*{d}', name)
             self.assertIn('chown realtron:realtron /app ', text)
             self.assertLess(text.index('chown realtron:realtron /app '), text.index('USER realtron'))
+
+
+class WebServerComposeTest(SimpleTestCase):
+    """KI-132 (owner decision 2026-11-30, option A): gthread for HTTP, a daphne container for /ws/."""
+
+    def setUp(self):
+        self.services = yaml.safe_load((ROOT / 'docker' / 'docker-compose.prod.yml').read_text())['services']
+
+    def test_web_is_gunicorn_2x8(self):
+        env = self.services['web']['environment']
+        self.assertEqual((env['WEB_SERVER'], env['GUNICORN_WORKERS'], env['GUNICORN_THREADS']), ('gunicorn', '2', '8'))
+
+    def test_ws_is_daphne_on_its_own_port_with_the_web_image(self):
+        ws = self.services['ws']
+        self.assertEqual(ws['image'], self.services['web']['image'])
+        self.assertEqual(ws['environment']['WEB_SERVER'], 'daphne')
+        self.assertEqual(ws['environment']['DB_CONN_MAX_AGE'], '0')
+        self.assertEqual(ws['ports'], ['${WS_PORT:-8001}:8000'])
+        self.assertIn('healthcheck', ws)
+        self.assertEqual(ws['depends_on']['migrate']['condition'], 'service_completed_successfully')
+
+    def test_deploy_pulls_starts_and_rolls_back_ws(self):
+        text = SCRIPT.read_text()
+        self.assertRegex(text, r'APP="[^"]*\bweb ws\b')
+        self.assertEqual(text.count('up -d --no-build web ws worker worker-hr beat'), 2)
+
+    def test_redis_never_evicts_the_celery_queues(self):
+        """KI-133: broker, cache and channel layer share one Redis; only keys with an expiry may be evicted."""
+        command = self.services['redis']['command']
+        self.assertIn('--maxmemory-policy volatile-lru', command)
+        self.assertNotIn('allkeys', command)

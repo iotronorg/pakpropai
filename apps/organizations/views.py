@@ -19,6 +19,7 @@ from .serializers import (
     OrganizationListSerializer, OrganizationDetailSerializer,
     OrgRegistrationSerializer, OrgRegistrationOTPVerifySerializer,
 )
+from apps.core.errors import ApiError
 from apps.core.permissions import IsAdminUser, IsAdminOrOrgAdmin
 from drf_spectacular.utils import extend_schema
 from . import openapi as API
@@ -200,6 +201,21 @@ class OrganizationMeView(APIView):
         return Response(OrganizationDetailSerializer(org).data)
 
 
+def _config_values(data) -> dict:
+    """{key: 'true'|'false'} from a config PATCH body, checked before anything is written.
+
+    A frozen key (``OrganizationConfig.PLATFORM_ONLY_KEYS``) may be set to false or reset, never on: the
+    gates read the platform value only, so an organization "on" would claim a feature it does not have
+    (KI-128). Whoever lifts the freeze does it on the platform config.
+    """
+    values = {key: 'true' if str(raw).lower() in ('true', '1', 'yes') else 'false' for key, raw in data.items()}
+    refused = sorted(k for k, v in values.items() if v == 'true' and k in OrganizationConfig.PLATFORM_ONLY_KEYS)
+    if refused:
+        raise ApiError(f"{', '.join(refused)} can only be switched on for the whole platform, "
+                       'not for one organization.', 'organizations.platform_only_key', 400)
+    return values
+
+
 class OrgConfigView(APIView):
     """
     GET  /api/v1/organizations/me/config/  — org feature flags (org overrides + platform fallback)
@@ -234,6 +250,7 @@ class OrgConfigView(APIView):
             'features': features,
             'overrides': list(overrides),
             'allowed_keys': sorted(OrganizationConfig.ALLOWED_KEYS),
+            'platform_only_keys': sorted(OrganizationConfig.PLATFORM_ONLY_KEYS),
         })
 
     @API.config_update
@@ -249,8 +266,7 @@ class OrgConfigView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        for key, raw_value in request.data.items():
-            value = 'true' if str(raw_value).lower() in ('true', '1', 'yes') else 'false'
+        for key, value in _config_values(request.data).items():
             OrgConfigService.set(org, key, value, user=request.user)
 
         features = OrgConfigService.get_features(org)
@@ -298,6 +314,7 @@ class AdminOrgConfigView(APIView):
             'features': features,
             'overrides': list(overrides),
             'allowed_keys': sorted(OrganizationConfig.ALLOWED_KEYS),
+            'platform_only_keys': sorted(OrganizationConfig.PLATFORM_ONLY_KEYS),
         })
 
     @API.config_update
@@ -311,8 +328,7 @@ class AdminOrgConfigView(APIView):
                 {'detail': f"Invalid keys: {sorted(invalid)}."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        for k, raw_value in request.data.items():
-            value = 'true' if str(raw_value).lower() in ('true', '1', 'yes') else 'false'
+        for k, value in _config_values(request.data).items():
             OrgConfigService.set(org, k, value, user=request.user)
         features = OrgConfigService.get_features(org)
         return Response({'features': features})

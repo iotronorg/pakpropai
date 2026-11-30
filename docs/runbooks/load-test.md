@@ -45,9 +45,11 @@ Laptop (arm64), all containers native; web server limited to 2 CPUs and 2 GB; 10
 | gunicorn gthread 2×8 | 40 | 143 | 31 | 0 % | 16 |
 | daphne, `DB_CONN_MAX_AGE=0` | 20 | 164 | 68 | 0 % | 1 |
 | daphne, `DB_CONN_MAX_AGE=0` | 30 | 180 | 66 | 0 % | 1 |
+| **Session 39: the image's own entrypoint after KI‑132 (`web`, gunicorn gthread 2×8), freshly seeded data** | | | | | |
+| gunicorn gthread 2×8 | 40 | 171 | 35 | 0 % (4,805 requests) | 19 (all clients) |
 
 Both NFR targets are met with margin on 2 CPUs up to at least 40 req/s on gthread; above that, add CPUs or replicas. The single 38 s request at 30 req/s did not repeat at 40 req/s; watch for it in the next run.
 
 **Fixed (KI‑131):** duplicate collapsing ranked every matching listing (a `ROW_NUMBER()` window and a disk sort over 63k rows for a broad query, 500 ms) although no listing was in a cluster. Only clustered listings are ranked now, and the collapsed total is one aggregate. Search max 710 → 305 ms at 15 req/s; gthread capacity on 2 CPUs about doubled.
 
-**Open — the owner's decision (KI‑132):** the Docker web container runs **daphne** (one process, one core) with `CONN_MAX_AGE` 60, not gunicorn gthread 2×8 (ADR‑041). Daphne has no limit on requests in flight: each one holds a DB connection, so an overload ends in Postgres `max_connections` (100) and 500 errors instead of a queue; `DB_CONN_MAX_AGE=0` does not change that. WebSockets (`/ws/`) need ASGI. Options in KI‑132.
+**Resolved (KI‑132, owner chose option A on 2026‑11‑30):** `web` now runs gunicorn gthread 2×8 and a separate `ws` container runs daphne for `/ws/` (capacity.md). Before: the Docker web container ran **daphne** (one process, one core) with `CONN_MAX_AGE` 60, not gunicorn gthread 2×8 (ADR‑041). Daphne has no limit on requests in flight: each one holds a DB connection, so an overload ends in Postgres `max_connections` (100) and 500 errors instead of a queue; `DB_CONN_MAX_AGE=0` does not change that. WebSockets (`/ws/`) need ASGI. Options in KI‑132.

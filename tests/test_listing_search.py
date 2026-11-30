@@ -274,6 +274,36 @@ class RankingTest(Base):
         f = self.run_search(with_facets=True).facets
         self.assertEqual((f['bedrooms'], f['amenities'], f['purpose']), ({'3': 1}, {'gym': 1}, {'sale': 1}))
 
+    def test_facets_count_each_listing_once_in_three_queries(self):
+        """KI-068: one grouped scan for the four column facets, one amenity count, one key lookup."""
+        for i, (beds, subtype, am) in enumerate([(3, 'house', ['gym', 'pool']), (3, 'house', ['gym']),
+                                                 (2, 'apartment', ['gym']), (10, 'apartment', []), (None, 'house', ['pool'])]):
+            self.make(f'f{i}', bedrooms=beds, subtype=subtype, amenities=am)
+        crit, _ = C.prepare(C.parse({}))
+        base = S.filtered(crit)
+        with CaptureQueriesContext(connection) as q:
+            f = S.facets(base)
+        self.assertEqual(len(q), 3)
+        # Biggest first, ties by value; a missing value is not a bucket; integers sort as numbers.
+        self.assertEqual(list(f['bedrooms'].items()), [('3', 2), ('2', 1), ('10', 1)])
+        self.assertEqual(f['subtype'], {'house': 3, 'apartment': 2})
+        self.assertEqual(f['purpose'], {'sale': 5})
+        self.assertEqual(list(f['amenities'].items()), [('gym', 3), ('pool', 2)])
+        # The same counts as counting distinct listings per value.
+        from django.db.models import Count
+        for name in S.FACET_FIELDS:
+            expected = {str(k): n for k, n in base.order_by().filter(**{f'{name}__isnull': False})
+                        .values_list(name).annotate(n=Count('pk', distinct=True))}
+            self.assertEqual(f[name], expected, name)
+
+    def test_facets_keep_the_top_fifteen(self):
+        for i in range(17):
+            self.make(f't{i}', bedrooms=i + 1)
+        self.make('extra', bedrooms=17)
+        f = self.run_search(with_facets=True).facets['bedrooms']
+        self.assertEqual(len(f), S.FACET_TOP)
+        self.assertEqual(list(f)[:3], ['17', '1', '2'])
+
     def test_query_count_does_not_grow(self):
         counts = []
         for n in (2, 6):

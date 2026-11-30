@@ -447,16 +447,35 @@ def copy_summary(p: Property) -> dict:
 
 # ── Execute ───────────────────────────────────────────────────────────────────
 
-def facets(qs) -> dict:
-    qs = qs.order_by()
+FACET_FIELDS = ('purpose', 'category', 'subtype', 'bedrooms')
+FACET_TOP = 15
 
-    def counts(name):
-        return {str(k): n for k, n in qs.filter(**{f'{name}__isnull': False}).values_list(name)
-                .annotate(n=Count('pk', distinct=True)).order_by('-n', name)[:15]}
-    amenities = dict(ListingAmenity.objects.filter(property__in=qs.values('pk')).order_by().values_list('amenity__key')
-                     .annotate(n=Count('property', distinct=True)).order_by('-n', 'amenity__key')[:15])
-    return {'purpose': counts('purpose'), 'category': counts('category'), 'subtype': counts('subtype'),
-            'bedrooms': counts('bedrooms'), 'amenities': amenities}
+
+def _top(counts: dict) -> dict:
+    """The FACET_TOP biggest buckets, most listings first, ties by value (as the database orders them)."""
+    return {str(k): n for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:FACET_TOP]}
+
+
+def facets(qs) -> dict:
+    """
+    Listing counts per purpose, category, subtype, bedrooms and amenity (KI-068).
+
+    The four column facets come from one scan grouped by all four columns (a few hundred combinations),
+    summed here; four separate scans cost 4x. ``filtered()`` joins only many-to-one relations (market,
+    location), so each listing appears once and no DISTINCT is needed. Amenity counts group by
+    ``amenity_id``: ``(property, amenity)`` is unique, so a plain count is the number of listings.
+    """
+    qs = qs.order_by()
+    counts = {name: {} for name in FACET_FIELDS}
+    for *values, n in qs.values_list(*FACET_FIELDS).annotate(n=Count('pk')).order_by():
+        for name, value in zip(FACET_FIELDS, values):
+            if value is not None:
+                counts[name][value] = counts[name].get(value, 0) + n
+    by_amenity = dict(ListingAmenity.objects.filter(property__in=qs.values('pk')).order_by()
+                      .values_list('amenity_id').annotate(n=Count('pk')))
+    keys = dict(Amenity.objects.filter(pk__in=by_amenity).values_list('pk', 'key'))
+    amenities = _top({keys[pk]: n for pk, n in by_amenity.items() if pk in keys})
+    return {**{name: _top(counts[name]) for name in FACET_FIELDS}, 'amenities': amenities}
 
 
 def relaxations(c: SearchCriteria, viewer_org=None) -> list[dict]:

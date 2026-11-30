@@ -41,7 +41,7 @@ for extra in ${COMPOSE_EXTRA_FILES:-}; do
   set -- "$@" -f "$extra"
 done
 compose() { docker compose "$@"; }
-APP="migrate migrate-eu migrate-uk web worker worker-hr beat"
+APP="migrate migrate-eu migrate-uk web ws worker worker-hr beat"
 
 previous=$(cat .deployed_tag 2>/dev/null || true)
 export WEB_IMAGE WORKER_IMAGE IMAGE_TAG
@@ -61,7 +61,7 @@ compose "$@" run --rm --no-deps migrate sh -c \
   'if python manage.py help check_release >/dev/null 2>&1; then exec python manage.py check_release; fi; echo "check_release is not in this build; skipped"' \
   || fail "release check failed; the running build is unchanged (fix the settings above and deploy again)"
 # shellcheck disable=SC2086
-compose "$@" up -d --no-build web worker worker-hr beat
+compose "$@" up -d --no-build web ws worker worker-hr beat
 
 probe() {
   compose "$@" exec -T web python -c "
@@ -97,6 +97,6 @@ if [ -n "$previous" ]; then
   echo "deploy: rolling back to $previous" >&2
   IMAGE_TAG=$previous
   export IMAGE_TAG
-  compose "$@" up -d --no-build web worker worker-hr beat || true
+  compose "$@" up -d --no-build web ws worker worker-hr beat || true
 fi
 exit 1
