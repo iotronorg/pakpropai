@@ -1,6 +1,11 @@
 services:
   db:
-    image: postgis/postgis:15-3.4-alpine   # PostGIS available for T-1060b (flag off by default)
+    image: realtron-db:dev                 # docker/Dockerfile.db: pgvector on the PostGIS base (ADR-079)
+    build:
+      context: docker
+      dockerfile: Dockerfile.db
+      args:
+        BASE_IMAGE: postgis/postgis:15-3.5-alpine
     platform: linux/amd64
     environment:
       POSTGRES_DB: realtron

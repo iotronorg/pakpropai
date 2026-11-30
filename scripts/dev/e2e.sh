@@ -28,8 +28,12 @@ trap cleanup EXIT
 docker rm -f "$N-web" "$N-worker" "$N-worker-ai" "$N-stub" "$N-pg" "$N-redis" >/dev/null 2>&1 || true
 docker network inspect "$N" >/dev/null 2>&1 || docker network create "$N" >/dev/null
 
+# The project's database image (docker/Dockerfile.db on the PostGIS base, ADR-079); test.sh builds the same.
+PG_IMAGE="pakpropai-test-db:geo"
+docker image inspect "$PG_IMAGE" >/dev/null 2>&1 || docker build --platform linux/amd64 \
+  --build-arg BASE_IMAGE=postgis/postgis:15-3.5-alpine -t "$PG_IMAGE" -f "$ROOT/docker/Dockerfile.db" "$ROOT/docker"
 docker run -d --name "$N-pg" --network "$N" --platform linux/amd64 -e POSTGRES_DB=e2e -e POSTGRES_USER=e2e \
-  -e POSTGRES_PASSWORD=e2e postgis/postgis:15-3.4-alpine >/dev/null
+  -e POSTGRES_PASSWORD=e2e "$PG_IMAGE" >/dev/null
 docker run -d --name "$N-redis" --network "$N" redis:7-alpine >/dev/null
 
 ENVS=(-e DATABASE_URL="postgres://e2e:e2e@$N-pg:5432/e2e" -e REDIS_URL="redis://$N-redis:6379/0"

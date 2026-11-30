@@ -15,7 +15,7 @@ T‑6020 (M6). Targets: REST p95 ≤ 300 ms (NFR‑PERF‑001), search p95 ≤ 4
 
 ## Run it
 
-1. A throwaway stack on one Docker network: `postgres:15-alpine` (what production runs), `redis:7-alpine`, and the app image with an env file that sets `DJANGO_SETTINGS_MODULE=config.settings.loadtest`, `ENVIRONMENT=loadtest`, `DATABASE_URL`, `REDIS_URL`, fresh `SECRET_KEY` / `FIELD_ENCRYPTION_KEYS`, and `REALTRON_PLATFORM_DOMAIN` = the host name k6 calls (otherwise the tenant-domain middleware answers 404).
+1. A throwaway stack on one Docker network: the production database image (`docker build -f docker/Dockerfile.db docker`: Postgres 15.20 Alpine + pgvector, ADR‑079), `redis:7-alpine`, and the app image with an env file that sets `DJANGO_SETTINGS_MODULE=config.settings.loadtest`, `ENVIRONMENT=loadtest`, `DATABASE_URL`, `REDIS_URL`, fresh `SECRET_KEY` / `FIELD_ENCRYPTION_KEYS`, and `REALTRON_PLATFORM_DOMAIN` = the host name k6 calls (otherwise the tenant-domain middleware answers 404).
 2. `python manage.py migrate`, then `python manage.py seed_load_data --confirm-database <db name> --listings 100000 --orgs 50` (about 7.5 min on a laptop; 100k listings, 85k published, 20k leads, 10k enquiries, 350 MB).
 3. Start the web server the way the server runs it, with the CPU it gets there (`docker run --cpus 2 …`).
 4. A JWT for an agent (15‑minute lifetime; mint one per run) and k6:

@@ -77,6 +77,8 @@ class PipelineShapeTest(SimpleTestCase):
 FAKE_DOCKER = r"""#!/bin/sh
 echo "IMAGE_TAG=$IMAGE_TAG $*" >> "$LOG"
 case "$*" in
+  "image inspect realtron-db:current") [ -z "$NO_DB_IMAGE" ] || exit 1 ;;
+  "pull "*) [ -z "$FAIL_DB_PULL" ] || exit 1 ;;
   *check_release*) [ -z "$FAIL_RELEASE_CHECK" ] || exit 1 ;;
   *" run --rm --no-deps migrate"*) [ -z "$FAIL_MIGRATE" ] || exit 1 ;;
   *" exec -T web "*)
@@ -120,8 +122,53 @@ class RemoteDeployScriptTest(SimpleTestCase):
                  for p in (' pull ', ' up -d --no-build --wait db redis', 'run --rm --no-deps migrate',
                            'check_release', ' up -d --no-build web ws worker')]
         self.assertEqual(order, sorted(order))
-        bad = [c for c in calls if not c.startswith(f'IMAGE_TAG={TAG} compose -p realtron --env-file .env -f ')]
+        bad = [c for c in calls if not c.startswith(f'IMAGE_TAG={TAG} compose -p realtron --env-file .env -f ')
+               and not c.endswith(' image inspect realtron-db:current')]
         self.assertEqual(bad, [])
+
+    def test_database_image_is_pulled_and_tagged_before_db_starts(self):
+        """T-4040b / ADR-079: the tested db image becomes realtron-db:current, which compose uses."""
+        r, calls, _ = self.run_script(DB_IMAGE='ghcr.io/acme/app/db', DB_IMAGE_TAG='pg15.20-pgvector0.8.0-abc')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ref = 'ghcr.io/acme/app/db:pg15.20-pgvector0.8.0-abc'
+        order = [next(i for i, c in enumerate(calls) if c.endswith(p))
+                 for p in (f' pull {ref}', f' tag {ref} realtron-db:current', ' image inspect realtron-db:current')]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(order[-1], next(i for i, c in enumerate(calls) if ' up -d --no-build --wait db' in c))
+
+    def test_missing_or_unpullable_database_image_switches_nothing(self):
+        for env, msg in (({'NO_DB_IMAGE': '1'}, 'realtron-db:current is missing'),
+                         ({'DB_IMAGE': 'ghcr.io/acme/app/db', 'DB_IMAGE_TAG': 't1', 'FAIL_DB_PULL': '1'},
+                          'cannot pull the database image')):
+            with self.subTest(env=env):
+                r, calls, tag = self.run_script(previous='aaaaaaaaaaaa', **env)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(msg, r.stderr)
+                self.assertFalse(any(' up -d' in c for c in calls))
+                self.assertEqual(tag, 'aaaaaaaaaaaa')
+
+    def test_compose_uses_the_local_database_image_only(self):
+        import yaml
+        db = yaml.safe_load((ROOT / 'docker' / 'docker-compose.prod.yml').read_text())['services']['db']
+        self.assertEqual((db['image'], db['pull_policy'], db['build']['dockerfile']),
+                         ('realtron-db:current', 'never', 'Dockerfile.db'))
+
+    def test_workflows_pass_the_database_image(self):
+        ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text()
+        deploy = (ROOT / '.github' / 'workflows' / 'deploy.yml').read_text()
+        self.assertIn('file: docker/Dockerfile.db', ci)
+        action = (ROOT / '.github' / 'actions' / 'start-db' / 'action.yml').read_text()
+        self.assertIn('file: docker/Dockerfile.db', action)
+        live = (ROOT / '.github' / 'workflows' / 'ai-evals-live.yml').read_text()
+        for wf in (ci, live):
+            self.assertIn('uses: ./.github/actions/start-db', wf)
+            self.assertNotIn('postgis/postgis:15-3.4-alpine', wf)
+        self.assertEqual(ci.count('db_image_tag: ${{ needs.build.outputs.db_image_tag }}'), 2)
+        self.assertIn("DB_IMAGE='$DB_IMAGE' DB_IMAGE_TAG='$DB_IMAGE_TAG'", deploy)
+        self.assertIn('BASE_IMAGE=postgis/postgis:15-3.5-alpine', action)   # tests keep PostGIS
+        dockerfile = (ROOT / 'docker' / 'Dockerfile.db').read_text()
+        self.assertIn('ARG BASE_IMAGE=postgres:15.20-alpine', dockerfile)  # production base: no data conversion
+        self.assertIn('sha256sum -c', dockerfile)
 
     def test_failed_migration_switches_nothing(self):
         r, calls, tag = self.run_script(previous='aaaaaaaaaaaa', FAIL_MIGRATE='1')
@@ -157,7 +204,8 @@ class RemoteDeployScriptTest(SimpleTestCase):
 
     def test_rejects_unsafe_input(self):
         for env in ({'IMAGE_TAG': 'latest'}, {'IMAGE_TAG': f"{TAG}';rm -rf /;'"},
-                    {'WEB_IMAGE': 'ghcr.io/x;reboot'}, {'HEALTH_HOST': 'a b'}):
+                    {'WEB_IMAGE': 'ghcr.io/x;reboot'}, {'HEALTH_HOST': 'a b'},
+                    {'DB_IMAGE': 'ghcr.io/x', 'DB_IMAGE_TAG': 'a;reboot'}, {'DB_IMAGE_TAG': 't1'}):
             with self.subTest(env):
                 r, calls, _ = self.run_script(**env)
                 self.assertEqual(r.returncode, 1)

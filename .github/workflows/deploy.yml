@@ -25,6 +25,10 @@ on:
       image_tag:
         required: true
         type: string
+      db_image_tag:
+        description: Database image tag (docker/Dockerfile.db, content-addressed; ADR-079)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -46,6 +50,8 @@ jobs:
       IMAGE_TAG:    ${{ inputs.image_tag }}
       WEB_IMAGE:    ghcr.io/${{ github.repository }}/web
       WORKER_IMAGE: ghcr.io/${{ github.repository }}/worker
+      DB_IMAGE:     ghcr.io/${{ github.repository }}/db
+      DB_IMAGE_TAG: ${{ inputs.db_image_tag }}
 
     steps:
       - uses: actions/checkout@v4
@@ -126,7 +132,7 @@ jobs:
           COMPOSE_EXTRA_FILES: ${{ vars.COMPOSE_EXTRA_FILES }}
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
-            "IMAGE_TAG='$IMAGE_TAG' WEB_IMAGE='$WEB_IMAGE' WORKER_IMAGE='$WORKER_IMAGE' COMPOSE_EXTRA_FILES='$COMPOSE_EXTRA_FILES' sh '$DEPLOY_DIR/remote_deploy.sh'"
+            "IMAGE_TAG='$IMAGE_TAG' WEB_IMAGE='$WEB_IMAGE' WORKER_IMAGE='$WORKER_IMAGE' DB_IMAGE='$DB_IMAGE' DB_IMAGE_TAG='$DB_IMAGE_TAG' COMPOSE_EXTRA_FILES='$COMPOSE_EXTRA_FILES' sh '$DEPLOY_DIR/remote_deploy.sh'"
 
       - uses: actions/setup-python@v5
         with:

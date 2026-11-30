@@ -17,19 +17,6 @@ jobs:
     permissions:
       contents: read
     services:
-      postgres:
-        image: postgis/postgis:15-3.4-alpine
-        env:
-          POSTGRES_DB: realtron_test
-          POSTGRES_USER: realtron
-          POSTGRES_PASSWORD: realtronpass
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
       redis:
         image: redis:7-alpine
         ports:
@@ -44,6 +31,8 @@ jobs:
       GEMINI_API_KEY:         ${{ secrets.EVAL_GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
+      - name: Start the project database (pgvector + PostGIS)
+        uses: ./.github/actions/start-db
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

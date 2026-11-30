@@ -16,7 +16,7 @@
 | T‑4010 ✅ | P2 | Investment calculator (deterministic, formulas and sourced assumptions) + labelled AI commentary | FR‑INV‑001…004 | — |
 | T‑4020 ✅ | P2 | Indicative price context: price-per-m² distribution of comparable listings, N, dispersion, age, provenance, hidden below a threshold (audit redesign) | FR‑VAL‑001…004 | — |
 | T‑4030 ✅ | P2 | Comparison narratives constrained to the comparison table; running-cost estimates from market calculators | FR‑CMP‑003/004 | T‑4010 (costs) |
-| T‑4040 | P2 | RAG knowledge (market + organization), `KnowledgeChunk`, hybrid retrieval, citations | AI spec §7 | Owner: Gemini embeddings + pgvector (2026‑11‑30). pgvector was **not** present: 4040a image done (ADR‑079); 4040b switch environments; 4040c the feature |
+| T‑4040 | P2 | RAG knowledge (market + organization), `KnowledgeChunk`, hybrid retrieval, citations | AI spec §7 | Owner: Gemini embeddings + pgvector (2026‑11‑30). pgvector was **not** present: 4040a image and 4040b every environment switched (ADR‑079); 4040c the feature |
 | T‑4050 ✅ | P2 | Persistent duplicate clustering; fraud signals v2 | FR‑LST‑010 | — |
 | T‑4051 ✅ | P2 | Duplicate clusters collapsed in consumer search (`also_listed`) | FR‑LST‑010, MVP §1 | T‑4050 |
 | T‑4060 ✅ | P2 | Offers register on leads | FR‑CRM‑009 | — |

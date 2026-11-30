@@ -1,12 +1,18 @@
-# Postgres 15 + PostGIS 3.4 + pgvector (T-4040a, ADR-079).
+# Postgres 15 + pgvector (T-4040, ADR-079), one Dockerfile for every environment.
 #
-# One database image for every environment: dev (docker-compose.yml), tests (scripts/dev/test.sh),
-# CI and production (docker/docker-compose.prod.yml). It stays on Alpine (musl) like the previous
-# postgres:15-alpine, so existing data directories keep their text collation and need no reindex.
+# BASE_IMAGE:
+#   postgres:15.20-alpine (default)  production and staging: the same Postgres minor and Alpine (musl)
+#                                    as the postgres:15-alpine they ran before, so existing data
+#                                    directories need no conversion or reindex (checked with amcheck).
+#                                    Bump the pin deliberately: a new tag recreates the db container.
+#   postgis/postgis:15-3.5-alpine    dev, tests and CI (scripts/dev/test.sh, ci.yml, docker-compose.yml):
+#                                    adds PostGIS for the geo tests (T-1060b; GEO_POSTGIS_ENABLED stays
+#                                    off in production, which has no PostGIS yet).
 #
-# pgvector is compiled from a pinned release. OPTFLAGS="" avoids -march=native (the image must run on
-# any x86-64 CPU), with_llvm=no skips JIT bitcode (no clang needed).
-FROM postgis/postgis:15-3.4-alpine
+# pgvector is compiled from a pinned release (sha256 checked). OPTFLAGS="" avoids -march=native (the
+# image must run on any x86-64 CPU); with_llvm=no skips JIT bitcode (no clang needed).
+ARG BASE_IMAGE=postgres:15.20-alpine
+FROM ${BASE_IMAGE}
 
 ARG PGVECTOR_VERSION=0.8.0
 ARG PGVECTOR_SHA256=867a2c328d4928a5a9d6f052cd3bc78c7d60228a9b914ad32aa3db88e9de27b0

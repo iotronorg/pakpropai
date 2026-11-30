@@ -689,7 +689,11 @@
 - **KI‑112 done:** deletion is open in every market, with one open request at a time.
 - **KI‑127 hook done:** `ops/upload_s3.sh` and `ops/s3-lifecycle.json`, verified with the real aws-cli against s3mock (byte-identical copies, lifecycle accepted). The owner creates the bucket.
 - **T‑4040a done:** pgvector was not in any image. `docker/Dockerfile.db` (PostGIS Alpine + pgvector 0.8.0) is built and checked. T‑4040b/c are recorded.
-- **Tests (final):** 2816 passed, 1 skipped, 0 failed; no drift; check, bandit and shellcheck clean. **Not committed.**
+- **T‑4040b done (after "continue"):**
+  - The production base is `postgres:15.20-alpine` + pgvector. A data directory from `postgres:15-alpine` opened with an identical sort order and a clean amcheck.
+  - Tests, CI (`.github/actions/start-db`), live evals, e2e and dev use the PostGIS 3.5 base.
+  - CI pushes a content-addressed `db` image; the deploy pulls it as `realtron-db:current` and stops cleanly if it is missing.
+- **Tests (final):** 2820 passed, 1 skipped, 0 failed (on the new image); no drift; check, bandit, shellcheck and actionlint clean. **Not committed.**
 
 ### Handoff → session 41 (supersedes the one above)
 1. `git status`: everything from session 40 is uncommitted. **Do not commit.**
@@ -698,7 +702,7 @@
    - Also new: `apps/properties/migrations/0052_newest_index.py`, `tests/test_search_empty.py`.
    - Also changed: `apps/properties/{models,listing_search,search_views,public_views}.py`, `tests/test_listing_search.py`, `tests/test_listing_contract.py`, `docs/runbooks/load-test.md`.
    - Staged migrations renamed (the old names show as deleted, the new ones as untracked): `contract_migrations/0053_drop_listing_v1_columns.py`, `0054_drop_prop_fts_gin.py`.
-2. Dev: **T‑4040b**, then **T‑4040c** (DEVELOPMENT_STATUS "Next task"; ADR‑079 explains the release coupling). Session 40 also added: `scripts/ops/upload_s3.sh`, `ops/s3-lifecycle.json`, `docker/Dockerfile.db`, `tests/test_backup_upload_s3.py`. Changed: `apps/properties/lifecycle.py`, `apps/moderation/services.py`, `apps/compliance/{views,openapi}.py`, `.github/workflows/deploy.yml`, `docs/runbooks/backups.md`. Small follow-ups:
+2. Dev: **T‑4040c** (DEVELOPMENT_STATUS "Next task"; ADR‑079 explains the release coupling). Session 40 also added: `scripts/ops/upload_s3.sh`, `ops/s3-lifecycle.json`, `docker/Dockerfile.db`, `tests/test_backup_upload_s3.py`. Changed: `apps/properties/lifecycle.py`, `apps/moderation/services.py`, `apps/compliance/{views,openapi}.py`, `.github/workflows/deploy.yml`, `docs/runbooks/backups.md`. Small follow-ups:
    - `check_release` warns when `CLAMAV_HOST` is empty with `ENVIRONMENT=production`;
    - a Prometheus counter for document refusals by reason;
    - re-run `load_tests/nfr.js` with an image built from this tree (the load DB already has 0052).

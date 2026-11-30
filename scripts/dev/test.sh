@@ -18,10 +18,15 @@ IMAGE="pakpropai-test:dev"
 NET="pakpropai-test-net"
 PG="pakpropai-test-pg"
 RD="pakpropai-test-redis"
-PG_IMAGE="postgis/postgis:15-3.4-alpine"
+PG_IMAGE="pakpropai-test-db:geo"   # docker/Dockerfile.db: PostGIS + pgvector (ADR-079), built below
 
 if [[ "${REBUILD:-0}" == "1" ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   docker build -t "$IMAGE" -f "$ROOT/Dockerfile" "$ROOT"
+fi
+
+if [[ "${REBUILD:-0}" == "1" ]] || ! docker image inspect "$PG_IMAGE" >/dev/null 2>&1; then
+  docker build --platform linux/amd64 --build-arg BASE_IMAGE=postgis/postgis:15-3.5-alpine \
+    -t "$PG_IMAGE" -f "$ROOT/docker/Dockerfile.db" "$ROOT/docker"
 fi
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null

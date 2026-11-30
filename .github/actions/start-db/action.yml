@@ -1,0 +1,41 @@
+name: Start the project database
+description: >-
+  Builds docker/Dockerfile.db (pgvector, ADR-079) on the PostGIS base and starts it on localhost:5432.
+  A service container cannot be built from a Dockerfile, so jobs call this instead.
+inputs:
+  database:
+    description: Database name
+    default: realtron_test
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@v3
+
+    - name: Build the database image
+      uses: docker/build-push-action@v5
+      with:
+        context: docker
+        file: docker/Dockerfile.db
+        load: true
+        build-args: BASE_IMAGE=postgis/postgis:15-3.5-alpine   # + PostGIS for the geo tests (T-1060b)
+        tags: realtron-db:ci
+        cache-from: type=gha,scope=db-geo
+        cache-to: type=gha,mode=max,scope=db-geo
+
+    - name: Start Postgres
+      shell: bash
+      env:
+        DB_NAME: ${{ inputs.database }}
+      run: |
+        docker run -d --name pg -p 5432:5432 \
+          -e POSTGRES_DB="$DB_NAME" -e POSTGRES_USER=realtron -e POSTGRES_PASSWORD=realtronpass realtron-db:ci
+        # The image restarts the server once after initdb (CREATE EXTENSION postgis): wait for two answers.
+        ok=0
+        for _ in $(seq 1 60); do
+          if docker exec pg pg_isready -U realtron -d "$DB_NAME" >/dev/null 2>&1; then ok=$((ok + 1)); else ok=0; fi
+          [ "$ok" -ge 2 ] && break
+          sleep 2
+        done
+        [ "$ok" -ge 2 ] || { docker logs pg; exit 1; }
+        docker exec pg psql -U realtron -d "$DB_NAME" -tAc \
+          "SELECT name, default_version FROM pg_available_extensions WHERE name IN ('vector', 'postgis') ORDER BY 1"

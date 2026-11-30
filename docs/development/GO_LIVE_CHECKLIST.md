@@ -583,3 +583,9 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **Permissions (KI‑136):** organization owners and `org_admin` members can now edit, change the status of and add photos to **all** their organization's listings, and they see those listings in any status (`/properties/`, `mine`). Platform staff still moderate. An org admin who is also a platform moderator cannot decide on their own organization's listings.
 - **Account deletion (KI‑112):** `DELETE /api/v1/compliance/my-data/` now works in every market (it was 404 outside GDPR markets). Calling it again while a request is open returns that request (200). Give the frontend a delete-account button with a clear warning: erasure runs through the existing pipeline (30-day SLA).
 - **Off-host backups (KI‑127), on each server:** create the bucket, the limited key and the credentials file, apply `ops/s3-lifecycle.json`, and set `BACKUP_UPLOAD_CMD` and `BACKUP_S3_*` in `backup.env` ([backups.md](../runbooks/backups.md) step 4a). Then run one backup by hand and check that the record says `uploaded`. KI‑127 closes when production records say `uploaded`.
+
+## 79. Database image with pgvector (T‑4040b, ADR‑079)
+- [ ] The first deploy after this change restarts the `db` container once. It is a seconds-long restart, in the deploy window, with no data conversion. Before that deploy, take a backup (`ops/backup.sh`) and confirm it is recorded.
+- [ ] After the deploy: `docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select default_version from pg_available_extensions where name='vector'"` prints `0.8.0`.
+- [ ] The server's read-only registry token (`REGISTRY_TOKEN`) can pull the new `db` package, the same as `web` and `worker`. On GHCR, a new package may need the repository linked or access granted once.
+

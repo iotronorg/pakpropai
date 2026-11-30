@@ -11,7 +11,10 @@
 # is healthy → record the tag. If health fails, the previous tag is started again and the script
 # exits 1. Migrations are not reversed: they are expand-only and safe for the previous build (ADR-023).
 #
-# Env: IMAGE_TAG, WEB_IMAGE, WORKER_IMAGE (required); COMPOSE_PROJECT (default realtron);
+# Env: IMAGE_TAG, WEB_IMAGE, WORKER_IMAGE (required); DB_IMAGE + DB_IMAGE_TAG (the database image,
+#      docker/Dockerfile.db, ADR-079: pulled and tagged locally as realtron-db:current, which compose
+#      uses, so a hand-run `compose up` can never fall back to another image; the db container is
+#      recreated only when that image changes); COMPOSE_PROJECT (default realtron);
 #      COMPOSE_EXTRA_FILES (space separated, e.g. docker/docker-compose.monitoring.yml);
 #      HEALTH_HOST (Host header, default localhost; must be in ALLOWED_HOSTS);
 #      HEALTH_TIMEOUT_S (default 300), HEALTH_REQUIRED_OK (default 3), HEALTH_INTERVAL_S (default 5).
@@ -24,6 +27,10 @@ echo "$IMAGE_TAG" | grep -Eq '^[0-9a-f]{7,40}$' || fail "IMAGE_TAG must be a git
 for image in "$WEB_IMAGE" "$WORKER_IMAGE"; do
   echo "$image" | grep -Eq '^[a-z0-9][a-z0-9._/:-]*$' || fail "bad image name"
 done
+if [ -n "${DB_IMAGE:-}" ] || [ -n "${DB_IMAGE_TAG:-}" ]; then
+  echo "${DB_IMAGE:-}" | grep -Eq '^[a-z0-9][a-z0-9._/:-]*$' || fail "bad DB_IMAGE"
+  echo "${DB_IMAGE_TAG:-}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' || fail "bad DB_IMAGE_TAG"
+fi
 HEALTH_HOST=${HEALTH_HOST:-localhost}
 echo "$HEALTH_HOST" | grep -Eq '^[A-Za-z0-9.-]+$' || fail "bad HEALTH_HOST"
 
@@ -49,6 +56,12 @@ export WEB_IMAGE WORKER_IMAGE IMAGE_TAG
 echo "deploy: $IMAGE_TAG (previous: ${previous:-none})"
 # shellcheck disable=SC2086
 compose "$@" pull $APP
+if [ -n "${DB_IMAGE:-}" ]; then
+  docker pull "$DB_IMAGE:$DB_IMAGE_TAG" || fail "cannot pull the database image; the running build is unchanged"
+  docker tag "$DB_IMAGE:$DB_IMAGE_TAG" realtron-db:current
+fi
+docker image inspect realtron-db:current >/dev/null 2>&1 \
+  || fail "the database image realtron-db:current is missing (deploy with DB_IMAGE/DB_IMAGE_TAG); the running build is unchanged"
 compose "$@" up -d --no-build --wait db redis || fail "db or redis did not become healthy; the running build is unchanged"
 echo "deploy: migrating"
 compose "$@" run --rm --no-deps migrate || fail "migration failed; the running build is unchanged"

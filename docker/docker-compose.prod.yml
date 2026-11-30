@@ -5,8 +5,15 @@ services:
   # ── Database ───────────────────────────────────────────────────────────────
   # In a managed-cloud deployment, replace this with an external DATABASE_URL
   # env var pointing at RDS / Cloud SQL and remove this service entirely.
+  # Postgres 15.20 Alpine + pgvector (docker/Dockerfile.db default base, ADR-079). The deploy pulls the tested image
+  # and tags it realtron-db:current; pull_policy never: compose must not fetch anything else under
+  # that name. Locally: `docker compose -f docker/docker-compose.prod.yml build db`.
   db:
-    image: postgres:15-alpine
+    image: realtron-db:current
+    build:
+      context: .
+      dockerfile: Dockerfile.db
+    pull_policy: never
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-realtron}
