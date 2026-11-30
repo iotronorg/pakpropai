@@ -667,3 +667,27 @@
    Malware scanning (ClamAV container or a provider) is an owner decision; ask for it at the end. KI‑134 and KI‑055 need product/RBAC decisions; ask for those once too.
 3. Owner: **§75, the proxy `/ws/` rule before the next deploy**; §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor; Postgres settings for the chosen server size; load test on staging.
 4. Local leftovers: containers `rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis` (network `rt-load-net`) and image `realtron-web:ki132`. Remove with `docker rm -f rt-web rt-ws rt-load-db rt-load-redis && docker network rm rt-load-net && docker rmi realtron-web:ki132`.
+
+## Session 40 — 2026-11-30
+- **Verified:** the owner committed session 39 as `ae1d895`, and the working tree was clean at the start. The roadmap's M6 table still listed T‑6050 as `[ ]`; it is now `[x]`.
+- **KI‑058 done (ADR‑076):** `apps/core/documents.py`.
+  - The sniffed type must match the declared one. Image documents are re-encoded through T‑1110.
+  - PDFs are refused for active content (decoded names, compressed object streams, text past a short `/Length`), encryption, a header not at offset 0, or appended data. `/OpenAction` alone is allowed (a deviation from the handoff; see the ADR).
+  - **ClamAV** (owner): `apps/core/malware.py`, a `clamav` compose service, fail closed.
+  - **Wired in:** `validate_document` had no caller. The real path is WhatsApp: `_handle_image` (OCR and chat images now reach the LLM re-encoded), the document branch, and `WhatsAppMediaDownloader` before the Cloudinary archive.
+- **Found and fixed KI‑135:** WhatsApp listing photos were stored raw, bypassing T‑1110: EXIF/GPS kept, no hashes.
+- **KI‑055 done (owner):** PUT/PATCH follow `can_manage`. **Correction:** the question said `can_manage` includes org admins; it does not. That is now KI‑136, for the owner.
+- **Owner decisions (asked this session):** ClamAV container; newest-first empty search (KI‑134, not built yet); edit rights follow `can_manage`.
+- **Tests:** 2796 passed, 1 skipped, 0 failed; no drift; check and bandit clean. **Not committed.**
+
+### Handoff → session 41 (supersedes the one above)
+1. `git status`: everything from session 40 is uncommitted. **Do not commit.**
+   - New: `apps/core/documents.py`, `apps/core/malware.py`, `tests/test_document_uploads.py`, `tests/test_malware_scan.py`, `tests/test_listing_edit_rights.py`.
+   - Changed: `apps/core/validators.py`, `apps/whatsapp/router.py`, `apps/whatsapp/media_services.py`, `apps/properties/views.py`, `config/settings/base.py`, `docker/docker-compose.prod.yml`, `.env.example` and the tracking docs.
+2. Dev: **KI‑134 newest first for an empty search** (owner decision).
+   - In `apps/properties/listing_search.py` `execute()`, detect criteria with nothing but `market` (also ignoring `confidence` and `unsupported_requests`). When `sort='relevance'`, use the `newest` key. Keep the cursor digest consistent, and make sure the API reports the effective sort.
+   - Add a concurrent index on `Coalesce(published_at, created_at)` with the visibility filters, or the expression in `_sort_key`.
+   - Verify with `EXPLAIN ANALYZE` on the 100k load DB: target below 100 ms, from 354 ms. Then re-run `load_tests/nfr.js`.
+3. Optional follow-ups: `check_release` could warn when `CLAMAV_HOST` is empty in production; add a Prometheus counter for document refusals by reason.
+4. Owner: **KI‑136** (org admins and listing rights); §75 proxy `/ws/` rule; §76 ClamAV RAM and the EICAR check on staging; §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor.
+5. Local leftovers: unchanged from session 39 (`rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`).

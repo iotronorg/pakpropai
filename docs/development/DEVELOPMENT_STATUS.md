@@ -1,10 +1,10 @@
 # Development Status
 
-_Last updated: 2026-11-30 (session 39; git commit subjects number sessions differently: `32e8465` "session 75" is session 38 here)_
+_Last updated: 2026-11-30 (session 40; git commit subjects number sessions differently: `ae1d895` "session 76" is session 39 here)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 38 (`32e8465`). **Uncommitted:** session 39 (KI‑132, T‑6050, KI‑133, KI‑128, KI‑068) |
+| Branch | `development`. The owner committed through session 39 (`ae1d895`). **Uncommitted:** session 40 (KI‑058 + ClamAV, KI‑135, KI‑055) |
 | Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
@@ -12,9 +12,12 @@ _Last updated: 2026-11-30 (session 39; git commit subjects number sessions diffe
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
 | M4 progress | 5 of 10 tasks done + T‑4051. Rest owner-gated or needs volume |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 39): **2755 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; bandit `-ll` 0 findings; shellcheck clean |
-| Last completed task | Session 39: **KI‑132 option A** (`web` gunicorn gthread 2×8, new `ws` daphne container; verified in a real image: 40 req/s, search p95 171 ms, REST 35 ms, 0 failures), **T‑6050** (RPO 24 h / RTO 4 h, sizing, connection budget, PgBouncer threshold, WAL path), **KI‑133** (Redis `volatile-lru`), **KI‑128** (frozen org keys), **KI‑068** (facets about 4× faster). Found KI‑134 |
-| Next task | **Dev:** KI‑058 document upload hardening, the parts that need no vendor: sniff the real type (magic bytes) against the declared one, re-encode image documents with Pillow (strips EXIF/GPS and payloads), refuse PDFs with JavaScript or embedded files. Malware scanning stays an owner choice (ClamAV container or a provider). Start in `apps/core/validators.py` (`validate_document`) and reuse `apps/core/images.py` (the T‑1110 re-encoder). Then KI‑134 needs a product rule; KI‑055 needs an RBAC decision. **Owner:** §75 proxy rule; §71; §72; §73 |
+| Test suite | Last full run (session 40): **2796 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` clean; bandit `-ll` 0 findings |
+| Last completed task | Session 40: **KI‑058** document upload hardening (ADR‑076: sniffed type must match, image documents re-encoded, PDFs with active content/encryption refused, ClamAV container scan, fail closed), wired into `validate_document`, the WhatsApp router and the media archiver. **KI‑135** found and fixed (WhatsApp listing photos bypassed the T‑1110 sanitiser). **KI‑055** (listing edits follow `can_manage`). Found KI‑136 |
+| Next task | **Dev:** KI‑134, newest-first for an empty search (owner decision). Start in `apps/properties/listing_search.py` `execute()`: when the criteria hold nothing but the market, use the `newest` sort key, and add an index matching `Coalesce(published_at, created_at)` (concurrent migration). Measure with `EXPLAIN` and k6 on the 100k load DB (`rt-load-db`, stopped; re-seed if its key is gone). **Owner:** KI‑136 (org admins and listing rights); §75 proxy rule; §76 ClamAV sizing and EICAR check; §71; §72; §73 |
+
+## Owner decisions (2026-11-30, session 40)
+- **KI‑058:** malware scanning with a **self-hosted ClamAV container**. **KI‑134:** an empty search shows **newest first**. **KI‑055:** listing edits follow **`can_manage`** (org admins: KI‑136, still open).
 
 ## Owner decisions (2026-11-30)
 - **KI‑132:** option **A**: gunicorn gthread for HTTP, a daphne container for `/ws/`, routed by the proxy.
@@ -46,6 +49,7 @@ _Last updated: 2026-11-30 (session 39; git commit subjects number sessions diffe
 - Meta: re‑submit the OTP template body with the RealTron name.
 
 ## Operator actions before deploying these changes
+- **Session 40** (checklist §76): no migration. A new `clamav` container (up to 2 GB RAM) starts with web and the workers. Do not set `CLAMAV_HOST` in `.env`. PDFs are refused while clamd is down (fail closed). WhatsApp images are re-encoded before OCR. Listing photos sent over WhatsApp are sanitised (`sanitize_images` for older rows). The listing agent may now PATCH their listings.
 - **Session 39** (checklist §75): no migration. **Add the proxy rule `/ws/` → `WS_PORT` (8001) before deploying**, or WebSockets break. `web` becomes gunicorn 2×8, and a new `ws` service is added. Reload Prometheus (`ws:8000` target). Redis is recreated with `volatile-lru`. API (additive): `platform_only_keys`; `true` for `feature_deal_lock` on org config → 400.
 - **Session 37** (checklist §73): no migration. CI's bandit step fails on medium findings; audit PDFs read the logo from storage; run `scan_plaintext` once per server.
 - **Session 36** (checklist §72): no migration. **The deploy now runs `check_release` and stops on a FAIL.** Set `ENVIRONMENT=production`/`staging` and run the check once on each server first.

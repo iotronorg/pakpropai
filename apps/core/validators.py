@@ -39,7 +39,17 @@ def validate_photo(file):
     )
 
 
-def validate_document(file):
-    return validate_uploaded_file(
-        file, DOCUMENT_ALLOWED_TYPES, DOCUMENT_MAX_BYTES, field_name='document'
-    )
+def validate_document(file, field_name: str = 'document'):
+    """
+    Check a verification document upload and return its cleaned copy
+    (:class:`apps.core.documents.CleanDocument`, KI-058). The declared type and
+    size are checked first, then the bytes: the sniffed type must match the
+    declared one, images are re-encoded, PDFs with active content are refused.
+    Store ``result.content``, never the original upload.
+    """
+    from .documents import DocumentRejected, sanitize_document
+    validate_uploaded_file(file, DOCUMENT_ALLOWED_TYPES, DOCUMENT_MAX_BYTES, field_name=field_name)
+    try:
+        return sanitize_document(file, file.content_type, max_bytes=DOCUMENT_MAX_BYTES)
+    except DocumentRejected as exc:
+        raise serializers.ValidationError({field_name: str(exc)}) from None

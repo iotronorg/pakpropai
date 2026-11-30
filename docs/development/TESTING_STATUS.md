@@ -286,6 +286,7 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 | 2026-11-30 | Working tree | `makemigrations --check`; `manage.py check`; `bandit -r apps/ config/ -ll`; `shellcheck` entrypoint + deploy script | No changes; no issues; 0 findings; clean | — |
 | 2026-11-30 | Built image `realtron-web:ki132` on the 100k load DB | WebSocket handshake to `ws` (JWT / none); k6 `nfr.js` at 40 req/s for 2 min against `web` (gunicorn 2×8, 2 CPUs) | 101 + stays open / 403; search p95 171 ms, REST p95 35 ms, 0 / 4,805 failed, ≤ 19 DB connections | — |
 | 2026-11-30 | Same | Facets old vs new on 4 criteria; `POST /search/` with facets (25 serial requests) | Identical output; 391 → 95 ms, 320 → 85 ms; HTTP PK-wide median 739 → 440 ms (KI‑134 is the remainder) | — |
+| 2026-11-30 | Working tree after session 40 (KI‑058, ClamAV, KI‑135, KI‑055) | `scripts/dev/test.sh` | **2796 passed, 1 skipped, 0 failed** (392 subtests); new: `test_document_uploads.py` (30), `test_malware_scan.py` (6), `test_listing_edit_rights.py` (5). The `/Length` smuggling test was mutation-checked (fails with the guard disabled). No drift; `check` and bandit `-ll -r apps` clean | 16m01s |
 
 ## Coverage
 Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
@@ -298,4 +299,5 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - Gemini AFC multi‑round token counting is not verifiable without the provider (KI‑006 residual).
 - Inbound retries are tested by simulating broker redelivery (`apply(retries=n)`): Celery 5.4 eager mode does not execute retries (KI‑031). The DB‑starvation chaos run has not been repeated.
 - CI workflow changes were validated as YAML and the health script locally; the workflow has not been run on GitHub Actions.
+- ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).

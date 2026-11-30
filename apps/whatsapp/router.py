@@ -228,6 +228,12 @@ class MessageRouter:
                 cls._send_and_log(phone, reply, session_db, org=org)
                 cls._log_inbound(message_data, session_db, caption or '[document]', msg_type)
                 return
+            if doc_bytes:
+                refusal = cls._document_refusal(doc_bytes, mime)        # KI-058: sniff + inspect PDFs
+                if refusal:
+                    cls._send_and_log(phone, refusal, session_db, org=org)
+                    cls._log_inbound(message_data, session_db, caption or '[document]', msg_type)
+                    return
             text = caption or "I received a document."
             display_body = text
 
@@ -364,15 +370,24 @@ class MessageRouter:
             )
 
         try:
-            import uuid
+            from django.conf import settings
             from django.core.files.base import ContentFile
+            from apps.core.images import ImageRejected, sanitize_image
             from apps.properties.models import Property, PropertyImage
 
             prop = Property.objects.get(id=prop_id, owner=user)
-            ext  = 'jpg' if 'jpeg' in mime else mime.split('/')[-1]
-
-            pi = PropertyImage(property=prop, uploaded_by=user, order=photo_count)
-            pi.image.save(f'{uuid.uuid4().hex}.{ext}', ContentFile(image_bytes), save=True)
+            # T-1110 / KI-058: the same sniff + re-encode as the web upload (EXIF/GPS stripped,
+            # stored as <uuid>.<detected ext>, thumbnail, hashes for duplicate detection).
+            try:
+                clean = sanitize_image(ContentFile(image_bytes), thumbnail_side=settings.IMAGE_THUMB_SIDE)
+            except ImageRejected as exc:
+                return f"Couldn't use that photo: {exc} Send a JPEG or PNG photo, or type *done* to finish."
+            if prop.images.filter(sha256=clean.sha256).exists():
+                return "This photo is already on your listing. Send a different one or type *done* to finish."
+            PropertyImage.objects.create(
+                property=prop, image=clean.content, thumbnail=clean.thumbnail, order=photo_count,
+                width=clean.width, height=clean.height, size_bytes=clean.size, sha256=clean.sha256,
+                dhash=clean.dhash, uploaded_by=user)
 
             photo_count += 1
             remaining = cls._MAX_WA_PHOTOS - photo_count
@@ -415,9 +430,35 @@ class MessageRouter:
         cap = caption.lower()
         return any(kw in cap for kw in cls._DOC_CAPTION_KEYWORDS)
 
+    @staticmethod
+    def _refusal_text(reason: str) -> str:
+        return (f"I can't accept that file. {reason}\n"
+                "Please send a clear photo (JPEG or PNG) or a plain PDF of the document.")
+
+    @classmethod
+    def _document_refusal(cls, data: bytes, mime: str) -> str | None:
+        """The reply refusing a document that fails KI-058's checks, or None if it passes."""
+        from apps.core.documents import DocumentRejected, sanitize_document
+        try:
+            sanitize_document(data, mime)
+        except DocumentRejected as exc:
+            logger.info("WA document refused (%s): %s", mime, exc)
+            return cls._refusal_text(str(exc))
+        return None
+
     @classmethod
     def _handle_image(cls, phone: str, image_bytes: bytes, mime: str,
                       caption: str, user, org=None) -> str:
+        # KI-058 / T-1110: sniff and re-encode before the bytes reach an LLM or a DocumentScan
+        # (EXIF, GPS and appended payloads are dropped; a mislabelled file is refused).
+        from apps.core.documents import DocumentRejected, sanitize_document
+        try:
+            clean = sanitize_document(image_bytes, mime)
+        except DocumentRejected as exc:
+            return cls._refusal_text(str(exc))
+        if clean.is_pdf:
+            return cls._refusal_text('Send the document as a photo to have it read.')
+        image_bytes, mime = clean.data, clean.content_type
         try:
             from apps.ai.agent import get_agent
             from apps.config.services import SystemConfigService

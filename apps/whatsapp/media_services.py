@@ -4,7 +4,8 @@ WhatsApp Media Downloader — authenticated download + optional S3 archival.
 Flow:
   1. Exchange media_id for a transient signed URL (WhatsApp Cloud API)
   2. Stream the binary payload with a size cap
-  3. Validate MIME type and payload integrity
+  3. Validate MIME type and payload integrity; sniff, re-encode images and
+     inspect PDFs (KI-058, apps.core.documents)
   4. Upload to S3-compatible storage when configured (boto3)
 """
 import io
@@ -93,6 +94,7 @@ class WhatsAppMediaDownloader:
         url   = cls._resolve_url(media_id, token)
         data  = cls._fetch_bytes(url, token)
         cls._validate(data, mime_type)
+        data, mime_type = cls._clean(data, mime_type)
 
         cdn_url = ''
         if cls._cloudinary_configured():
@@ -192,6 +194,22 @@ class WhatsAppMediaDownloader:
                 f"Unsupported MIME type: {mime_type!r}. "
                 f"Accepted: {sorted(_SUPPORTED_MIMES)}"
             )
+
+    @staticmethod
+    def _clean(data: bytes, mime_type: str) -> tuple[bytes, str]:
+        """
+        KI-058: images and PDFs are sniffed against their declared type; images are
+        re-encoded (EXIF/GPS removed) and PDFs with active content refused, before
+        anything is archived. Audio passes through unchanged.
+        """
+        if not (mime_type.startswith('image/') or mime_type == 'application/pdf'):
+            return data, mime_type
+        from apps.core.documents import DocumentRejected, sanitize_document
+        try:
+            clean = sanitize_document(data, mime_type, max_bytes=_MAX_MEDIA_BYTES)
+        except DocumentRejected as exc:
+            raise MediaCorruptedError(f"Media refused: {exc}") from None
+        return clean.data, clean.content_type
 
     @staticmethod
     def _cloudinary_configured() -> bool:

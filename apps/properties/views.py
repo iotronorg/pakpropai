@@ -6,7 +6,7 @@ from apps.markets.services import user_timezone
 from rest_framework import filters, status, viewsets
 from rest_framework.views import APIView
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view, inline_serializer
@@ -132,6 +132,15 @@ def apply_geo_filters(qs, params):
     return qs
 
 
+class CanManageListing(BasePermission):
+    """Object rule for listing edits: ``lifecycle.can_manage`` (KI-055)."""
+    message = 'Only the owner or the listing agent can edit this listing.'
+
+    def has_object_permission(self, request, view, obj):
+        from .lifecycle import can_manage
+        return can_manage(request.user, obj)
+
+
 @extend_schema_view(list=extend_schema(parameters=_LIST_PARAMETERS))
 class PropertyViewSet(viewsets.ModelViewSet):
     # Visibility by status is applied in get_queryset (T-1080).
@@ -145,6 +154,10 @@ class PropertyViewSet(viewsets.ModelViewSet):
             # Only agents, developers, and admins may list properties.
             # Clients (role=user) are WhatsApp-only and must not submit via API.
             return [IsAgentOrAdmin()]
+        if self.action in ('update', 'partial_update'):
+            # KI-055 (owner decision 2026-11-30): editing follows lifecycle.can_manage (owner, listing
+            # agent, staff), like status changes and photos. Deleting keeps the owner/admin rule.
+            return [IsAuthenticated(), CanManageListing()]
         return super().get_permissions()
     ordering_fields = ['ai_score', 'price', 'created_at', 'distance_km']
     ordering        = ['-created_at']

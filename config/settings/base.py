@@ -397,6 +397,11 @@ IMAGE_MAX_BYTES  = env.int('IMAGE_MAX_BYTES',  default=10 * 1024 * 1024)   # inp
 IMAGE_MAX_PIXELS = env.int('IMAGE_MAX_PIXELS', default=40_000_000)         # decompression-bomb guard
 IMAGE_MAX_SIDE   = env.int('IMAGE_MAX_SIDE',   default=2560)               # longest stored side
 IMAGE_THUMB_SIDE = env.int('IMAGE_THUMB_SIDE', default=480)
+# KI-058 / ADR-076: ClamAV daemon (clamd) for document uploads. Empty host = scanning off (dev, tests).
+# When set, a document is refused if clamd finds malware or cannot answer (fail closed).
+CLAMAV_HOST    = env('CLAMAV_HOST', default='')
+CLAMAV_PORT    = env.int('CLAMAV_PORT', default=3310)
+CLAMAV_TIMEOUT = env.float('CLAMAV_TIMEOUT', default=15.0)
 MAX_IMAGES_PER_LISTING = env.int('MAX_IMAGES_PER_LISTING', default=20)
 
 # ── MFA (T-1011, ADR-026). Required for staff and org owners/admins; enforced

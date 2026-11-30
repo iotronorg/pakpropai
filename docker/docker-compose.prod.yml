@@ -36,6 +36,18 @@ services:
       timeout: 5s
       retries: 5
 
+  # ── ClamAV daemon: malware scan of document uploads (KI-058, ADR-076) ──────
+  # Only web/worker reach it (no published port). Signatures update in the container (freshclam) and
+  # persist in the volume. The image's own HEALTHCHECK (clamdcheck.sh) is used. Until clamd is ready
+  # (1-2 min after a cold start) PDFs are refused with "try again later" (fail closed); photos are not
+  # scanned. Set CLAMAV_HOST to an empty value in .env to turn scanning off.
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    mem_limit: 2g
+
   # ── Migration init job ─────────────────────────────────────────────────────
   # Runs migrations once at deploy time then exits. The web/worker containers
   # wait for this to succeed before starting.
@@ -96,6 +108,7 @@ services:
     env_file: ../.env
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.prod
+      CLAMAV_HOST: ${CLAMAV_HOST-clamav}
       WEB_SERVER: gunicorn
       GUNICORN_WORKERS: "2"
       GUNICORN_THREADS: "8"
@@ -105,6 +118,8 @@ services:
       - media_files:/app/media
       - static_files:/app/staticfiles
     depends_on:
+      clamav:
+        condition: service_started   # not healthy: a cold start must not hold the deploy
       db:
         condition: service_healthy
       redis:
@@ -163,6 +178,7 @@ services:
     env_file: ../.env
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.prod
+      CLAMAV_HOST: ${CLAMAV_HOST-clamav}
       CELERY_CONCURRENCY: "4"
       CELERY_QUEUES: "default,outbound"  # outbound = outbox dispatch when OUTBOX_CELERY_QUEUE=outbound
     # Metrics on :9808 (image default WORKER_METRICS_PORT; ADR-050), scraped as job realtron_worker.
@@ -171,6 +187,8 @@ services:
     volumes:
       - media_files:/app/media
     depends_on:
+      clamav:
+        condition: service_started   # not healthy: a cold start must not hold the deploy
       db:
         condition: service_healthy
       redis:
@@ -191,6 +209,7 @@ services:
     env_file: ../.env
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.prod
+      CLAMAV_HOST: ${CLAMAV_HOST-clamav}
       CELERY_CONCURRENCY: "2"
       CELERY_QUEUES: "high-resource"
     expose:
@@ -198,6 +217,8 @@ services:
     volumes:
       - media_files:/app/media
     depends_on:
+      clamav:
+        condition: service_started   # not healthy: a cold start must not hold the deploy
       db:
         condition: service_healthy
       redis:
@@ -223,6 +244,7 @@ services:
         condition: service_completed_successfully
 
 volumes:
+  clamav_db:
   postgres_data:
   redis_data:
   media_files:

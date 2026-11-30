@@ -1235,3 +1235,22 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   - DB connections are fixed by the sizes, about 30 of 100 at launch, so **PgBouncer is not needed until about 80 % of `max_connections`**. With it: transaction pooling, `DB_CONN_MAX_AGE=0`, `DISABLE_SERVER_SIDE_CURSORS`, and migrations on a direct connection.
 - **Decision — Redis eviction:** `volatile-lru` instead of `allkeys-lru` (KI‑133). The shared instance must never evict Celery queues.
 - **Decision — frozen org keys (KI‑128):** `OrganizationConfig.PLATFORM_ONLY_KEYS`. An organization can switch such a key off or reset it, never on, and its feature list reports the platform value. The key stays in `allowed_keys`, so the API shape is unchanged for the frontend.
+
+### ADR‑076 — Document uploads: sniff, re-encode images, inspect PDFs (KI‑058, session 40, 2026-11-30)
+- **Context:** verification documents (photos or PDFs sent for OCR) were checked only for their declared type and size, and `validate_document` had no caller. The real path is WhatsApp: document photos went to the vision LLM with their EXIF/GPS. PDFs and images were archived raw in Cloudinary (`wa-media/`), and listing photos sent over WhatsApp were stored raw, which bypassed T‑1110.
+- **Decision:** a single sanitiser, `apps/core/documents.py` `sanitize_document(source, declared_type)`, is used by `validate_document`, the WhatsApp router (`_handle_image`, the document branch and `_handle_listing_photo` through `sanitize_image`) and `WhatsAppMediaDownloader` before archiving.
+  - The type comes from the magic bytes; a declared type that disagrees is refused (aliases `image/jpg`, `image/pjpeg`, `application/x-pdf`).
+  - Images are re-encoded by `sanitize_image`, the T‑1110 pipeline.
+  - PDFs are **inspected, not rewritten**, because there is no PDF library in the image. They are refused if:
+    - the header is not at offset 0, or `%%EOF` is not in the last 1 KB;
+    - they are encrypted;
+    - they carry an active-content name after `#xx` decoding: `JavaScript`, `JS`, `Launch`, `SubmitForm`, `ImportData`, `GoToR`, `GoToE`, `EmbeddedFile(s)`, `RichMedia` or `XFA`.
+  - Compressed object streams are inflated under a 50 MB total budget and inspected the same way; other filters on an object stream are refused. When a direct `/Length` is shorter than the stream body, the text after it is inspected too, because a reader that trusts `/Length` would parse it as objects.
+- **Deviation from the session‑39 handoff:** `/OpenAction` alone is **allowed**. Generators use it to set the opening page and zoom, and every harmful action it can start is refused by its own name.
+- **Malware scanning (owner decision, 2026‑11‑30): a self-hosted ClamAV container.**
+  - `apps/core/malware.py` streams each PDF to clamd with `zINSTREAM` over TCP in 64 KB chunks. No new Python dependency.
+  - It is off while `CLAMAV_HOST` is empty (dev, tests). `docker-compose.prod.yml` adds `clamav` (`clamav/clamav:1.4`, 2 GB limit, signature volume, no published port) and points web, worker and worker-hr at it.
+  - **Fail closed:** a FOUND reply refuses the PDF, and so does an error or an unreachable scanner ("try again later"). The web and workers depend on clamd *started*, not *healthy*, so a cold signature load does not hold a deploy; PDFs are refused during those 1–2 minutes.
+  - Images are not scanned: only their re-encoded pixels are kept.
+- **Listing edit rights (KI‑055, owner decision 2026‑11‑30):** PUT/PATCH on a listing follows `lifecycle.can_manage` (owner, listing agent, staff), the same rule as transitions and photos (`CanManageListing` in `apps/properties/views.py`). DELETE keeps `IsOwnerOrReadOnly`.
+  - **Correction:** the question put to the owner said `can_manage` includes organization admins. It does not, and this change does not add them. Whether org owners/admins may edit their organization's listings is asked again (KI‑136).

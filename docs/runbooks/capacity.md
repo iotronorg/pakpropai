@@ -59,6 +59,7 @@ Everything (Postgres, Redis, web, ws, two Celery workers, beat, the monitoring s
 - Workers ≈ the CPUs given to `web` (the GIL limits one process to one core). Threads cover waiting on Postgres, Redis and the model.
 - **Postgres** runs with image defaults in `docker/docker-compose.prod.yml` (`shared_buffers` 128 MB). Before launch, add the settings for the chosen size as `command: postgres -c shared_buffers=… -c …` on the `db` service, then run the load test again on that server (load-test.md).
 - **Redis** is limited to 256 MB with `volatile-lru` (KI‑133): when full, it evicts cache entries, throttle counters and channel messages, never Celery queues. There is no Redis exporter: check `docker compose … exec redis redis-cli info memory` (`used_memory_human`, `evicted_keys`) after a busy week, and raise `--maxmemory` if keys are being evicted.
+- **ClamAV** (`clamav`, KI‑058) holds its signatures in memory: about 1.2 GB in steady state, and up to about 2 GB (`mem_limit`) briefly while it reloads updated signatures. Add 2 GB to the server's memory budget. When it is down, PDFs are refused (fail closed) and nothing else is affected.
 - **Scale up** when web p95 goes above 200 ms (two-thirds of the target) at peak for a week, or web CPU stays above 70 %.
 
 ## Database connections and PgBouncer
