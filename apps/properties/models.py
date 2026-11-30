@@ -25,6 +25,18 @@ _DEFAULT_CITY_CODE_MAP = {
 }
 
 
+def listed_at_key():
+    """
+    Integer sort key for "newest" (milliseconds since the epoch of ``published_at``,
+    falling back to ``created_at``). Shared by ``listing_search`` and the index
+    ``prop_newest_idx`` (KI-134), so the two compile to the same SQL and the planner
+    can walk the index instead of sorting every match.
+    """
+    from django.db.models import BigIntegerField
+    from django.db.models.functions import Cast, Coalesce, Extract
+    return Cast(Extract(Coalesce('published_at', 'created_at'), 'epoch') * 1000, BigIntegerField())
+
+
 def _get_city_code_map() -> dict:
     return getattr(settings, 'CITY_CODE_MAP', _DEFAULT_CITY_CODE_MAP)
 
@@ -372,6 +384,9 @@ class Property(models.Model):
                 condition=models.Q(is_active=True),
                 name='prop_active_rank_idx',
             ),
+            # Newest-first search, the default for a search with no criteria (KI-134; 0052, concurrently):
+            # ORDER BY listed_at_key() DESC, id LIMIT n becomes an index walk.
+            models.Index(listed_at_key().desc(), models.F('id').asc(), name='prop_newest_idx'),
         ]
         constraints = [
             # DB-enforced ownership consistency: each listing_owner_type must

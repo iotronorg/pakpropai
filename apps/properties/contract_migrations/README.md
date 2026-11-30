@@ -5,8 +5,8 @@ They drop what T-1070g-1 (`properties 0040/0041`) stopped using:
 
 | File | Does |
 |---|---|
-| `0052_drop_listing_v1_columns.py` | Gate (refuses unless `check_listing_contract` passes), drops the v1 mirror trigger and the columns `area_marla`, `area_unit`, `area_sqm`, `property_type` |
-| `0053_drop_prop_fts_gin.py` | `DROP INDEX CONCURRENTLY prop_fts_gin` (non-atomic) |
+| `0053_drop_listing_v1_columns.py` | Gate (refuses unless `check_listing_contract` passes), drops the v1 mirror trigger and the columns `area_marla`, `area_unit`, `area_sqm`, `property_type` |
+| `0054_drop_prop_fts_gin.py` | `DROP INDEX CONCURRENTLY prop_fts_gin` (non-atomic) |
 
 ## When and how
 
@@ -16,7 +16,7 @@ They drop what T-1070g-1 (`properties 0040/0041`) stopped using:
    print `OK`. If it reports drift, the trigger was bypassed — investigate
    before going on.
 3. For release **N+2**, move both files into place:
-   `git mv apps/properties/contract_migrations/005[12]_*.py apps/properties/migrations/`
+   `git mv apps/properties/contract_migrations/005[34]_*.py apps/properties/migrations/`
    If other `properties` migrations were added in between, renumber these and
    point 0052's dependency at the latest one.
 4. Deploy N+2; migrate with a direct (non-pooled) DB connection, because 0053

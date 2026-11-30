@@ -67,6 +67,7 @@ class SearchResult:
     next_cursor: str | None = None
     facets: dict | None = None
     relaxations: list = field(default_factory=list)
+    sort: str = 'relevance'                  # the sort applied (KI-134: an empty search is newest first)
 
 
 # ── Weights ───────────────────────────────────────────────────────────────────
@@ -271,7 +272,8 @@ def _scored(qs, c, as_of, weights):
 def _sort_key(sort: str, c: SearchCriteria):
     """Integer key; larger first."""
     if sort == 'newest':
-        return Cast(Extract(Coalesce('published_at', 'created_at'), 'epoch') * 1000, BigIntegerField())
+        from .models import listed_at_key
+        return listed_at_key()                     # matches the index prop_newest_idx (KI-134)
     if sort in ('price_asc', 'price_desc'):
         # Hidden prices and other currencies go last, in no price order.
         sign = -1 if sort == 'price_asc' else 1
@@ -495,6 +497,25 @@ def relaxations(c: SearchCriteria, viewer_org=None) -> list[dict]:
     return sorted((r for r in out if r['count']), key=lambda r: -r['count'])[:3]
 
 
+def narrows(c: SearchCriteria) -> bool:
+    """
+    True when the criteria filter or score by anything besides the market (KI-134).
+    ``confidence``, ``unsupported_requests``, ``missing_required``, ``any_purpose``,
+    the price/size units and ``soft_preferences.notes`` change neither the rows nor
+    their relevance. ``tests/test_search_empty.py`` fails when a criteria field is
+    added, so each new field must be classified here.
+    """
+    loc, p = c.location, c.price
+    return any((
+        c.purpose, c.category, c.subtypes, loc.location_ids, loc.free_text, loc.geo,
+        p.min is not None, p.max is not None,
+        *(getattr(r, b) is not None for r in (c.bedrooms, c.bathrooms, c.size) for b in ('min', 'max')),
+        c.amenities_required, c.amenities_preferred, c.accessibility, c.furnishing, c.completion,
+        c.pets_allowed is not None, c.installments, c.verified_only, c.listed_within_days, c.keywords,
+        c.soft_preferences.style,
+    ))
+
+
 def execute(c: SearchCriteria, *, viewer_org=None, sort: str = 'relevance', limit: int = 20, cursor: str = '',
             with_facets: bool = False, with_relaxations: bool = True,
             collapse_duplicates: bool | None = None) -> SearchResult:
@@ -505,6 +526,10 @@ def execute(c: SearchCriteria, *, viewer_org=None, sort: str = 'relevance', limi
     """
     if sort not in SORTS:
         raise ValueError('sort')
+    if sort == 'relevance' and not narrows(c):
+        # Owner decision 2026-11-30 (KI-134): with nothing to rank by, show the newest listings.
+        # Scoring every listing in the market cost 354 ms at 100k; the index walk stops after a page.
+        sort = 'newest'
     collapse = collapse_default() if collapse_duplicates is None else bool(collapse_duplicates)
     limit = max(1, min(int(limit), MAX_LIMIT))
     weights, version = weights_for(c.market)
@@ -538,7 +563,7 @@ def execute(c: SearchCriteria, *, viewer_org=None, sort: str = 'relevance', limi
         next_cursor = signing.dumps({'k': rows[-1].sort_key, 'i': str(rows[-1].pk), 't': as_of.isoformat(),
                                      'd': digest}, salt=_SALT)
     return SearchResult(hits, total, c, version, next_cursor, facets(base) if with_facets else None,
-                        relaxations(c, viewer_org) if with_relaxations and not total else [])
+                        relaxations(c, viewer_org) if with_relaxations and not total else [], sort=sort)
 
 
 _POSITION = re.compile(r'#?(\d{1,2})')

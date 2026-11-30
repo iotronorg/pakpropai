@@ -63,6 +63,8 @@ class SearchResponseSerializer(serializers.Serializer):
     criteria_echo = serializers.JSONField()
     assumed = serializers.ListField(child=serializers.CharField())
     ranking_version = serializers.CharField()
+    sort = serializers.CharField(help_text='The sort applied: a relevance search with no criteria besides the '
+                                           'market is shown newest first (KI-134)')
 
 
 class SearchView(APIView):
@@ -117,4 +119,4 @@ class SearchView(APIView):
                          'also_listed_count': h.also_listed_count} for h in found.hits],
             'total': found.total, 'facets': found.facets, 'relaxations': found.relaxations,
             'next_cursor': found.next_cursor, 'criteria_echo': crit.model_dump(mode='json', exclude_defaults=True),
-            'assumed': assumed, 'ranking_version': found.ranking_version}).data)
+            'assumed': assumed, 'ranking_version': found.ranking_version, 'sort': found.sort}).data)

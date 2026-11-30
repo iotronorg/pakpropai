@@ -258,10 +258,11 @@ class RankingTest(Base):
     def test_cursor_is_bound_to_the_search(self):
         for i in range(3):
             self.make(f'p{i}')
-        token = self.run_search(limit=1).next_cursor
+        crit = {'category': 'residential'}          # a criterion: an empty search is newest first anyway (KI-134)
+        token = self.run_search(crit, limit=1).next_cursor
         for kw in ({'sort': 'newest'}, {'viewer_org': self.org}):
             with self.assertRaises(S.CursorInvalid):
-                self.run_search(cursor=token, **kw)
+                self.run_search(crit, cursor=token, **kw)
         with self.assertRaises(S.CursorInvalid):
             self.run_search({'bedrooms': {'min': 1}}, cursor=token)
         with self.assertRaises(S.CursorInvalid):

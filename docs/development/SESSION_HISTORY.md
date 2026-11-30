@@ -677,17 +677,25 @@
   - **Wired in:** `validate_document` had no caller. The real path is WhatsApp: `_handle_image` (OCR and chat images now reach the LLM re-encoded), the document branch, and `WhatsAppMediaDownloader` before the Cloudinary archive.
 - **Found and fixed KI‑135:** WhatsApp listing photos were stored raw, bypassing T‑1110: EXIF/GPS kept, no hashes.
 - **KI‑055 done (owner):** PUT/PATCH follow `can_manage`. **Correction:** the question said `can_manage` includes org admins; it does not. That is now KI‑136, for the owner.
-- **Owner decisions (asked this session):** ClamAV container; newest-first empty search (KI‑134, not built yet); edit rights follow `can_manage`.
-- **Tests:** 2796 passed, 1 skipped, 0 failed; no drift; check and bandit clean. **Not committed.**
+- **Owner decisions (asked this session):** ClamAV container; newest-first empty search; edit rights follow `can_manage`.
+- **KI‑134 done (ADR‑077, continued after the owner's "continue"):**
+  - `narrows()`: an empty relevance search runs as `newest`, and the response reports `sort`.
+  - `models.listed_at_key()` and the concurrent index `prop_newest_idx` (`properties 0052`). Even an explicit `newest` sort used to scan every row, because no index served its key.
+  - On the 100k DB: 370 → 42 ms, with facets 453 → 109 ms, cursor pages 40 ms.
+  - The staged contract migrations are renumbered to 0053/0054.
+  - The load DB now has 0052 applied.
+- **Tests:** 2804 passed, 1 skipped, 0 failed; no drift; check and bandit clean. **Not committed.**
 
 ### Handoff → session 41 (supersedes the one above)
 1. `git status`: everything from session 40 is uncommitted. **Do not commit.**
    - New: `apps/core/documents.py`, `apps/core/malware.py`, `tests/test_document_uploads.py`, `tests/test_malware_scan.py`, `tests/test_listing_edit_rights.py`.
    - Changed: `apps/core/validators.py`, `apps/whatsapp/router.py`, `apps/whatsapp/media_services.py`, `apps/properties/views.py`, `config/settings/base.py`, `docker/docker-compose.prod.yml`, `.env.example` and the tracking docs.
-2. Dev: **KI‑134 newest first for an empty search** (owner decision).
-   - In `apps/properties/listing_search.py` `execute()`, detect criteria with nothing but `market` (also ignoring `confidence` and `unsupported_requests`). When `sort='relevance'`, use the `newest` key. Keep the cursor digest consistent, and make sure the API reports the effective sort.
-   - Add a concurrent index on `Coalesce(published_at, created_at)` with the visibility filters, or the expression in `_sort_key`.
-   - Verify with `EXPLAIN ANALYZE` on the 100k load DB: target below 100 ms, from 354 ms. Then re-run `load_tests/nfr.js`.
-3. Optional follow-ups: `check_release` could warn when `CLAMAV_HOST` is empty in production; add a Prometheus counter for document refusals by reason.
-4. Owner: **KI‑136** (org admins and listing rights); §75 proxy `/ws/` rule; §76 ClamAV RAM and the EICAR check on staging; §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor.
+   - Also new: `apps/properties/migrations/0052_newest_index.py`, `tests/test_search_empty.py`.
+   - Also changed: `apps/properties/{models,listing_search,search_views,public_views}.py`, `tests/test_listing_search.py`, `tests/test_listing_contract.py`, `docs/runbooks/load-test.md`.
+   - Staged migrations renamed (the old names show as deleted, the new ones as untracked): `contract_migrations/0053_drop_listing_v1_columns.py`, `0054_drop_prop_fts_gin.py`.
+2. Dev: the roadmap has no ready dev task left; everything open is owner-gated. Small follow-ups:
+   - `check_release` warns when `CLAMAV_HOST` is empty with `ENVIRONMENT=production`;
+   - a Prometheus counter for document refusals by reason;
+   - re-run `load_tests/nfr.js` with an image built from this tree (the load DB already has 0052).
+4. Owner: **KI‑136** (org admins and listing rights); §75 proxy `/ws/` rule; §76 ClamAV RAM and the EICAR check on staging; §77 `properties 0052` on a direct connection; §71 backups; §72 `ENVIRONMENT` + `check_release`; §73 pentest vendor.
 5. Local leftovers: unchanged from session 39 (`rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`).

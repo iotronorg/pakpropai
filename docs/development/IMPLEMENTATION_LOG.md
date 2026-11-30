@@ -796,3 +796,15 @@
 - **ClamAV (owner decision):** `apps/core/malware.py` (`enabled`, `scan`, `ScannerUnavailable`); `documents._scan` for PDFs (fail closed); settings `CLAMAV_HOST` (''), `CLAMAV_PORT` (3310), `CLAMAV_TIMEOUT` (15 s); compose service `clamav` + volume `clamav_db`, `CLAMAV_HOST: ${CLAMAV_HOST-clamav}` and `depends_on clamav: service_started` on web, worker, worker-hr; `.env.example` (commented out, so production keeps the compose default). `tests/test_malware_scan.py` (6) with a fake clamd on localhost: chunked stream received intact, FOUND, ERROR reply, unreachable port, images not sent.
 - **KI‑055:** `CanManageListing` + `get_permissions` for `update`/`partial_update` in `apps/properties/views.py`. `tests/test_listing_edit_rights.py` (5): the listing agent edits their draft; owner and admin edit; another agent in the org, a client and the org owner (not the listing owner) get 403/404; the listing agent cannot delete; `owner` stays read-only.
 - **Tests:** `tests/test_document_uploads.py` (30 tests, 25 subtests): sniffing; plain PDF unchanged; OpenAction to a page allowed; 7 active-content forms; hex-escaped names; EmbeddedFile stream; JS inside a Flate ObjStm and a harmless one; LZW ObjStm; inflate budget; damaged stream; `/Length` smuggling (checked by mutation: it fails with the guard disabled) and binary look-alikes; encryption; header offset, truncation and appended data; image re-encode (no EXIF/GPS/appended PHP); type mismatch and aliases; size/empty/unsupported/broken; file objects; `validate_document`; router OCR and chat paths; refusals before the LLM; `route()` refusing a Launch PDF; listing photo sanitised and duplicate refused; archiver clean bytes, refusals and pass-through.
+
+### KI‑134 newest first for an empty search (ADR‑077) — session 40
+- **Changed:**
+  - `apps/properties/models.py`: `listed_at_key()`, and `Meta.indexes` gains `prop_newest_idx`.
+  - New migration `properties/0052_newest_index.py`: `AddIndexConcurrently`, `atomic = False`, frozen expression.
+  - `apps/properties/listing_search.py`: `narrows()`; `execute()` maps an empty relevance search to `newest`; `SearchResult.sort`; `_sort_key('newest')` uses `listed_at_key()`.
+  - `search_views.py` and `public_views.py`: response field `sort`.
+  - Staged migrations renamed to 0053/0054 (dependencies, README, `tests/test_listing_contract.py`).
+- **Tests:**
+  - New `tests/test_search_empty.py` (8 tests, 30 subtests): every criteria leaf classified; each narrowing field narrows; neutral fields do not; empty search ordered newest first despite scores; criteria keep relevance; explicit sorts kept; cursor pages; both APIs report `sort`; the main query's plan can use `prop_newest_idx`.
+  - `tests/test_listing_search.py::test_cursor_is_bound_to_the_search` now uses a criterion, because an empty relevance search and an empty newest search are the same search.
+- **Measured** on the 100k load DB with `execute()` in process (numbers in ADR‑077). Not re-run: the k6 HTTP mix (`load_tests/nfr.js`), which needs a rebuilt web image.

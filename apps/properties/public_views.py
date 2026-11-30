@@ -94,6 +94,7 @@ class PublicSearchSerializer(serializers.Serializer):
     total = serializers.IntegerField()
     next_cursor = serializers.CharField(allow_null=True)
     ranking_version = serializers.CharField()
+    sort = serializers.CharField(help_text='The sort applied (KI-134: newest first when no criteria are given)')
 
 
 class PublicView(APIView):
@@ -217,7 +218,7 @@ class PublicListingSearchView(PublicView):
                          'tradeoffs': h.tradeoffs, 'also_listed': h.also_listed,
                          'also_listed_count': h.also_listed_count} for h in found.hits],
             'total': found.total, 'next_cursor': found.next_cursor,
-            'ranking_version': found.ranking_version}).data)
+            'ranking_version': found.ranking_version, 'sort': found.sort}).data)
 
 
 class PublicListingDetailView(PublicView):

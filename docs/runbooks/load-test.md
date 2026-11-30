@@ -53,3 +53,16 @@ Both NFR targets are met with margin on 2 CPUs up to at least 40 req/s on gthrea
 **Fixed (KI‑131):** duplicate collapsing ranked every matching listing (a `ROW_NUMBER()` window and a disk sort over 63k rows for a broad query, 500 ms) although no listing was in a cluster. Only clustered listings are ranked now, and the collapsed total is one aggregate. Search max 710 → 305 ms at 15 req/s; gthread capacity on 2 CPUs about doubled.
 
 **Resolved (KI‑132, owner chose option A on 2026‑11‑30):** `web` now runs gunicorn gthread 2×8 and a separate `ws` container runs daphne for `/ws/` (capacity.md). Before: the Docker web container ran **daphne** (one process, one core) with `CONN_MAX_AGE` 60, not gunicorn gthread 2×8 (ADR‑041). Daphne has no limit on requests in flight: each one holds a DB connection, so an overload ends in Postgres `max_connections` (100) and 500 errors instead of a queue; `DB_CONN_MAX_AGE=0` does not change that. WebSockets (`/ws/`) need ASGI. Options in KI‑132.
+
+## Update (session 40, 2026-11-30): empty search (KI‑134, ADR‑077)
+Measured in process (`listing_search.execute`, 2 CPUs, the same 100k DB), median of 7 runs:
+
+| Search | Before | After |
+|---|---|---|
+| No criteria (relevance requested, now newest first) | 370 ms | 42 ms |
+| The same with facets | 453 ms | 109 ms |
+| No criteria, `sort=newest` | 238 ms | 41 ms |
+| Cursor pages 2–5 | — | 40 ms each |
+| `purpose=sale` (relevance, unchanged) | 278 ms | 264 ms |
+
+The k6 HTTP mix was not re-run this session. Re-run `load_tests/nfr.js` with an image built from this tree before launch.

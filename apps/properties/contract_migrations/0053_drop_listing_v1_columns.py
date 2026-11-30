@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS properties_propert_f38ecc_idx ON properties (property
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('properties', '0051_duplicate_clusters'),
+        ('properties', '0052_newest_index'),
     ]
 
     operations = [

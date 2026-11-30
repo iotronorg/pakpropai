@@ -1254,3 +1254,20 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   - Images are not scanned: only their re-encoded pixels are kept.
 - **Listing edit rights (KI‑055, owner decision 2026‑11‑30):** PUT/PATCH on a listing follows `lifecycle.can_manage` (owner, listing agent, staff), the same rule as transitions and photos (`CanManageListing` in `apps/properties/views.py`). DELETE keeps `IsOwnerOrReadOnly`.
   - **Correction:** the question put to the owner said `can_manage` includes organization admins. It does not, and this change does not add them. Whether org owners/admins may edit their organization's listings is asked again (KI‑136).
+
+### ADR‑077 — An empty search is newest first, served by an index (KI‑134, owner decision 2026‑11‑30, session 40)
+- **Context:** a relevance search with nothing but the market scored every listing before taking a page: 370 ms median at 100k listings on 2 CPUs, and 453 ms with facets, against the 400 ms target. Even `sort=newest` took 238 ms: its key is `EXTRACT(epoch …)`, which no index served, so Postgres ran a sequential scan and a top‑N sort.
+- **Decision (owner):** when `listing_search.narrows(c)` is false, `sort='relevance'` runs as `newest`. `narrows()` lists every field that filters or scores. A test enumerates the `SearchCriteria` leaves, so a new field has to be classified. `SearchResult.sort`, and `sort` on `POST /search/` and on public search, report the sort applied (additive). The cursor digest uses the applied sort.
+- **Decision — index:** `models.listed_at_key()` is the single definition of the newest key, used by `_sort_key` and by `prop_newest_idx` (`listed_at_key() DESC, id`, migration `0052`, concurrent; the migration keeps a frozen copy of the expression). Django writes `AT TIME ZONE 'UTC'`, which makes the expression immutable and so indexable.
+- **Measured** on the 100k load DB, 2 CPUs, `execute()` in process:
+
+  | Search | Before | After |
+  |---|---|---|
+  | Empty search | 370 ms | 42 ms |
+  | Empty search with facets | 453 ms | 109 ms |
+  | Explicit newest | 238 ms | 41 ms |
+  | Cursor pages 2–5 | — | 40 ms each, no overlap |
+
+  The page query itself takes 0.07 ms (an index scan stopping at 21 rows). The rest is the total count.
+- **Staged contract migrations renumbered** to `0053_drop_listing_v1_columns`/`0054_drop_prop_fts_gin` (T‑1070g‑2, still unreleased).
+- **Unchanged:** a search with any criterion ranks by relevance as before (`purpose=sale`: 264–278 ms).
