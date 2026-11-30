@@ -11,11 +11,14 @@ _Last updated: 2026-11-30 (session 43; git commit subjects number sessions diffe
 | M2 progress | 16 of 17 tasks done. Open: T‑2072 (owner data and paid runs) |
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
 | M4 progress | 6 of 10 tasks done + T‑4051 and T‑4040d. Rest owner-gated (T‑4070, T‑4080, T‑4100) or needs volume (T‑4090) |
-| M5 progress | 3 of 16 (T‑5011, T‑5012, T‑5013a). UAE track next: T‑5015, T‑5016 prep; T‑5013b and T‑5014 wait on the owner; the other tracks on owner decisions |
+| M5 progress | 4 of 16 (T‑5011, T‑5012, T‑5013a, T‑5015). Target: AE staging readiness. Next T‑5014, T‑5013b review sheet, T‑5016 |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 43, final): **2910 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` and bandit clean |
-| Last completed task | Session 43: owner decisions round 4 (ADR‑085); M5 milestone file; **T‑5011** Arabic search folding (ADR‑084); **T‑5012** Arabic place matching (ADR‑086); **T‑5013a** Arabic safeguards and eval cases (ADR‑087, KI‑143: Arabic fairness, injection and grounding gaps found by the first Arabic eval cases and fixed) |
-| Next task | **Dev:** **T‑5015** AE rental conventions: rent per year with cheque count (`rent_cheques`), deposit and chiller/DEWA notes in listing cards, search filters and the assistant's listing facts; per-market price-context labels. Start in `apps/properties/listing_schema` (AE attributes) and `apps/ai/_tools_listings.py`. **Owner:** UAE go-ahead and legal review; licence rules (T‑5014); Arabic reviewer and paid eval runs (T‑5013b); checklist §81 |
+| Test suite | Last full run (session 43, final): **2914 passed, 1 skipped, 3 failed**, all 3 in this session's new tests (a wrong attribute name, a missing coverage-table entry); fixed and re-run: those files 15 passed; no source changed after the full run. No migration drift; `manage.py check` and bandit clean |
+| Last completed task | Session 43: owner decisions rounds 4 and 5 (ADR‑085, ADR‑088); M5 milestone; **T‑5011** Arabic search (ADR‑084); **T‑5012** Arabic places (ADR‑086); **T‑5013a** Arabic safeguards (ADR‑087, KI‑143); **T‑5015** AE rents per year with cheques (ADR‑088) |
+| Next task | **Dev:** **T‑5014** licence numbers: agent BRN and agency ORN fields (format checks), listing permit required to publish AE listings when the per-market flag is on (owner 2026‑11‑30: all three, flag off until launch); shown on public listings. Then the T‑5013b Arabic review sheet and T‑5016 staging readiness. **Owner:** name the Arabic reviewer; legal review; checklist §81 |
+
+## Owner decisions (2026-11-30, session 43, round 5)
+- **T‑5014:** permit + BRN + ORN required for AE publish (format-checked, per-market flag, off until launch). **T‑5015:** AE rents per year with cheques and a cheque filter. **T‑5013b:** Arabic reviewer and paid eval runs approved. **UAE:** aim at staging readiness, no launch date.
 
 ## Owner decisions (2026-11-30, session 42→43)
 - **Sizing:** Postgres and gunicorn from `.env`, no default size. **KI‑140:** agent and org developers must send the seller code. **KI‑141:** pypdf for PDF knowledge. **KI‑142:** org FAQ contacts stay unmasked. **KI‑101:** blacklist detail for staff and the listing's org only. **M5:** started.

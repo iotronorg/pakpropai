@@ -28,7 +28,7 @@ _CLEAR = {'purpose': ('purpose', 'any_purpose'), 'property_type': ('category', '
           'price': ('price',), 'bedrooms': ('bedrooms',), 'bathrooms': ('bathrooms',), 'size': ('size',),
           'amenities': ('amenities_required', 'amenities_preferred'), 'furnishing': ('furnishing',),
           'completion': ('completion',), 'style': ('soft_preferences',), 'keywords': ('keywords',),
-          'verified_only': ('verified_only',)}
+          'verified_only': ('verified_only',), 'cheques': ('rent_cheques_min',)}
 
 
 def _state():
@@ -101,6 +101,8 @@ def _patch(base: dict, a: dict) -> dict:
         c['keywords'] = a['keywords'][:150]
     if a['verified_only']:
         c['verified_only'] = True
+    if 1 <= (a['min_cheques'] or 0) <= 12:
+        c['rent_cheques_min'] = a['min_cheques']
     return c
 
 
@@ -217,6 +219,7 @@ def search_listings(
     style: str = '',
     keywords: str = '',
     verified_only: bool = False,
+    min_cheques: int = 0,
     market: str = '',
 ) -> dict:
     """
@@ -243,6 +246,7 @@ def search_listings(
         style: Descriptive wishes such as 'modern,bright' (ranking only)
         keywords: Words that must appear in the listing text. Rarely needed
         verified_only: True only if the user asked for verified listings
+        min_cheques: UAE rentals: the number of cheques the user wants to split the yearly rent into (e.g. 4); finds listings accepting at least that many
         market: Two-letter country code, only if the user named another country
     """
     args = dict(locals())
@@ -277,13 +281,14 @@ def update_session_criteria(
     style: str = '',
     keywords: str = '',
     verified_only: bool = False,
+    min_cheques: int = 0,
     market: str = '',
 ) -> dict:
     """
     Change the user's current search (cheaper, another area, more bedrooms, an answer to your question) and search again.
 
     Args:
-        clear: Comma-separated conditions to remove first: purpose, property_type, location, price, bedrooms, bathrooms, size, amenities, furnishing, completion, style, keywords, verified_only
+        clear: Comma-separated conditions to remove first: purpose, property_type, location, price, bedrooms, bathrooms, size, amenities, furnishing, completion, style, keywords, verified_only, cheques
         location: New city and/or area
         purpose: 'buy', 'rent', 'rent_short', 'lease' or 'any'
         property_type: New property type
@@ -304,6 +309,7 @@ def update_session_criteria(
         style: Descriptive wishes (ranking only)
         keywords: Words that must appear in the listing text
         verified_only: True only if the user asked for verified listings
+        min_cheques: UAE rentals: the number of cheques the user wants to split the yearly rent into (e.g. 4); finds listings accepting at least that many
         market: Two-letter country code, only if the user named another country
     """
     args = dict(locals())

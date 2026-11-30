@@ -779,13 +779,18 @@
   - **T‑5013a (ADR‑087, KI‑143):** the first 43 Arabic eval cases passed 21 of 43, with fairness at 4 of 15. Arabic patterns, on folded text, were added to guardrails, the fairness policy, untrusted listing text and grounding; all 43 now pass and the gate requires Arabic in four offline suites. A test guards the folded spelling of the patterns.
   - Full run: **2910 passed, 1 skipped, 0 failed**.
 
+- **Owner round 5** (asked at "continue and ask if anything needed"): permit + BRN + ORN required for AE (flagged); AE rents yearly with cheques; Arabic reviewer and paid evals approved; aim at AE staging readiness.
+- **T‑5015 (ADR‑088):** AE rents per year with cheques (`shown_price`, `rent_terms`, `price_display`), yearly budgets in AE, `rent_cheques_min` (listings accepting at least N cheques; the question said "maximum", the filter matches what a tenant means), fact check accepts the period equivalent. `tests/test_ae_rent.py`.
+- Full run: 2914 passed, 1 skipped, 3 failed (new tests only); fixed; targeted re-run 15 passed.
+
 ### Handoff → session 44
 1. `git status`: the owner committed session 42 as `7f42bbf`; session 43 is uncommitted. **Do not commit.**
    - New in 43: `apps/locations/migrations/0004_arabic_place_names.py`, `tests/test_arabic_places.py`, `apps/ai/knowledge_files.py`, `apps/core/arabic.py`, `apps/properties/migrations/0053_arabic_search_fold.py`, `tests/test_arabic_search.py`, `tests/test_report_blacklist_visibility.py`, `docs/development/milestones/MILESTONE_05_EXPANSION.md`; staged `contract_migrations/0054_*`, `0055_*` (renamed from 0053/0054).
+   - T‑5015: `apps/markets/registry.py`, `apps/properties/{criteria,listing_search,public_views}.py`, `apps/ai/{_tools_listings,grounding}.py`, `tests/test_ae_rent.py`, `tests/test_search_empty.py`.
    - Changed in 43 (continued): `apps/ai/{guardrails,untrusted,grounding}.py`, `apps/ai/evals/offline.py` and `evals/data/{safety,fairness,indirect,grounding}.jsonl`, `apps/properties/criteria.py`, `apps/locations/{services,views}.py`, `tests/test_ai_evals.py`.
    - Changed in 43: `.env.example`, `requirements/base.txt`, `apps/ai/{knowledge_views,openapi}.py`, `apps/escrow/{views,openapi}.py`, `apps/reports/tasks.py`, `apps/properties/text_search.py`, `config/settings/base.py`, `docker/docker-compose.prod.yml`, tests (`test_deal_seller_token`, `test_deploy_pipeline`, `test_mvp_data_protection`, `test_org_knowledge_api`, `test_pii_field_allowlist`, `test_search_indexes`, `test_listing_contract`), docs.
    - The test image was rebuilt (`REBUILD=1`) for pypdf.
-2. Dev: **T‑5015** AE rental conventions (see DEVELOPMENT_STATUS "Next task").
+2. Dev: **T‑5014** licence numbers (see DEVELOPMENT_STATUS "Next task"); then the T‑5013b review sheet and T‑5016.
 3. Owner: UAE go-ahead, legal review, licence rules (T‑5014), Arabic reviewer (T‑5013); checklist §81 and earlier items.
 4. Local leftovers: unchanged from session 42 (see that handoff for the cleanup command).
 

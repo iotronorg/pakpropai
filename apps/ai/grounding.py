@@ -99,7 +99,7 @@ def collect(rows: list[dict]) -> list[Listing]:
             bedrooms=p.bedrooms, bathrooms=p.bathrooms, amenities={a.key for a in p.amenities.all()},
             installments=p.installment_available,
             verified=p.legal_status == Property.LegalStatus.VERIFIED, text=p.description or '',
-            amounts=[] if p.price_on_request else amounts.get(str(p.pk), []))
+            amounts=[] if p.price_on_request else [*amounts.get(str(p.pk), []), *_period_amounts(p)])
     for r in rows:
         key = str(r.get('id') or '')
         if r.get('source') == 'pakprop' or not key or key in out:
@@ -121,6 +121,14 @@ def _last_key() -> str:
     from .confirmation import conversation_key
     phone = _ctx_phone.get()
     return f'ai:grounding:{conversation_key(phone, _ctx_org.get())}' if phone else ''
+
+
+def _period_amounts(p) -> list:
+    """A rent quoted per month is also right per year, and the other way round (T-5015, AE)."""
+    if not p.price or p.price_type not in ('per_month', 'per_year'):
+        return []
+    cur = (p.currency or '').upper()
+    return [(p.price * 12, cur)] if p.price_type == 'per_month' else [(Decimal(p.price) / 12, cur)]
 
 
 _KEEP = ('id', 'source', 'title', 'city', 'location', 'price', 'currency', 'area_marla',

@@ -102,6 +102,7 @@ class SearchCriteria(_M):
     completion: Optional[Literal['builder', 'ready', 'under_construction']] = None
     pets_allowed: Optional[bool] = None
     installments: Optional[bool] = None
+    rent_cheques_min: Optional[int] = Field(None, ge=1, le=12)   # AE: landlord accepts at least N cheques (T-5015)
     verified_only: bool = False
     listed_within_days: Optional[int] = Field(None, ge=1, le=365)
     keywords: str = Field('', max_length=150)
@@ -302,6 +303,13 @@ def resolve_place(market: str, text: str):
 _PERIOD = {'sale': 'total', 'rent_long': 'month', 'rent_short': 'month', 'lease_commercial': 'month'}
 
 
+def rent_period(market: str) -> str:
+    """'year' where rents are quoted per year (AE), else 'month' (T-5015)."""
+    from apps.markets.registry import MARKET_REGISTRY
+    cfg = MARKET_REGISTRY.get((market or '').upper())
+    return getattr(cfg, 'rent_period', 'month') if cfg else 'month'
+
+
 def prepare(c: SearchCriteria, *, default_market: str = '') -> tuple[SearchCriteria, list[str]]:
     """Validated copy and the list of assumed fields (defaults the user did not state)."""
     from apps.locations.models import Location
@@ -328,7 +336,9 @@ def prepare(c: SearchCriteria, *, default_market: str = '') -> tuple[SearchCrite
             errors['price.currency'] = ['price.currency.unsupported']
         if c.price.period is None:
             c.price.period = _PERIOD.get(c.purpose)
-            if c.price.period == 'month':
+            if c.price.period == 'month' and rent_period(c.market) == 'year':
+                c.price.period = 'year'                # AE quotes rents per year (T-5015)
+            if c.price.period in ('month', 'year'):
                 assumed.append('price.period')
     if c.size.min is not None or c.size.max is not None:
         if not c.size.unit:
@@ -337,6 +347,8 @@ def prepare(c: SearchCriteria, *, default_market: str = '') -> tuple[SearchCrite
         if c.size.unit not in Property._SQM_FACTORS:
             errors['size.unit'] = [f'One of {", ".join(Property._SQM_FACTORS)}']
 
+    if c.rent_cheques_min and c.purpose == 'sale':
+        errors['rent_cheques_min'] = ['Only for rentals.']
     known = active_amenity_keys([*c.amenities_required, *c.amenities_preferred, *c.accessibility])
     unknown = []
     for name in ('amenities_required', 'amenities_preferred', 'accessibility'):

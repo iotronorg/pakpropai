@@ -148,9 +148,9 @@ Priority: P0 (blocker) → P3.
 | T‑5011 | [x] | P1 | Arabic-script folding in listing search | Session 43, ADR‑084. `apps/core/arabic.py`, `properties 0053` (DB function in the `search_tsv` trigger, Arabic rows backfilled), query folded in `build_prefix_tsquery`. `tests/test_arabic_search.py` |
 | T‑5012 | [x] | P1 | Arabic place matching | Session 43, ADR‑086. `normalise` folds Arabic; `locations 0004` (Arabic `match_key` re-derive, Arabic aliases for seeded AE places); aliases of every level in `criteria._match` and the autocomplete (`alias_matches`). `tests/test_arabic_places.py` |
 | T‑5013a | [x] | P1 | Arabic safeguards + offline eval cases | Session 43, ADR‑087, KI‑143. Arabic in guardrails, fairness policy, untrusted text, grounding; 43 cases; `offline.ARABIC_SUITES` gate |
-| T‑5013b | [ ] | P1 | Arabic live extraction cases, fixed-reply copy, AE `languages` | Owner: Arabic reviewer; paid eval runs (T‑2072) |
-| T‑5014 | [ ] | P1 | Licence fields (BRN/ORN/permit) per market | Owner + legal: which are mandatory |
-| T‑5015 | [ ] | P2 | AE rental conventions | |
+| T‑5013b | [ ] | P1 | Arabic live extraction cases, fixed-reply copy, AE `languages` | Owner approved reviewer and paid runs (2026‑11‑30): prepare the review sheet |
+| T‑5014 | [ ] | P1 | Licence fields (BRN/ORN/permit) per market | **Next.** Owner 2026‑11‑30: all three required for AE publish, format-checked, per-market flag off until launch |
+| T‑5015 | [x] | P2 | AE rental conventions | Session 43, ADR‑088. `MarketConfig.rent_period`, `shown_price`/`rent_terms`/`price_text`, yearly budgets in AE, `rent_cheques_min` filter, grounding period amounts. `tests/test_ae_rent.py` |
 | T‑5016 | [ ] | P2 | AE staging readiness (§7 per market) | |
 | T‑5020…T‑5060 | [ ] | P2–P3 | Monetisation, partners, advanced AI, frozen modules, scale | Owner decisions; see the milestone file |
 

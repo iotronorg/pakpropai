@@ -25,7 +25,7 @@
 | T‑5013a ✅ | P1 | UAE / Arabic | Arabic safeguards: guardrails, fairness policy, untrusted listing text and grounding read folded Arabic; 43 Arabic cases in the offline eval suites, required by the gate (KI‑143) | T‑5011 |
 | T‑5013b | P1 | UAE / Arabic | Arabic conversations: AE market `languages = ['en', 'ar']`; Arabic fixed replies reviewed; Arabic extraction cases in the live eval gate | owner: Arabic copy review; paid eval runs |
 | T‑5014 | P1 | UAE / licensing | Licence fields: agent BRN and org ORN per market with format checks and expiry; AE listings need a permit number before publishing (feature-flagged per market); shown on public listing pages | owner + legal: which numbers are mandatory |
-| T‑5015 | P2 | UAE / rentals | AE rental conventions in search and the assistant: yearly rent with cheque count, deposit, chiller/DEWA notes; price-context labels per market | T‑5013 |
+| T‑5015 ✅ | P2 | UAE / rentals | AE rental conventions in search and the assistant: yearly rent with cheque count, deposit, chiller/DEWA notes; price-context labels per market | T‑5013 |
 | T‑5016 | P2 | UAE / readiness | AE staging readiness: seed data, a staging org, end-to-end checks of the MVP flows in Arabic and English, `check_release` market checks; the §7 checklist per market | T‑5012…T‑5015 |
 | T‑5020 | P2 | Monetisation | Featured listings (always labelled "Featured"; never changes the order of the AI agent's own ranking without the label) | owner: pricing, payment provider |
 | T‑5021 | P3 | Monetisation | Usage-based AI add-ons and developer packages on the plan limits (T‑3080) | owner: pricing; T‑3080 |
@@ -38,6 +38,12 @@
 
 ## Order
 T‑5011 → T‑5012 → T‑5013a → T‑5013b → T‑5014 → T‑5015 → T‑5016; monetisation, partner and AI tracks follow owner decisions.
+
+## Owner decisions (2026‑11‑30, round 5)
+- T‑5014: permit, BRN and ORN all required to publish in AE (format-checked, per-market flag, off until launch).
+- T‑5015: AE rents per year with cheques; cheque filter. Done (ADR‑088).
+- T‑5013b: Arabic reviewer and paid eval runs approved.
+- Aim: AE **staging readiness**; no launch date; legal review in parallel.
 
 ## Owner dependencies
 - **Go-ahead and timing for the UAE launch**, and the local legal review (licensing, advertising permits, data protection, cheque/deposit wording).

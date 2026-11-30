@@ -198,6 +198,8 @@ def filtered(c: SearchCriteria, viewer_org=None, *, skip: frozenset = frozenset(
         qs = qs.filter(pets_allowed=c.pets_allowed)
     if c.installments:
         qs = qs.filter(installment_available=True)
+    if c.rent_cheques_min:                                  # AE attribute (T-5015); unknown = no match
+        qs = qs.filter(attributes__rent_cheques__gte=c.rent_cheques_min)
     if c.verified_only:
         qs = qs.filter(legal_status=Property.LegalStatus.VERIFIED)
     if c.listed_within_days:
@@ -321,11 +323,42 @@ def size_text(p: Property) -> str:
     return f'{float(p.size_value):g} {p.size_unit}' if p.size_value and p.size_unit else ''
 
 
+def _market(p: Property) -> str:
+    return (getattr(p, 'market_id', None) or p.country or '').upper()
+
+
+def shown_price(p: Property) -> tuple[int | None, str]:
+    """
+    ``(price, price_type)`` as consumers see it: in markets that quote rents per year (AE),
+    a monthly rent is shown per year (x 12, exact). Elsewhere, as entered (T-5015).
+    """
+    from .criteria import rent_period
+    if (p.price and p.price_type == Property.PriceType.PER_MONTH and p.purpose != Property.Purpose.SALE
+            and rent_period(_market(p)) == 'year'):
+        return p.price * 12, Property.PriceType.PER_YEAR
+    return p.price, p.price_type
+
+
+def rent_terms(p: Property) -> dict | None:
+    """AE rental terms from the market attributes; ``None`` for sales or when nothing is known."""
+    if p.purpose == Property.Purpose.SALE:
+        return None
+    attrs = p.attributes or {}
+    terms = {'cheques': attrs.get('rent_cheques'), 'chiller_free': attrs.get('chiller_free'),
+             'deposit': None if p.price_on_request else p.deposit}
+    return terms if any(v is not None for v in terms.values()) else None
+
+
 def price_text(p: Property) -> str:
     if p.price_on_request:
         return 'Price on request'
-    suffix = {'per_month': ' per month', 'per_year': ' per year', 'per_sqm': ' per m²'}.get(p.price_type, '')
-    return format_price(p.price, p.currency) + (suffix if p.price else '')
+    price, price_type = shown_price(p)
+    suffix = {'per_month': ' per month', 'per_year': ' per year', 'per_sqm': ' per m²'}.get(price_type, '')
+    text = format_price(price, p.currency) + (suffix if price else '')
+    cheques = (rent_terms(p) or {}).get('cheques')
+    if price and isinstance(cheques, int) and not isinstance(cheques, bool):
+        text += f" · {cheques} cheque{'s' if cheques != 1 else ''}"
+    return text
 
 
 def _explain(p, c, names, weights, labels, keys, as_of):
@@ -384,6 +417,7 @@ def summary(p: Property) -> dict:
         'purpose': p.purpose, 'category': p.category, 'subtype': p.subtype, 'size': size_text(p),
         'bedrooms': p.bedrooms, 'bathrooms': p.bathrooms,
         'verified': p.legal_status == Property.LegalStatus.VERIFIED,
+        'price_display': price_text(p), 'rent_terms': rent_terms(p),
     }
 
 
@@ -511,7 +545,8 @@ def narrows(c: SearchCriteria) -> bool:
         p.min is not None, p.max is not None,
         *(getattr(r, b) is not None for r in (c.bedrooms, c.bathrooms, c.size) for b in ('min', 'max')),
         c.amenities_required, c.amenities_preferred, c.accessibility, c.furnishing, c.completion,
-        c.pets_allowed is not None, c.installments, c.verified_only, c.listed_within_days, c.keywords,
+        c.pets_allowed is not None, c.installments, c.rent_cheques_min, c.verified_only, c.listed_within_days,
+        c.keywords,
         c.soft_preferences.style,
     ))
 

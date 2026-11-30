@@ -149,6 +149,7 @@ PARAMS = {
     'amenities': ('amenities_required', _csv), 'accessibility': ('accessibility', _csv),
     'furnishing': ('furnishing', str), 'completion': ('completion', str), 'pets_allowed': ('pets_allowed', _bool),
     'installments': ('installments', _bool), 'verified_only': ('verified_only', _bool),
+    'min_cheques': ('rent_cheques_min', _int),
     'listed_within_days': ('listed_within_days', _int), 'q': ('keywords', str),
 }
 

@@ -15,6 +15,7 @@ class MarketConfig:
     extra:         dict   = field(default_factory=dict)
     timezone:      str    = 'UTC'   # IANA; per-market local time (ADR-019)
     name:          str    = ''
+    rent_period:   str    = 'month'   # how rents are quoted to consumers: 'month' | 'year' (T-5015)
 
 
 MARKET_REGISTRY: dict[str, MarketConfig] = {
@@ -27,7 +28,7 @@ MARKET_REGISTRY: dict[str, MarketConfig] = {
         timezone='Asia/Karachi', name='Pakistan',
     ),
     'AE': MarketConfig(
-        country='AE', currency='AED', currency_sym='د.إ',
+        country='AE', currency='AED', currency_sym='د.إ', rent_period='year',
         size_unit='sqft', sqft_per_unit=1.0,
         language='en',
         tax_system='UAE — no income tax; 4% DLD Transfer Fee on purchase',

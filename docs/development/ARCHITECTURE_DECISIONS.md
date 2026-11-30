@@ -1399,3 +1399,9 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Eval gate:** `offline.ARABIC_SUITES` (safety, fairness, grounding, indirect) must contain Arabic cases; `LANGUAGES` stays `en/ur/roman`, because adding `ar` there would make the live extraction gate require Arabic, which needs reviewed cases and paid runs (T‑2072, T‑5013b).
 - `Market.languages` for AE stays `['en']`: no code reads it, so changing it is metadata only; set it with T‑5013b.
 
+### ADR‑088 — UAE rents per year with cheques; owner decisions round 5 (T‑5015, session 43)
+- **Owner decisions (2026‑11‑30):** AE listings will need a permit number, the agent's BRN and the agency's ORN to publish (T‑5014, format-checked, behind a per-market flag off until launch); AE rents shown per year with the cheque count and a cheque filter; an Arabic reviewer and paid Arabic eval runs are approved (T‑5013b); development aims at AE **staging readiness**, no launch date.
+- **Display:** `MarketConfig.rent_period` (`'year'` for AE, `'month'` elsewhere). `listing_search.shown_price` turns a monthly AE rent into its yearly figure (×12, exact); `price_text` adds "· N cheques". The stored `price`/`price_type` are unchanged; `summary()` gains `price_display` and `rent_terms` (cheques, chiller-free, deposit) for every card and AI row.
+- **Search:** in AE a rent budget without a period is read as yearly (`assumed` says so). `rent_cheques_min` (1–12, rentals only) keeps listings whose `attributes.rent_cheques` is at least N: the tenant wants to split the rent into N cheques, so a landlord accepting more also fits. Listings without the attribute do not match. Public query `min_cheques`; AI tools `min_cheques` and `clear=cheques`.
+- **Fact check:** a listing's monthly rent ×12 and yearly rent ÷12 count as its own amounts, so either figure passes.
+
