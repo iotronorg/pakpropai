@@ -1231,7 +1231,7 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   - Rollbacks stay safe: an older image ignores `WEB_SERVER` and runs daphne in both containers, which still serves everything.
 - **Decision — targets (owner):** **RPO 24 h, RTO 4 h.** The daily encrypted dump meets the RPO. The RTO is a written budget in `docs/runbooks/capacity.md`: 3 h 15 min of steps and 45 min of margin. WAL archiving (pgBackRest or WAL‑G) is documented as the way to a lower RPO but is not built.
 - **Decision — capacity model:**
-  - About 20 req/s per web CPU at the NFR mix. Workers equal the web CPUs, with 8 threads each; raise threads first if AI chat turns grow, since they wait on the network.
+  - About 20 req/s per web CPU at the NFR mix (session 39). **Session 42 measured about 50 per laptop core (100 req/s on 2), and plans with about 25 per cloud vCPU until staging measures** (load-test.md, capacity.md). Workers equal the web CPUs, with 8 threads each; raise threads first if AI chat turns grow, since they wait on the network.
   - DB connections are fixed by the sizes, about 30 of 100 at launch, so **PgBouncer is not needed until about 80 % of `max_connections`**. With it: transaction pooling, `DB_CONN_MAX_AGE=0`, `DISABLE_SERVER_SIDE_CURSORS`, and migrations on a direct connection.
 - **Decision — Redis eviction:** `volatile-lru` instead of `allkeys-lru` (KI‑133). The shared instance must never evict Celery queues.
 - **Decision — frozen org keys (KI‑128):** `OrganizationConfig.PLATFORM_ONLY_KEYS`. An organization can switch such a key off or reset it, never on, and its feature list reports the platform value. The key stays in `allowed_keys`, so the API shape is unchanged for the frontend.
@@ -1361,3 +1361,10 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
   - While the rollout runs, a pod from the old release may still write a plain code. `check_seller_token` therefore still accepts a stored value whose length is not 64, as a plain code.
   - The reverse does not hold: an old pod checking a code against a hashed row refuses it, until the rollout finishes. This is harmless while deal lock is frozen.
 - **Rotation:** changing `FIELD_HASH_KEY` makes open deals' codes fail, as it does other lookup hashes. Deal lock is frozen in the MVP. The confirm rule itself (code optional) is KI‑140.
+
+### ADR‑083 — Saved-search passes are time-budgeted, not count-capped (KI‑101, session 42)
+- `alerts.run_due` works through due searches in batches of `limit` (500), oldest due first, until none is due or `SAVED_SEARCH_RUN_BUDGET_SECONDS` (600) is spent. Before, it stopped after 500 per 15-minute beat, so with many searches the alerts fell behind their frequency for good.
+- The budget is below the beat interval (900 s), so passes rarely overlap. When they do, overlap is safe: `run` locks each search with `skip_locked` and re-checks that it is due.
+- A pass tries each search once. A search skipped because another worker holds it, or one that failed and was pushed back one hour, is not picked up again in the same pass, so the loop cannot spin.
+- `saved_search.backlog` is logged only when the budget runs out while work is left. That is the signal to add worker capacity or raise the budget.
+- **Kept as product rules (KI‑101):** listings edited into criteria, market reopening, and "50+".

@@ -184,17 +184,30 @@ def run(search_id) -> int:
     return len(rows)
 
 
-def run_due(limit: int = 500) -> int:
-    """Run every due search; one failure does not stop the others."""
-    sent = 0
-    due = list(SavedSearch.objects.filter(is_active=True, next_run_at__lte=timezone.now(), user__is_active=True)
-               .order_by('next_run_at').values_list('pk', flat=True)[:limit])
-    if len(due) == limit:            # alerts are falling behind their frequency (MVP acceptance 5)
-        logger.warning('saved_search.backlog limit=%s', limit)
-    for pk in due:
-        try:
-            sent += bool(run(pk))
-        except Exception:
-            logger.exception('saved_search.failed id=%s', pk)
-            SavedSearch.objects.filter(pk=pk).update(next_run_at=timezone.now() + timedelta(hours=1))
-    return sent
+def run_due(limit: int = 500, budget_seconds: float | None = None) -> int:
+    """
+    Run every due search, ``limit`` at a time, until none is due or the time budget is spent
+    (KI-101: a fixed 500 per 15-minute beat let a backlog grow). One failure does not stop the
+    others. Each search is tried once per call: one skipped because another worker holds it, or
+    one that failed, is not retried in the same pass.
+    """
+    import time
+    budget = settings.SAVED_SEARCH_RUN_BUDGET_SECONDS if budget_seconds is None else budget_seconds
+    deadline = time.monotonic() + budget
+    sent, tried = 0, set()
+    while True:
+        due = list(SavedSearch.objects.filter(is_active=True, next_run_at__lte=timezone.now(), user__is_active=True)
+                   .exclude(pk__in=tried).order_by('next_run_at').values_list('pk', flat=True)[:limit])
+        if not due:
+            return sent
+        for pk in due:
+            if time.monotonic() >= deadline:
+                # Alerts are falling behind their frequency (MVP acceptance 5): add workers or raise the budget.
+                logger.warning('saved_search.backlog budget=%ss tried=%s', budget, len(tried))
+                return sent
+            tried.add(pk)
+            try:
+                sent += bool(run(pk))
+            except Exception:
+                logger.exception('saved_search.failed id=%s', pk)
+                SavedSearch.objects.filter(pk=pk).update(next_run_at=timezone.now() + timedelta(hours=1))

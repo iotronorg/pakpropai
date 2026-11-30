@@ -551,7 +551,7 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **No migration.** Search with duplicate collapsing no longer ranks every match (KI‑131): broad searches are faster, and results are unchanged.
 - **New optional setting:** `DB_CONN_MAX_AGE` (seconds a worker thread keeps its DB connection). Default 60, the same as before, so leave it unset under gunicorn. Under daphne/ASGI, set it to `0`.
 - **Owner decision before launch (KI‑132):** the web container runs daphne. It does not bound concurrent requests, and under overload it runs out of Postgres connections and returns 500s. Choose A (gthread for HTTP plus daphne for `/ws/`; recommended), B or C (see KI‑132).
-- **Capacity measured:** on 2 CPUs, gthread 2×8 meets both NFRs at 40 req/s and daphne at 30 req/s (`docs/runbooks/load-test.md`). Re-run the load test against staging-sized hardware before launch.
+- **Capacity measured:** on 2 CPUs, gthread 2×8 meets both NFRs up to 100 req/s (session 42; it was tested to 40 before) and daphne at 30 req/s (`docs/runbooks/load-test.md`). Re-run the load test against staging-sized hardware before launch.
 
 ## 75. Session-39 changes: web servers, Redis eviction, recovery targets (KI‑132, KI‑133, KI‑128, T‑6050, ADR‑075)
 - **No migration.**

@@ -741,3 +741,24 @@
    - Then: the KI‑101 saved-search limits (`apps/preferences/alerts.py` `run_due`), if the beta needs them.
 3. Owner: KI‑140, KI‑141, KI‑142, the KI‑101 blacklist line; checklist §80 (escrow 0009), §79, §78, §75, §76, §77, §72, §73; KI‑137 content owner; T‑2072 golden set.
 4. Local leftovers: unchanged (`rt-web`, `rt-ws`, `rt-load-db`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`).
+
+## Session 42 — 2026-11-30 (continued after "continue")
+- **NFR load re-run done:**
+  - Images were built from this tree: `docker/Dockerfile.web`, and `docker/Dockerfile.db` on the production base. The 100k load DB moved to the pgvector image without reseeding; `ai 0013` and `escrow 0009` were applied.
+  - Both NFRs are met up to **100 req/s on 2 CPUs** (search p95 254 ms, REST p95 116 ms, 0 failed). At 120 req/s it saturates at ~104 req/s and queues, with 0 errors.
+  - capacity.md now plans with ~25 req/s per cloud vCPU until staging measures.
+- **Found:** one bad 80 req/s run was macOS idle sleep on battery (151 s), not the app. It was confirmed with `pmset -g log` and repeated under `caffeinate -i`. A pytest run overlapping the first 20 req/s step was also re-run; there was no real difference.
+- **KI‑101 (ADR‑083):** `run_due` is time-budgeted (`SAVED_SEARCH_RUN_BUDGET_SECONDS`) instead of capped at 500 per beat. The rest of KI‑101 is product rules or the owner's.
+- **Tests:** 2882 passed, 1 skipped, 0 failed. **Not committed.**
+
+### Handoff → session 43 (supersedes the one above)
+1. `git status`: the owner committed session 41 as `632e485` during this session; session 42 is uncommitted. **Do not commit.** Session 42 changed `apps/preferences/alerts.py`, `config/settings/base.py`, `tests/test_mvp_listings_alerts.py`, `docs/runbooks/{load-test,capacity}.md`, the go-live checklist and the tracking docs.
+2. Dev: no dev-only backlog is left. Ask the owner, at the start, for:
+   - the launch server size, to set `postgres -c` options on the `db` service in `docker/docker-compose.prod.yml` (capacity.md table);
+   - whether to start M5 (Expansion: second market, partners; the PRD roadmap), which needs a milestone file and scope;
+   - decisions on KI‑140/141/142 and the KI‑101 blacklist line.
+3. Owner: as in DEVELOPMENT_STATUS "Next task".
+4. Local leftovers:
+   - New this session: images `realtron-web:s41` and `realtron-db:load`; container `rt-web-s41` (stopped); `rt-load-db` now runs `realtron-db:load` on the same volume; the old container is kept as `rt-load-db-old` (stopped).
+   - Older: `rt-web`, `rt-ws`, `rt-load-redis`, network `rt-load-net`, image `realtron-web:ki132`.
+   - Remove all of these with `docker rm -f rt-web rt-ws rt-web-s41 rt-load-db rt-load-db-old rt-load-redis && docker network rm rt-load-net && docker rmi realtron-web:ki132 realtron-web:s41 realtron-db:load`. That deletes the load DB's container but not its volume.

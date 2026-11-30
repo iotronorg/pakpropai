@@ -19,7 +19,7 @@ from apps.properties.search import PropertySearchService
 from apps.reports.models import Report
 from apps.whatsapp.discovery_engine import GeoContextResolver
 from apps.whatsapp.production_provisioner import SandboxDataMigrator
-from tests.factories import make_agent, make_client, make_developer, make_lead, make_org, make_property
+from tests.factories import make_agent, make_client, make_developer, make_lead, make_org, make_property, make_user
 from tests.test_api_key_security import _make_key
 from tests.test_preferences import CRIT, Base
 from tests.test_runtime import LOCMEM
@@ -196,4 +196,26 @@ class AlertFrequencyTest(Base):
         A.create(self.user, CRIT, frequency='daily')
         SavedSearch.objects.update(next_run_at=timezone.now() - timedelta(seconds=1))
         with self.assertLogs('apps.preferences.alerts', 'WARNING'):
+            self.assertEqual(A.run_due(budget_seconds=0), 0)      # no time left: logged, nothing run
+        self.assertTrue(SavedSearch.objects.filter(next_run_at__lte=timezone.now()).exists())
+
+    def test_more_than_one_batch_of_searches_runs_in_one_pass(self):
+        """KI-101: the per-query limit no longer caps a pass."""
+        others = [make_user(role='client') for _ in range(4)]
+        for u in [self.user, *others]:
+            A.create(u, CRIT, frequency='daily')
+        self.make('Fresh listing')
+        SavedSearch.objects.update(next_run_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(A.run_due(limit=2), 5)
+        self.assertFalse(SavedSearch.objects.filter(next_run_at__lte=timezone.now()).exists())
+
+    def test_a_search_held_elsewhere_or_failing_is_tried_once_per_pass(self):
+        A.create(self.user, CRIT, frequency='daily')
+        SavedSearch.objects.update(next_run_at=timezone.now() - timedelta(seconds=1))
+        with patch.object(A, 'run', return_value=0) as run:       # e.g. skipped: another worker holds it
             A.run_due(limit=1)
+        self.assertEqual(run.call_count, 1)
+        with patch.object(A, 'run', side_effect=RuntimeError('boom')) as run:
+            A.run_due(limit=1)
+        self.assertEqual(run.call_count, 1)
+        self.assertFalse(SavedSearch.objects.filter(next_run_at__lte=timezone.now()).exists())   # pushed 1 h

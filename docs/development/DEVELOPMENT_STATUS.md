@@ -1,10 +1,10 @@
 # Development Status
 
-_Last updated: 2026-11-30 (session 41; git commit subjects number sessions differently: `9b178a1` "session 81" is session 40 here)_
+_Last updated: 2026-11-30 (session 42; git commit subjects number sessions differently: `632e485` "session 82" is session 41 here)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 40 (`9b178a1`). **Uncommitted:** session 41 (KI‑104, KI‑101 two items, KI‑058 follow-ups, T‑4040d) |
+| Branch | `development`. The owner committed through session 41 (`632e485`, "session 82"). **Uncommitted:** session 42 |
 | Current milestone | **M6 — Production readiness** ([MILESTONE_06](milestones/MILESTONE_06_PRODUCTION_READINESS.md)): **code complete, 5 of 5 tasks**; owner items remain. M4 is done apart from owner-gated tasks (T‑4040, T‑4070, T‑4080, T‑4100) and T‑4090 (needs volume). M3 is done apart from owner work (T‑3080, T‑3110) and the release‑gated T‑3100c. M2 open only T‑2072 (owner) |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
@@ -13,8 +13,8 @@ _Last updated: 2026-11-30 (session 41; git commit subjects number sessions diffe
 | M4 progress | 6 of 10 tasks done + T‑4051 and T‑4040d. Rest owner-gated (T‑4070, T‑4080, T‑4100) or needs volume (T‑4090) |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
 | Test suite | Last full run (session 41, final): **2880 passed, 1 skipped, 0 failed**. No migration drift; `manage.py check` and bandit clean |
-| Last completed task | Session 41: **KI‑104** seller code stored as a keyed hash (ADR‑082, migration `escrow 0009`); **KI‑101** (two items) private sellers' contacts hidden on the legacy listing API, and deal locks only on visible listings; KI‑058 follow-ups (`check_release` ClamAV warning, `realtron_documents_rejected_total{reason}`); **T‑4040d** org-admin knowledge API (ADR‑081) |
-| Next task | **Dev (no owner input needed):** KI‑092 needs document verification wired first; KI‑110 waits for the web chat frontend; KI‑114 and KI‑121 need product rules. So the next dev item is re-running `load_tests/nfr.js` with an image built from this tree (session 40 follow-up), then M5 if defined, or the remaining saved-search limits in KI‑101. **Owner:** KI‑140 (seller confirm rule), KI‑141 (PDF library), KI‑142 (FAQ contacts masked), KI‑101 blacklist line; §80; §79; §78; §75; §76; §77; §72; §73; KI‑137; T‑2072 |
+| Last completed task | Session 42: **NFR load re-run** with images built from this tree. Both NFRs hold up to **100 req/s on 2 CPUs** (search p95 254 ms, REST p95 116 ms); it saturates at about 104 req/s and queues without errors (load-test.md, capacity.md). **KI‑101:** saved-search passes are time-budgeted (ADR‑083). Session 41: KI‑104, KI‑101 (two items), KI‑058 follow-ups, T‑4040d |
+| Next task | **Dev:** the dev backlog that needs no owner input is empty. The rest waits on the owner: KI‑092 (document verification), KI‑110 (web chat frontend), KI‑114 and KI‑121 (product rules). Next: the go-live checklist items the dev side can prepare, e.g. `postgres -c` settings in `docker/docker-compose.prod.yml` for the launch size (capacity.md, needs the owner's server size), or M5 once it is defined. **Owner:** KI‑140, KI‑141, KI‑142, KI‑101 (blacklist line and product rules), server size for Postgres settings, staging load test; checklist §80, §79, §78, §75, §76, §77, §72, §73; KI‑137; T‑2072 |
 
 ## Owner decisions (2026-11-30, session 40)
 - **KI‑136:** org **owners and admins** manage all organization listings. **KI‑112:** self-service deletion in **every market**. **KI‑127:** off-host backups to an **S3-compatible bucket**. **T‑4040:** **Gemini embeddings + pgvector**.

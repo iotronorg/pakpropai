@@ -66,3 +66,23 @@ Measured in process (`listing_search.execute`, 2 CPUs, the same 100k DB), median
 | `purpose=sale` (relevance, unchanged) | 278 ms | 264 ms |
 
 The k6 HTTP mix was not re-run this session. Re-run `load_tests/nfr.js` with an image built from this tree before launch.
+
+## Results (session 42, 2026-11-30): the image built from this tree
+Same setup as session 38: a laptop (arm64, **on battery**), web limited to 2 CPUs and 2 GB, gunicorn gthread 2×8 through the image's own entrypoint (`docker/Dockerfile.web`), and the 100k load DB on the **production database image** (`docker/Dockerfile.db`, Postgres 15.20 + pgvector). The data directory moved over unchanged, and `ai 0013` and `escrow 0009` were applied. 2-minute runs after a 20 s warm-up. p95 in ms.
+
+| Rate (req/s) | Search p95 | REST p95 | Search max | Failed | Dropped |
+|---|---|---|---|---|---|
+| 20 | 112 | 39 | 307 | 0 of 2,405 | 0 |
+| 30 | 121 | 30 | 299 | 0 | 0 |
+| 40 | 113 | 31 | 332 | 0 of 4,806 | 0 |
+| 60 | 127 | 34 | 432 | 0 of 7,206 | 0 |
+| 80 | 168 | 57 | 398 | 0 of 9,606 | 0 |
+| **100** | **254** | **116** | 520 | 0 of 12,006 | 0 |
+| 120 | ~10,000 | ~10,000 | — | 0 of 13,518 | **886** (saturated at ~104 req/s; requests queue, none fail) |
+
+**Capacity:** about 100 req/s on 2 CPUs within both NFRs; session 39 tested only up to 40. Overload queues and does not error (KI‑132 is working as intended). See capacity.md for planning per vCPU.
+
+**Lessons for the next run:**
+- **Prevent sleep.** The first 80 req/s attempt showed one 2 min 28 s request and one `EOF`. The cause was macOS idle sleep for 151 s on battery (`pmset -g log`: "Entering Sleep state due to 'Idle Sleep'"), which froze every container. Run k6 under `caffeinate -i`, and on a server check the host's own logs before you suspect the app.
+- **Nothing else on the machine.** A pytest run during a k6 step competes for the same cores. The 20 req/s step was re-run on a quiet machine (115 → 112 ms, no real difference here).
+- **Use `docker/Dockerfile.web`.** The root `Dockerfile` runs `runserver` and does not represent production.

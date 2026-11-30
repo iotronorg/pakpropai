@@ -42,7 +42,7 @@ If the owner lowers the RPO, add point-in-time recovery. Postgres ships its writ
 
 The HTTPS proxy routes `/ws/` to `WS_PORT` and everything else to `WEB_PORT` (deploy.md step 1).
 
-**Measured (load-test.md, 100k listings, `web` limited to 2 CPUs, Postgres on other cores):** 2 × 8 meets both NFRs at 40 req/s (search p95 143 ms, REST p95 31 ms). About **20 req/s per web CPU** on the NFR mix. Each gunicorn worker uses about 130 MB of resident memory.
+**Measured (load-test.md, 100k listings, `web` limited to 2 CPUs, Postgres on other cores; session 42):** 2 × 8 meets both NFRs up to **100 req/s** (search p95 254 ms, REST p95 116 ms) and saturates at about 104 req/s. Above that, requests queue (p95 about 10 s) and do not fail. That is about **50 req/s per web CPU** on the NFR mix, measured on laptop cores (Apple silicon). Cloud vCPUs are often slower per core, so plan with **about 25 req/s per vCPU** until the staging run measures the real server. (Session 39's "40 req/s" was the highest rate tested, not a ceiling.) Each gunicorn worker uses about 130 MB of resident memory.
 
 **AI chat turns hold a thread.** A web chat turn (`POST …/conversations/{id}/messages/`, streamed or not) keeps its thread for the whole model call, which is up to 8 s at p95 and 30 s at most (`AI_TIMEOUT_S`). With 16 threads, 8 turns at once leave half the capacity for everything else. The `ai_query` throttle (10/min per person) limits one person, not a crowd. The threads mostly wait on the network, so if chat traffic grows, raise `GUNICORN_THREADS` (16 or 24) before adding workers. Watch `realtron_ai_request_duration_seconds` and the web p95 together.
 
@@ -52,8 +52,8 @@ Everything (Postgres, Redis, web, ws, two Celery workers, beat, the monitoring s
 
 | Host | `GUNICORN_WORKERS` × `THREADS` | Expected capacity at the NFR mix | Celery `worker` / `worker-hr` | Postgres settings |
 |---|---|---|---|---|
-| 4 vCPU, 8 GB (launch) | 2 × 8 | about 40 req/s (measured equivalent) | 4 / 2 (compose default) | `shared_buffers=2GB`, `effective_cache_size=6GB`, `work_mem=16MB`, `max_connections=100` |
-| 8 vCPU, 16 GB | 4 × 8 | about 80 req/s (estimate: re-measure) | 6 / 2 | `shared_buffers=4GB`, `effective_cache_size=12GB`, `work_mem=16MB`, `max_connections=150` |
+| 4 vCPU, 8 GB (launch) | 2 × 8 | about 50 req/s planned (100 req/s measured on 2 laptop cores; confirm on staging) | 4 / 2 (compose default) | `shared_buffers=2GB`, `effective_cache_size=6GB`, `work_mem=16MB`, `max_connections=100` |
+| 8 vCPU, 16 GB | 4 × 8 | about 100 req/s planned (estimate: re-measure) | 6 / 2 | `shared_buffers=4GB`, `effective_cache_size=12GB`, `work_mem=16MB`, `max_connections=150` |
 | Above that | Move Postgres to its own server (or a managed one), then run more `web` replicas behind the proxy | — | — | PgBouncer (below) |
 
 - Workers ≈ the CPUs given to `web` (the GIL limits one process to one core). Threads cover waiting on Postgres, Redis and the model.

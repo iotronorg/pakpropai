@@ -278,6 +278,10 @@ DATA_REQUEST_SLA_DAYS = env.int('DATA_REQUEST_SLA_DAYS', default=30)     # expor
 # T-2014: hours moderators have to decide
 MODERATION_SLA_HOURS = env.int('MODERATION_SLA_HOURS', default=24)
 
+# KI-101: one saved-search pass works through due searches for at most this long (under the
+# 15-minute beat interval, so passes rarely overlap; they are safe if they do: skip_locked).
+SAVED_SEARCH_RUN_BUDGET_SECONDS = env.int('SAVED_SEARCH_RUN_BUDGET_SECONDS', default=600)
+
 # T-2041: FX rates older than this are not used for approximate conversion
 FX_MAX_AGE_DAYS = env.int('FX_MAX_AGE_DAYS', default=7)
 

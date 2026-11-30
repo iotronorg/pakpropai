@@ -855,3 +855,15 @@
 - **Found by the first full run (14 failures, fixed):**
   - Deal-lock fixtures in `test_deal_lock`, `test_compliance_views`, `test_sepa_payments` and `test_stripe_deal_lock` locked sandbox listings (platform demo or sandbox-org listings), which the KI‑101 change now correctly refuses. They now use the new `tests/factories.make_live_property`.
   - `test_form_masking`: the knowledge view had its own parser list without the masked form parsers (KI‑094). It now uses the defaults. A file's text is PII-masked like a JSON `text` field (`_mask_like_a_body`), and a new test checks both give the same result.
+
+## Session 42: NFR load re-run, KI‑101 saved-search passes
+- **Load re-run (session 40 follow-up):**
+  - `realtron-web:s41` was built from `docker/Dockerfile.web`. The root `Dockerfile`, tried first, runs `runserver`.
+  - `realtron-db:load` was built from `docker/Dockerfile.db` (production base).
+  - The 100k load DB moved to that image on its existing volume: 100,000 listings, 84,988 published, pgvector 0.8.0. `ai 0013` and `escrow 0009` were applied.
+  - k6 `nfr.js` ran at 20–120 req/s. Results are in `docs/runbooks/load-test.md` (session 42); capacity planning is updated in `capacity.md`, ADR‑074 and the go-live checklist ("Capacity measured").
+  - Found during the run: a 151 s macOS idle sleep on battery produced one 2 min 28 s request and one `EOF`. It was confirmed with `pmset -g log` and the 149 s gap in the server log. The run was repeated under `caffeinate -i`.
+- **KI‑101 (ADR‑083):**
+  - `apps/preferences/alerts.py` `run_due(limit, budget_seconds)` loops batches with a per-pass `tried` set.
+  - New setting `SAVED_SEARCH_RUN_BUDGET_SECONDS` (600).
+  - `tests/test_mvp_listings_alerts.py`: the backlog test now uses `budget_seconds=0`, plus 2 new tests (several batches in one pass; a held or failing search is tried once).
