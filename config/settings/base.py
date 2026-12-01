@@ -561,6 +561,10 @@ CELERY_BEAT_SCHEDULE = {
         'task':     'apps.moderation.tasks.notify_overdue_moderation',
         'schedule': 3600,
     },
+    'review-unchecked-images': {
+        'task':     'apps.moderation.tasks.review_unchecked_images',
+        'schedule': crontab(hour=2, minute=20),                  # daily sweep (KI-086)
+    },
     'import-osm-pois': {
         'task':     'apps.geo.tasks.import_osm_pois',
         'schedule': crontab(hour=1, minute=40, day_of_week=0),   # weekly (T-4080)

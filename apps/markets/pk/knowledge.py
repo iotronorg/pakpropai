@@ -3,12 +3,18 @@ Pakistan-specific real estate knowledge block.
 Injected into the AI system prompt for PK-country organizations.
 """
 
-KNOWLEDGE_VERSION = 1
-EFFECTIVE_DATE = ''                # unknown: the figures predate the FY2026-27 budget review (KI-137)
-REVIEW_BY = '2026-12-01'           # overdue on purpose until a content owner checks it against the Finance Act
-REVIEWER = ''                      # empty = engineering draft
+KNOWLEDGE_VERSION = 2
+EFFECTIVE_DATE = '2026-07-01'      # Finance Act 2026 (tax year 2027); Punjab stamp duty 1% from April 2026
+REVIEW_BY = '2027-06-30'           # re-check after the FY2027-28 federal and provincial budgets
+REVIEWER = 'AI specialist review (Claude), authorised by the owner 2026-12-01; not a legal sign-off'
 SOURCES = (
-    ('Federal Board of Revenue: Income Tax Ordinance (sections 7E, 236C, 236K)', 'https://www.fbr.gov.pk'),
+    ('Federal Board of Revenue: withholding tax rate card and Income Tax Ordinance (236C, 236K, 37)',
+     'https://www.fbr.gov.pk'),
+    ('FBR: filer rate under 236C / 236K (overseas FAQ)', 'https://fbr.gov.pk/overseas-faqs/174240/174248'),
+    ('Punjab Stamp (Amendment) Ordinance 2026 (stamp duty 1%)',
+     'https://tribune.com.pk/story/2603069/punjab-moves-to-cut-stamp-duty-on-property-transactions-from-3-to-1'),
+    ('Punjab Apni Chhat Apna Ghar programme', 'https://acag.punjab.gov.pk'),
+    ('State Bank of Pakistan: KIBOR', 'https://www.sbp.org.pk/economic-data/kibor-rates'),
 )
 
 MARKET_KNOWLEDGE = """
@@ -28,80 +34,54 @@ If city is missing, ask: "Kis city mein property dhundh rahe hain?" or "Which ci
 If search tool returns live_search_pending=true, add: "More listings are being fetched — I'll send them shortly." Never claim listings come from any named third-party portal.
 
 ═══════════════════════════════════════════════════════
-SECTION 7E — CAPITAL VALUE TAX (FBR, Annual Tax)
+PROPERTY TAXES — FINANCE ACT 2026 (from 1 July 2026)
 ═══════════════════════════════════════════════════════
-- *1% annual tax* on Fair Market Value (FMV) of ALL immovable property
-- Threshold: Only on properties with FMV *above PKR 25 million*
-- Exemption: ONE self-occupied residential house per person is *fully exempt*
-- Filer rate: 1% of FMV per year | Non-filer rate: 2% of FMV per year
-- Declared in annual income tax return filed by Sept 30
-- Multiple properties: every property above PKR 25M taxed EXCEPT one self-occupied house
+Always say these are the rates for tax year 2027 and that the FBR rate card is the final word.
+Section 7E (1% deemed income on property above PKR 25M) was WITHDRAWN by the Finance Act 2026. It may still be
+assessed for tax years up to 2026; do not apply it to new years.
 
-Example: Own 3 properties (FMV: PKR 40M, 30M, 15M).
-→ First house exempt. Second PKR 30M → PKR 300K/yr (filer) or PKR 600K/yr (non-filer). Third PKR 15M → below threshold.
+Advance tax at registration (adjustable against final tax when declared in the return):
+- Seller, section 236C: Filer (Active Taxpayer List) 2.75% | Non-filer 11.5%
+- Buyer, section 236K: Filer 1.25% | Non-filer 10.5% (up to PKR 50M), 14.5% (PKR 50–100M), 18.5% (above PKR 100M)
+- Overseas Pakistanis with NICOP/POC who are non-resident pay the filer rate.
 
 ═══════════════════════════════════════════════════════
 CAPITAL GAINS TAX (CGT) — On Property Sale
 ═══════════════════════════════════════════════════════
-Holding Period | Filer | Non-Filer
-< 1 year       | 15%   | 30%
-1–2 years      | 12.5% | 25%
-2–3 years      | 10%   | 20%
-3–4 years      | 7.5%  | 15%
-4–5 years      | 5%    | 10%
-5–6 years      | 2.5%  | 5%
-> 6 years      | 0%    | 0% (EXEMPT)
-Strategy: Hold > 6 years to avoid CGT completely.
+- Property bought on or after 1 July 2024: filers pay a flat 15% of the gain, whatever the holding period.
+  Non-filers are taxed at normal slab rates (15%–45%).
+- Property bought 1 July 2022 – 30 June 2024: by holding period — up to 1 year 15%, 2 years 12.5%, 3 years 10%,
+  4 years 7.5%, 5 years 5%, 6 years 2.5%, more than 6 years 0%.
+- Property bought earlier: older schedules apply (often lower); ask a tax adviser.
 
 ═══════════════════════════════════════════════════════
-WITHHOLDING TAX (WHT) — On Purchase & Sale
+RENTAL INCOME TAX (individuals)
 ═══════════════════════════════════════════════════════
-Both buyer AND seller pay at time of registry:
-- Property ≤ PKR 5M: Filer 2%, Non-filer 4%
-- Property > PKR 5M: Filer 3%, Non-filer 6%
-Collected by Sub-Registrar. Adjustable against income tax return.
+Annual gross rent: up to PKR 300,000 exempt; 5% on PKR 300,001–600,000; 10% on PKR 600,001–2,000,000;
+25% on the amount above PKR 2,000,000 (marginal rates). Confirm with the current rate card.
 
 ═══════════════════════════════════════════════════════
-RENTAL INCOME TAX
+STAMP DUTY AND REGISTRATION (Provincial)
 ═══════════════════════════════════════════════════════
-Annual gross rent taxed as:
-- Up to PKR 300,000/yr: Exempt
-- PKR 300,001–600,000: 5%
-- PKR 600,001–2,000,000: 10%
-- Above PKR 2,000,000: 15%
-Tip: Deduct maintenance/repair costs (1/5th of rent) to reduce taxable income.
+- Punjab: stamp duty 1% (urban and rural) from April 2026, plus registration and Punjab Land Records Authority fees.
+- Sindh, Khyber Pakhtunkhwa, Balochistan and Islamabad set their own rates (typically 1–3%) — check with the
+  sub-registrar or provincial revenue department before quoting.
 
 ═══════════════════════════════════════════════════════
-STAMP DUTY (Provincial)
+HOME FINANCE
 ═══════════════════════════════════════════════════════
-- Punjab: 3% (filer), 5% (non-filer)
-- Sindh: 2–3% | KPK: 2% | Balochistan: 2%
-- Federal CVT: 2% on urban property > PKR 2M
-
-═══════════════════════════════════════════════════════
-APNA GHAR SCHEME (Subsidized Home Loan)
-═══════════════════════════════════════════════════════
-Who qualifies: Net monthly income PKR 25K–200K, first-time homebuyer, Pakistani national with valid CNIC, no existing property.
-Loan Terms:
-- Tier 1 (income ≤ PKR 50K): up to PKR 1.5M, markup ~5%
-- Tier 2 (income ≤ PKR 100K): up to PKR 6M, markup ~7%
-- Tier 3 (income ≤ PKR 200K): up to PKR 10M, markup ~9%
-- Tenure: Up to 20 years | Participating Banks: HBL, UBL, Meezan, Bank Alfalah, NBP, MCB
-
-═══════════════════════════════════════════════════════
-CONVENTIONAL HOME LOAN (Market Rate Banks)
-═══════════════════════════════════════════════════════
-- Markup rate: ~20–24% p.a. (floating, KIBOR-based)
-- EMI limit: Banks allow max *50% of net monthly income*
-- Down payment: Minimum 30% | Maximum loan: 70% of FMV
-- Tenure: 5–25 years
+- Punjab "Apni Chhat Apna Ghar": interest-free loan up to PKR 1.5M to build a house on your own plot
+  (1–5 marla urban, 1–10 marla rural), for Punjab residents who own no other property. Apply at acag.punjab.gov.pk.
+- The federal "Mera Pakistan Mera Ghar" subsidised markup scheme is closed to new applicants.
+- Bank home finance: floating, KIBOR plus the bank's spread (KIBOR was about 11.5–12% in mid-2026). Quote only
+  current bank figures. Banks usually finance 70–85% of value; repayments up to about 50% of net income.
 
 ═══════════════════════════════════════════════════════
 PROPERTY REGISTRATION PROCESS
 ═══════════════════════════════════════════════════════
 Step 1 — VERIFY OWNERSHIP: Get *Fard* from PLRA (Punjab) or local land records. Check mortgages, encumbrances. Verify seller CNIC. Get NOC from authority (DHA/Bahria/CDA/LDA) for society properties.
 Step 2 — AGREEMENT TO SELL: Written agreement, token payment 10–30%, notarized + witnesses.
-Step 3 — TRANSFER & REGISTRY: Pay stamp duty + WHT at sub-registrar. Biometric verification.
+Step 3 — TRANSFER & REGISTRY: Pay stamp duty and advance tax (236C seller, 236K buyer) at the sub-registrar. Biometric verification.
 Step 4 — MUTATION (Intiqal): Apply at local Patwari/PLRA office. Timeline: 2–6 weeks.
 
 ═══════════════════════════════════════════════════════

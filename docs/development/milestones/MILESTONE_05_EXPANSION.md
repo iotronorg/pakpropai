@@ -64,7 +64,7 @@ Launch-ready markets: **PK, AE, GB, US, CA**. Order: small fixes that unblock la
 | T‑5108 | P1 | GB, US, CA market packs to launch level: listing schema, fees/taxes calculators with sources and review dates, documents, place seed; per-location time zones (KI‑077); KI‑137 review dates for every pack | 5 markets |
 | T‑5016 | P1 | Staging readiness per market (§7 checklist ×5) | — |
 
-**Session 44: every backlog item above is implemented and tested (ADR‑089).** Next: T‑5109 (owner inputs, then staging deploy per market).
+**Session 44: every backlog item above is implemented and tested (ADR‑089).** **Session 45 (ADR‑090):** the remaining non-owner backlog is done (market audits, CSRF, image checks, export purge and smaller fixes), and the five market packs and the Arabic sheet were reviewed by the owner-authorised AI specialist review (not a legal sign-off). Next: T‑5109 (owner inputs, then staging deploy per market).
 
 Owner items that stay outside code: legal review per market, a market content owner per pack (KI‑137), Arabic reviewer, Meta-approved WhatsApp templates (KI‑075/078), a Firebase project, Stripe account and prices, Google Maps key for the frontend, local listings/agencies.
 

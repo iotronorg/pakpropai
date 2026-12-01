@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS properties_propert_f38ecc_idx ON properties (property
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('properties', '0053_arabic_search_fold'),
+        ('properties', '0054_image_content_checks'),
     ]
 
     operations = [

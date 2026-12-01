@@ -308,6 +308,16 @@ def check_django_deploy() -> list[Finding]:
     return out
 
 
+def check_third_party_data() -> list[Finding]:
+    """KI-084: old export files left at Cloudinary."""
+    from apps.compliance.management.commands.purge_cloudinary_exports import cloudinary_exports
+    n = len(cloudinary_exports())
+    if n:
+        return [Finding(WARN, 'data.cloudinary_exports',
+                        f'{n} old data-export files are still at Cloudinary; run purge_cloudinary_exports --apply.')]
+    return [Finding(OK, 'data.cloudinary_exports', 'no export files at Cloudinary')]
+
+
 def run_checks(environment: str | None = None) -> list[Finding]:
     environment = (environment or getattr(settings, 'ENVIRONMENT', '') or '').strip().lower()
     groups = (
@@ -316,6 +326,7 @@ def run_checks(environment: str | None = None) -> list[Finding]:
         ('dormant', check_dormant_modules),
         ('db', check_migrations),
         ('django', check_django_deploy),
+        ('data', check_third_party_data),
     )
     findings = []
     for name, run in groups:

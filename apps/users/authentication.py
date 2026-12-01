@@ -32,25 +32,35 @@ class JWTCookieOrHeaderAuthentication(JWTAuthentication):
             try:
                 validated_token = self.get_validated_token(raw_token.encode())
                 user = self.get_user(validated_token)
-                self._enforce_csrf(request)
-                return user, validated_token
             except exceptions.AuthenticationFailed:
                 raise
-            except Exception:
-                pass
+            except Exception:                                 # malformed cookie: try the header instead
+                return super().authenticate(request)
+            self._enforce_csrf(request)                       # KI-057: a failure is a 403, never swallowed
+            return user, validated_token
         return super().authenticate(request)
+
+    @staticmethod
+    def _enforce_csrf(request):
+        """Raise PermissionDenied if the CSRF check fails (as DRF's SessionAuthentication does).
+
+        The middleware gets the Django ``HttpRequest`` (KI-057), so its safe-method rules and the test
+        client's ``_dont_enforce_csrf_checks`` apply as for any Django view.
+        """
+        from django.middleware.csrf import CsrfViewMiddleware
+
+        class _Check(CsrfViewMiddleware):
+            def _reject(self, request, reason):
+                return reason
+
+        django_request = getattr(request, '_request', request)
+        check = _Check(get_response=lambda r: None)
+        check.process_request(django_request)
+        reason = check.process_view(django_request, None, (), {})
+        if reason:
+            raise exceptions.PermissionDenied(f'CSRF Failed: {reason}')
 
 
 class MfaLenientAuthentication(JWTCookieOrHeaderAuthentication):
     """For MFA enrolment endpoints: a token lacking the second factor counts as anonymous."""
     mfa_strict = False
-
-    @staticmethod
-    def _enforce_csrf(request):
-        """Raise PermissionDenied if the CSRF check fails."""
-        from django.middleware.csrf import CsrfViewMiddleware
-        middleware = CsrfViewMiddleware(get_response=lambda r: None)
-        middleware.process_request(request)
-        response = middleware.process_view(request, None, (), {})
-        if response:
-            raise exceptions.PermissionDenied("CSRF check failed.")

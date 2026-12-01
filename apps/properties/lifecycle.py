@@ -158,6 +158,9 @@ def publish_problems(prop) -> dict:
         out['city'] = 'Required to publish.'
     if not (prop.location or '').strip() and not prop.location_ref_id:
         out['location'] = 'Required to publish.'
+    if (prop.purpose == 'rent_long' and prop.price is not None and not prop.price_on_request
+            and prop.price_type not in ('per_month', 'per_year')):
+        out['price_type'] = 'A long-term rent must be per month or per year.'     # KI-069
     from apps.markets.licensing import problems as licence_problems   # T-5014 (per-market flag)
     out.update(licence_problems(prop))
     return out

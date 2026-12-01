@@ -60,6 +60,8 @@ def batch_verdicts(results: list, country: str | None = None) -> dict:
         return {}
 
 
-def ocr_document(image_bytes: bytes, mime_type: str = 'image/jpeg', country: str | None = None) -> str:
+def ocr_document(image_bytes: bytes, mime_type: str = 'image/jpeg', country: str | None = None,
+                 organization=None, user=None) -> str:
     """OCR a property document image. Returns raw text or JSON string."""
-    return llm.vision('document.ocr', image_bytes, mime_type, country=country).text
+    return llm.vision('document.ocr', image_bytes, mime_type, country=country, organization=organization,
+                      user=user).text

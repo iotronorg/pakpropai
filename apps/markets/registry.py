@@ -24,7 +24,7 @@ MARKET_REGISTRY: dict[str, MarketConfig] = {
         country='PK', currency='PKR', currency_sym='₨',
         size_unit='marla', sqft_per_unit=272.25,
         language='ur',
-        tax_system='Pakistan FBR (Section 7E CVT, CGT, WHT, Stamp Duty)',
+        tax_system='Pakistan FBR (advance tax 236C/236K, CGT, provincial stamp duty)',
         price_fmt='crore / lakh  (1 crore = PKR 10,000,000 ; 1 lakh = PKR 100,000)',
         timezone='Asia/Karachi', name='Pakistan',
     ),

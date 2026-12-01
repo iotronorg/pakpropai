@@ -13,8 +13,9 @@ def calculate_7e_tax(
 ) -> dict:
     """
     Calculate property tax for a given country.
-    Call this when user asks about annual property tax, Section 7E, FBR tax,
-    filer vs non-filer rates, DLD fees (UAE), SDLT (UK), or property tax (US).
+    Call this when user asks about property taxes, FBR advance tax (236C seller / 236K buyer),
+    Section 7E (withdrawn from tax year 2027 — the tool returns 0), filer vs non-filer rates,
+    DLD fees (UAE), SDLT (UK), land transfer tax (CA), or property tax (US).
 
     Args:
         fmv_pkr: Fair Market Value in local currency
@@ -45,6 +46,7 @@ def calculate_7e_tax(
         'exemption_reason':              result.exemption_reason,
         'advice':                        result.advice,
         'notes':                         result.notes,
+        'raw':                           result.raw,
         # PK backward-compat aliases (existing callers that read *_pkr keys)
         'fmv_pkr':                       fmv_pkr,
         'tax_7e_annual_pkr':             result.annual_tax,

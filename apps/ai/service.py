@@ -957,7 +957,11 @@ class AIServiceManager:
 
             wht = result.get('withholding_tax', 0)
             if wht:
-                lines.append(f'*Withholding Tax:* {sym} {wht:,}')
+                label = 'Seller advance tax (236C)' if tax_input.country == 'PK' else 'Withholding Tax'
+                lines.append(f'*{label}:* {sym} {wht:,}')
+            buyer_wht = (result.get('raw') or {}).get('buyer_withholding', 0)
+            if buyer_wht:
+                lines.append(f'*Buyer advance tax (236K):* {sym} {buyer_wht:,}')
 
         if result.get('advice'):
             lines += ['', result['advice']]
@@ -1074,11 +1078,15 @@ class AIServiceManager:
     @staticmethod
     def _log_interaction(user, intent, message: str, reply: str,
                          response_ms: int, direct: bool):
+        # KI-020: a model call already wrote its own row (agent._log / llm.complete, with real tokens);
+        # this row is only for turns answered without a model (direct route or cache).
+        if not direct:
+            return
         try:
             from apps.ai.models import AIInteraction
             AIInteraction.objects.create(
                 user=user,
-                interaction_type='intent_classify',
+                interaction_type='chat',
                 model_used='direct_route' if direct else 'llm',
                 response_ms=response_ms,
                 input_data={

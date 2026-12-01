@@ -622,3 +622,13 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **Behaviour:** an OCR reading no longer passes a verification; staff confirm or reject it (`POST /verification/documents/<id>/review/`). The prompt has no static tax/fee facts while `get_market_info` is on. GB stamp duty uses the April 2025 bands.
 - **API (additive):** `lister.licences`, `nearby` on public listing detail, `near` search filter, `/me/preferences/activity/`, `/notifications/devices/`, `push_enabled` preference, `/viewings/<id>/calendar.ics`, invoice terms in the PK checkout answer, `organization.license_number`, review fields on document scans.
 - **Before launch:** `python manage.py seed_staging --market all` on staging, then `check_release --market all --strict`; every `content.market_pack.*` warning needs a named content owner (KI‑137); the Arabic sheet (`docs/reviews/arabic_review_sheet.csv`) back from the reviewer.
+
+## 83. Session-45 changes: non-owner backlog and AI specialist reviews (ADR‑090)
+- [ ] Migrations: `properties 0054_image_content_checks`, `ai 0014_image_content_checks`, `markets 0007_pk_tax_system_fa2026`, `locations 0007_arabic_alias_review` (all additive or data-only).
+- [ ] The staged contract migrations are now `0055_drop_listing_v1_columns` and `0056_drop_prop_fts_gin` (renumbered; still release-gated, T‑1070g‑2).
+- [ ] New beat task `review-unchecked-images` (02:20) — needs a vision provider; without one images stay unchecked (no failure).
+- [ ] Run once in production: `manage.py purge_cloudinary_exports` (dry run) then `--apply` (KI‑084); `manage.py queue_unreviewed_listings` (KI‑086).
+- [ ] Re-ingest the reviewed market packs: `manage.py ingest_knowledge --market-packs` (runbook `knowledge.md`).
+- [ ] Behaviour change: cookie-authenticated unsafe requests without a valid CSRF token now get **403** `CSRF Failed` (were 401). Web client must send `X-CSRFToken`.
+- [ ] Pakistan figures now follow the Finance Act 2026 (no 7E annual tax; 236C/236K advance tax; Punjab stamp duty 1%). Confirm the FBR rate card; override any rate with `SystemConfig` keys `fbr_236c_*`, `fbr_236k_*`, `fbr_cgt_new_filer_rate`.
+- [ ] Market packs and the Arabic sheet carry an **AI specialist review** label, not a legal sign-off: the legal review (§ owner items) is still required before launch.

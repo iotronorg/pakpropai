@@ -43,6 +43,13 @@ def _download_report(url: str) -> bytes:
 logger = logging.getLogger(__name__)
 
 
+def _org_market(org, currency: str) -> str:
+    """The organisation's market when the audit is in its currency; otherwise the currency decides."""
+    from apps.markets.registry import MARKET_REGISTRY
+    cfg = MARKET_REGISTRY.get((getattr(org, 'country', '') or '').upper())
+    return cfg.country if cfg and cfg.currency == (currency or '').upper() else ''
+
+
 @shared_task(bind=True, max_retries=0, queue='high-resource')
 def generate_audit_pdf_task(self, audit_id: int, org_id: str) -> None:
     """
@@ -53,6 +60,7 @@ def generate_audit_pdf_task(self, audit_id: int, org_id: str) -> None:
     """
     from apps.audit.gateway import AuditMediaGateway
     from apps.audit.pdf import OrgBrandContext, generate_audit_pdf_bytes
+    from apps.audit.markets import SQM_PER_UNIT
     from apps.audit.services import AuditEngine
     from apps.organizations.models import Organization
 
@@ -73,10 +81,12 @@ def generate_audit_pdf_task(self, audit_id: int, org_id: str) -> None:
             property_type=audit.property_type,
             estimated_value=int(audit.estimated_value),
             value_currency=audit.currency,
-            area_sqm=float(audit.area_size) if audit.area_size else None,
+            area_sqm=(float(audit.area_size) * SQM_PER_UNIT.get(audit.area_unit or 'sqm', 1.0)
+                      if audit.area_size else None),          # area_size is in area_unit (KI-045)
             owner_name=audit.owner_name,
             description=audit.description,
             phone=audit.phone,
+            country=_org_market(org, audit.currency),
         )
 
         brand = OrgBrandContext(

@@ -182,8 +182,8 @@ class PromptRegistryTest(TestCase):
 
     def test_market_vars_and_fragments(self):
         from apps.ai.knowledge import get_market_knowledge
-        self.assertIn('SECTION 7E', get_market_knowledge('PK'))
-        self.assertNotIn('SECTION 7E', get_market_knowledge('AE'))
+        self.assertIn('236C', get_market_knowledge('PK'))
+        self.assertNotIn('236C', get_market_knowledge('AE'))
         self.assertEqual(get_market_knowledge('UK'), get_market_knowledge('GB'))
         v = P.market_vars('PK')
         self.assertEqual((v['currency'], v['area_unit']), ('PKR', 'marla'))

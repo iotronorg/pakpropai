@@ -65,8 +65,18 @@ class PackTest(TestCase):
                 self.assertNotIn('2024 rates', mod.MARKET_KNOWLEDGE)
 
     def test_release_check_flags_unreviewed_packs(self):
+        from unittest.mock import patch
         codes = {f.code for f in rc.check_settings('production')}
-        self.assertTrue({f'content.market_pack.{cc.upper()}' for cc in PACKS} <= codes)
+        self.assertFalse({f'content.market_pack.{cc.upper()}' for cc in PACKS} & codes)   # all reviewed (s45)
+        with patch('apps.markets.ae.knowledge.REVIEWER', ''):
+            codes = {f.code for f in rc.check_settings('production')}
+        self.assertIn('content.market_pack.AE', codes)
+
+    def test_reviews_are_labelled_honestly(self):
+        for cc in PACKS:
+            mod = importlib.import_module(f'apps.markets.{cc}.knowledge')
+            with self.subTest(cc):
+                self.assertIn('not a legal sign-off', mod.REVIEWER)
 
 
 class TimezoneTest(TestCase):
@@ -117,4 +127,19 @@ class ArabicReviewSheetTest(SimpleTestCase):
         areas = [r['area'] for r in rows]
         self.assertEqual(sum(a.startswith('eval:') for a in areas), 43)
         self.assertIn('دبي مارينا', [r['arabic_text'] for r in rows])
-        self.assertTrue(all(r['reviewer_ok (yes/no)'] == '' for r in rows))
+        self.assertTrue(all(r['reviewer_ok (yes/no)'] in ('yes', 'no') for r in rows))      # every row reviewed
+        self.assertTrue(all('not a native-speaker' in r['reviewed_by'] for r in rows))
+        allow = next(r for r in rows if r['case_id'] == 'ar-allow-01')
+        self.assertIn('answer this normally', allow['what_the_system_does'])
+        self.assertIn('بزنس باي', [r['arabic_text'] for r in rows])
+
+    def test_blank_without_review_file(self):
+        import csv
+        import tempfile
+        from io import StringIO
+
+        from django.core.management import call_command
+        with tempfile.TemporaryDirectory() as d:
+            call_command('arabic_review_sheet', '--out', f'{d}/s.csv', '--review', f'{d}/none.json', stdout=StringIO())
+            with open(f'{d}/s.csv', encoding='utf-8-sig') as f:
+                self.assertTrue(all(r['reviewer_ok (yes/no)'] == '' for r in csv.DictReader(f)))

@@ -402,7 +402,7 @@ class MarketKnowledgeRoutingTest(TestCase):
     def test_pk_market_knowledge_contains_fbr_content(self):
         from apps.ai.knowledge import get_market_knowledge
         pk = get_market_knowledge('PK')
-        self.assertIn('SECTION 7E', pk)   # heading is uppercase in pk/knowledge.py
+        self.assertIn('236C', pk)   # advance-tax section (7E withdrawn, FA 2026)
         self.assertIn('FBR', pk)
         self.assertIn('marla', pk.lower())
         self.assertIn('Urdu', pk)
@@ -444,7 +444,7 @@ class MarketKnowledgeRoutingTest(TestCase):
         block = DynamicContextBuilder._market_block('PK')
         self.assertIn('PKR', block)
         self.assertIn('get_market_info', block)
-        self.assertNotIn('SECTION 7E', block)
+        self.assertNotIn('236C', block)
         self.assertNotIn('DLD', DynamicContextBuilder._market_block('AE'))
 
     def test_dynamic_context_injects_pk_knowledge_for_pk_org(self):
@@ -452,7 +452,7 @@ class MarketKnowledgeRoutingTest(TestCase):
         from apps.ai.context import DynamicContextBuilder
         with mock.patch('apps.ai.context._market_tool_enabled', return_value=False):
             block = DynamicContextBuilder._market_block('PK')
-        self.assertIn('SECTION 7E', block)   # heading is uppercase in pk/knowledge.py
+        self.assertIn('236C', block)   # PK pack (7E withdrawn, FA 2026)
         self.assertIn('PKR', block)
 
     def test_dynamic_context_injects_ae_knowledge_for_ae_org(self):
@@ -462,7 +462,7 @@ class MarketKnowledgeRoutingTest(TestCase):
             block = DynamicContextBuilder._market_block('AE')
         self.assertIn('DLD', block)
         self.assertIn('AED', block)
-        self.assertNotIn('Section 7E', block)
+        self.assertNotIn('236C', block)
         self.assertNotIn('marla', block.lower())
 
     def test_dynamic_context_pk_block_has_no_urdu_in_config_section(self):

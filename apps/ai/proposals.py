@@ -60,9 +60,11 @@ def _connect_to_agent(a: dict):
 def _generate_property_audit(a: dict):
     kind = a.get('property_type') or 'residential'
     lines = [f"📊 Audit report for {kind} — {a['location']}, {a['city']}",
-             f"💰 Value you provided: {PK_CURRENCY} {int(a['estimated_value_pkr'] or 0):,}"]
+             f"💰 Value you provided: {(a.get('currency') or PK_CURRENCY).upper()} {int(a['estimated_value_pkr'] or 0):,}"]
     if a.get('area_marla'):
         lines.append(f"📐 {a['area_marla']} marla")
+    elif a.get('area_sqft'):
+        lines.append(f"📐 {a['area_sqft']:,} sqft")
     if a.get('owner_name'):
         lines.append(f"👤 Owner: {a['owner_name']}")
     lines.append('Indicative estimate only — not a valuation.')

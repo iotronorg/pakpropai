@@ -898,3 +898,13 @@
 - **T‑5016** `apps/markets/readiness.py`, `check_release --market`, `seed_staging`, `markets 0006` (US/CA schemas, AE Arabic, CA beta); `tests/test_staging_readiness.py`.
 - **T‑5013b** `arabic_review_sheet` command → `docs/reviews/arabic_review_sheet.csv` (59 rows).
 
+
+
+## 2026-12-01 — Session 45: non-owner backlog and AI specialist reviews (ADR‑090)
+- **KI‑045** `apps/audit/markets.py` (new), `audit/services.py` (`_audit_country` with city precedence, `_run_market`, country-filtered benchmarks), `audit/tasks.py`, `audit/pdf.py`, `ai/tools.generate_property_audit` (currency, sqft), `ai/proposals.py`, `markets/calculators/ae.py` (emirate fees); `tests/test_audit_markets.py`.
+- **KI‑057** `users/authentication.py` (CSRF on the underlying HttpRequest, 403); `tests/test_cookie_csrf.py`, `test_mfa.py` adjusted.
+- **KI‑084** `compliance/management/commands/purge_cloudinary_exports.py`, `release_checks.check_third_party_data`; `tests/test_purge_exports.py`.
+- **KI‑069** `properties/lifecycle.publish_problems`. **KI‑053** `tests/test_seed_data.py`. **KI‑020** `ai/service.py`, `ai/agent.py`. **KI‑059** prompt `document.ocr.whatsapp`, `agent.verify_document_image`. **KI‑092** `ai/scoring.ocr_document`, `verification/tasks.py`. **KI‑082** `ai/grounding.py` (basis amounts, comparison claims).
+- **KI‑086** `PropertyImage.content_flags/content_checked_at` (`properties 0054`, `ai 0014`), prompt `image.review`, `moderation/images.py`, tasks + beat, signal, `checks.run`, `queue_unreviewed_listings`; contract migrations renumbered 0055/0056. Tests: `tests/test_backlog_s45.py`.
+- **Market packs** `apps/markets/{pk,ae,gb,us,ca}/knowledge.py` reviewed (AI specialist review label); `pk/tax.py` (236C/236K/CGT by regime, SystemConfig overrides), `calculators/pk.py` (no 7E, stamp 1%, 14.5% indicative, Apni Chhat Apna Ghar), `calculators/ae.py` and `ca.py` messages, `registry.py` + `markets 0007` (PK tax label), `reports/tasks._content_tax_advisory` (CGT on the gain), `ai/_tools_financial.py` (`raw`), `ai/service.py` (PK advance-tax lines), menus in `ai/agent.py` and `whatsapp/router.py`. Tests: `test_fbr_calculator` (rewritten), `test_market_registry`, `test_report_tasks`, `test_comparison_narrative`, `test_ai_workflow_integration`, `test_llm`, `test_market_packs`.
+- **Arabic** `docs/reviews/arabic_review.json` (new), `arabic_review_sheet` (per-case expectations, merges answers, `--review`), sheet regenerated (64 rows), `locations 0007_arabic_alias_review`.

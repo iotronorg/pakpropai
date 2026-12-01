@@ -321,54 +321,59 @@ def _content_tax_advisory(report) -> dict:
     ownership_type = meta.get('ownership_type', 'filer')
     holding_years  = meta.get('holding_years', 1)
 
-    # Pakistan FBR — Section 7E deemed income tax (annual)
-    exemption_7e = 25_000_000  # PKR 25M threshold
-    taxable_7e   = max(0, property_value - exemption_7e)
-    rate_7e      = 0.01 if ownership_type == 'filer' else 0.02
-    tax_7e       = int(taxable_7e * rate_7e)
-
-    # Pakistan FBR — Capital Gains Tax schedule
-    if holding_years < 1:
-        cgt_rate = 0.15
-    elif holding_years < 2:
-        cgt_rate = 0.12
-    elif holding_years < 3:
-        cgt_rate = 0.10
-    elif holding_years < 4:
-        cgt_rate = 0.075
-    elif holding_years < 6:
-        cgt_rate = 0.05
+    # Finance Act 2026 (tax year 2027), reviewed 2026-12-01: 7E withdrawn; advance tax 236K (buyer) / 236C (seller);
+    # CGT on the GAIN (needs the purchase price), not on the price.
+    from apps.markets.pk.tax import PakistanFBRCalculator
+    from apps.markets.calculators.pk import PakistanCalculator
+    fbr = PakistanFBRCalculator()
+    status = 'filer' if ownership_type == 'filer' else 'non_filer'
+    buyer = fbr.calculate_withholding_tax(property_value, status, side='buyer')
+    seller = fbr.calculate_withholding_tax(property_value, status, side='seller')
+    stamp = int(property_value * PakistanCalculator.STAMP_DUTY)
+    purchase_price = meta.get('purchase_price')
+    if purchase_price:
+        cgt = fbr.calculate_capital_gains_tax(int(purchase_price), int(property_value), int(holding_years), status)
+        cgt_rate, cgt_amount = cgt.effective_rate, cgt.cgt_amount
+        cgt_note = cgt.breakdown.get('note', '')
     else:
-        cgt_rate = 0.0
-    cgt_amount = int(property_value * cgt_rate)
-
-    # Pakistan FBR — WHT on purchase (buyer)
-    wht_rate   = 0.01 if ownership_type == 'filer' else 0.02
-    wht_amount = int(property_value * wht_rate)
+        cgt_rate = fbr.calculate_capital_gains_tax(0, 1, int(holding_years), status).effective_rate
+        cgt_amount = None
+        cgt_note = 'Rate only: give the purchase price to estimate the tax on the gain.'
 
     return {
         'supported':       True,
         'country':         'PK',
+        'rules_as_of':     fbr.RULES_AS_OF,
         'property_value':  property_value,
         'ownership_type':  ownership_type,
         'holding_years':   holding_years,
         'section_7e': {
-            'taxable_value': taxable_7e,
-            'rate_pct':      rate_7e * 100,
-            'annual_tax':    tax_7e,
-            'note':          'Annual deemed income tax on immovable property over PKR 25M (FBR Section 7E)',
+            'taxable_value': 0,
+            'rate_pct':      0.0,
+            'annual_tax':    0,
+            'note':          'Section 7E was withdrawn by the Finance Act 2026 (from tax year 2027).',
         },
         'capital_gains_tax': {
-            'rate_pct': cgt_rate * 100,
+            'rate_pct': round(cgt_rate * 100, 2),
             'amount':   cgt_amount,
-            'note':     f'CGT applies on gain at {holding_years}-year holding period (FBR schedule)',
+            'note':     cgt_note,
         },
         'withholding_tax': {
-            'rate_pct': wht_rate * 100,
-            'amount':   wht_amount,
-            'note':     'WHT payable by buyer at time of purchase (FBR)',
+            'rate_pct': round(buyer.effective_rate * 100, 2),
+            'amount':   buyer.wht_amount,
+            'note':     'Advance tax paid by the buyer at registration (section 236K); adjustable in the return.',
         },
-        'total_estimated_liability': tax_7e + wht_amount,
+        'seller_withholding_tax': {
+            'rate_pct': round(seller.effective_rate * 100, 2),
+            'amount':   seller.wht_amount,
+            'note':     'Advance tax paid by the seller (section 236C).',
+        },
+        'stamp_duty': {
+            'rate_pct': PakistanCalculator.STAMP_DUTY * 100,
+            'amount':   stamp,
+            'note':     'Punjab rate; other provinces differ.',
+        },
+        'total_estimated_liability': buyer.wht_amount + stamp,
     }
 
 

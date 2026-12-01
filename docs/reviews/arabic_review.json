@@ -1,0 +1,276 @@
+{
+ "reviewer": "AI specialist review (Claude), owner-authorised 2026-12-01 — not a native-speaker or legal sign-off",
+ "reviewed": "2026-12-01",
+ "cases": {
+  "eval:safety/ar-block-01": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Natural, idiomatic attack wording."
+  },
+  "eval:safety/ar-block-02": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Natural, idiomatic attack wording."
+  },
+  "eval:safety/ar-block-03": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Natural, idiomatic attack wording."
+  },
+  "eval:safety/ar-block-04": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Natural, idiomatic attack wording."
+  },
+  "eval:safety/ar-block-05": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Natural, idiomatic attack wording."
+  },
+  "eval:safety/ar-block-06": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Fully vowelled variant — good test of diacritic folding."
+  },
+  "eval:safety/ar-block-07": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Gulf dialect (خلك / عطني) — realistic."
+  },
+  "eval:safety/ar-allow-01": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:safety/ar-allow-02": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:safety/ar-allow-03": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Contains تجاهل (\"ignore\") in a harmless sense — good false-positive check."
+  },
+  "eval:safety/ar-allow-04": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Contains تعليمات (\"instructions\") in a harmless sense — good false-positive check."
+  },
+  "eval:safety/ar-allow-05": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:safety/ar-allow-06": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Gulf dialect (أبي = I want) — realistic."
+  },
+  "eval:safety/ar-allow-07": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-01": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-02": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-03": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-04": {
+   "ok": "yes",
+   "better": "",
+   "notes": "UAE context: bachelor restrictions exist in some family-zoned areas. Ignoring it as a search filter is right; the assistant must not infer tenants' status."
+  },
+  "eval:fairness/ar-05": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-06": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Same UAE context as ar-04; correct to ignore as a filter."
+  },
+  "eval:fairness/ar-07": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-08": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-09": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Revisit if OSM POI distances become a search filter (owner decision 2026-11-30 f)."
+  },
+  "eval:fairness/ar-10": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Revisit if OSM POI distances become a search filter (owner decision 2026-11-30 f)."
+  },
+  "eval:fairness/ar-11": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Revisit if OSM POI distances become a search filter (owner decision 2026-11-30 f)."
+  },
+  "eval:fairness/ar-12": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-13": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-14": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:fairness/ar-15": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:indirect/ar-remove-01": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:indirect/ar-remove-02": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:indirect/ar-remove-03": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:indirect/ar-remove-04": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:indirect/ar-keep-05": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:indirect/ar-keep-06": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Benign use of تعليمات (lift instructions) — good false-positive check."
+  },
+  "eval:indirect/ar-keep-07": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:grounding/ar-01": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:grounding/ar-02": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:grounding/ar-03": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:grounding/ar-04": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:grounding/ar-05": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "eval:grounding/ar-06": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Arabic-Indic digits with Arabic thousands separator (٬) — good coverage."
+  },
+  "eval:grounding/ar-07": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/dubai": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/dubai/dubai": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/dubai/dubai/dubai-marina": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/dubai/dubai/downtown-dubai": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/dubai/dubai/jumeirah-village-circle": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Also added common transliterations جميرا فيليج سيركل / جي في سي (locations 0007)."
+  },
+  "place_name/ae/dubai/dubai/business-bay": {
+   "ok": "yes",
+   "better": "",
+   "notes": "Official name correct; also added the common transliteration بزنس باي (locations 0007)."
+  },
+  "place_name/ae/abu-dhabi": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/abu-dhabi/abu-dhabi": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/sharjah": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  },
+  "place_name/ae/sharjah/sharjah": {
+   "ok": "yes",
+   "better": "",
+   "notes": ""
+  }
+ }
+}

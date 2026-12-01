@@ -75,7 +75,7 @@ class CanadaCalculator(MarketCalculator):
             notes.append(f'Land transfer tax for {province} is not calculated here; ask a local notary or lawyer.')
         notes += [
             'New homes: GST (5%) or HST applies; rebates may reduce it.',
-            'Non-Canadians are prohibited from buying most residential property until 1 January 2027.',
+            'Non-Canadians are prohibited from buying most existing residential property (to 1 January 2027; Budget 2026 proposes 2029).',
             'Selling a principal residence is generally exempt from capital gains tax.',
         ]
         return TaxResult(country='CA', supported=province in ('ON', 'BC'), transfer_tax=transfer,

@@ -89,6 +89,7 @@ class EnrolmentTest(_Base):
         self.assertEqual(len(set(r.data['recovery_codes'])), 10)
         self.assertTrue(AccessToken(self.c.cookies['access_token'].value)['mfa'])
         self.assertTrue(User.objects.get(pk=user.pk).mfa_enabled)
+        self.c.cookies.pop('access_token')          # KI-057: the new cookie now authenticates; test the header
         self.assertEqual(self.c.get(A + 'me/').status_code, 401)              # old token now refused
         self.c = _bearer(r)
         self.assertEqual(self.c.get(A + 'me/').status_code, 200)              # new token works

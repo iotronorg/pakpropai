@@ -7,6 +7,7 @@ import math
 import logging
 
 from apps.markets.pk import CURRENCY as PK_CURRENCY
+from apps.markets.pk import COUNTRY as PK_COUNTRY
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ def _tag(bench: dict, source: str, match: str) -> dict:
     return out
 
 
-def _get_benchmark(city: str, location: str) -> dict:
+def _get_benchmark(city: str, location: str, country: str = PK_COUNTRY) -> dict | None:
     """
     Return the best-matching benchmark entry for (city, location).
     Queries the DB (admin-configurable) first; falls back to hardcoded defaults.
@@ -104,6 +105,7 @@ def _get_benchmark(city: str, location: str) -> dict:
         from apps.audit.models import AuditBenchmark
         rows = list(
             AuditBenchmark.objects.filter(
+                country=country,
                 city__in=[city_key, 'default'],
                 is_active=True,
             )
@@ -124,6 +126,8 @@ def _get_benchmark(city: str, location: str) -> dict:
                     return _tag(r.to_dict(), 'admin_configured', 'global')
     except Exception:
         pass
+    if country != PK_COUNTRY:
+        return None                   # no built-in figures outside Pakistan (KI-045): nothing invented
 
     # ── Hardcoded fallback (used when DB is empty or unavailable) ──────────────
     city_data = BENCHMARKS.get(city_key, BENCHMARKS['default'])
@@ -215,6 +219,7 @@ class AuditEngine:
         phone: str = '',
         # Legacy alias kept for backward compatibility
         estimated_value_pkr: int = None,
+        country: str = '',
     ) -> dict:
         """
         Generate a full structured property audit report.
@@ -227,6 +232,14 @@ class AuditEngine:
             estimated_value = estimated_value_pkr
         if estimated_value is None:
             estimated_value = 0
+        country = _audit_country(country, value_currency, city)
+        if country != PK_COUNTRY:
+            from . import markets as M
+            if M.supported(country):
+                return _run_market(country, city=city, location=location, property_type=property_type,
+                                   value=int(estimated_value), currency=(value_currency or '').upper(),
+                                   area_sqm=area_sqm, area_marla=area_marla, owner_name=owner_name,
+                                   description=description)
 
         # Canonical area: prefer area_sqm; derive from area_marla if needed
         _SQM_PER_MARLA = 25.2929
@@ -234,6 +247,8 @@ class AuditEngine:
             area_sqm = float(area_marla) * _SQM_PER_MARLA
         if area_sqm is not None:
             area_sqm = float(area_sqm)
+            if area_marla is None and area_sqm > 0:         # web audits send m² only (KI-045)
+                area_marla = round(area_sqm / _SQM_PER_MARLA, 2)
 
         bench = _get_benchmark(city, location)
         # Label money in the unit it is in: value-derived figures in value_currency,
@@ -372,26 +387,27 @@ class AuditEngine:
         # ── Financial Analysis ────────────────────────────────────────────────
         val = estimated_value
 
-        stamp_duty = int(val * 0.03)
-        reg_fee = int(val * 0.01)
+        # Reviewed 2026-12-01 (session 45): Finance Act 2026, Punjab stamp duty 1% (April 2026).
+        from apps.markets.pk.tax import PakistanFBRCalculator
+        _fbr = PakistanFBRCalculator()
+        stamp_duty = int(val * 0.01)
+        reg_fee = _fbr.calculate_withholding_tax(val, 'filer', side='buyer').wht_amount   # 236K buyer advance tax
         legal_fees_buyer = 50_000
         agent_comm = int(val * 0.01)
         true_cost_total = val + stamp_duty + reg_fee + legal_fees_buyer + agent_comm
 
-        wht_seller = int(val * 0.03)
+        wht_seller = _fbr.calculate_withholding_tax(val, 'filer', side='seller').wht_amount   # 236C
         legal_fees_seller = 30_000
         net_seller = val - wht_seller - agent_comm - legal_fees_seller
 
-        # Tax table
+        # Tax table (Section 7E withdrawn from tax year 2027; CGT flat 15% for filers on property bought
+        # from July 2024, whatever the holding period)
         gain_assumed = int(val * 0.15)
-        tax_7e_filer = int(val * 0.01) if val > 25_000_000 else 0
-        tax_7e_nonfiler = int(val * 0.02) if val > 25_000_000 else 0
-        cgt_1yr = int(gain_assumed * 0.15)
-        cgt_2yr = int(gain_assumed * 0.125)
-        cgt_3yr = int(gain_assumed * 0.10)
-        cgt_4yr = 0
-        wht_filer = int(val * 0.03) if val > 5_000_000 else 0
-        wht_nonfiler = int(val * 0.06)
+        tax_7e_filer = 0
+        tax_7e_nonfiler = 0
+        cgt_1yr = cgt_2yr = cgt_3yr = cgt_4yr = int(gain_assumed * 0.15)
+        wht_filer = wht_seller
+        wht_nonfiler = _fbr.calculate_withholding_tax(val, 'non_filer', side='seller').wht_amount
 
         # Rental
         monthly_rent = int(val * yield_pct / 100 / 12)
@@ -399,8 +415,8 @@ class AuditEngine:
         gross_yield = yield_pct
         net_yield = round(gross_yield * 0.85, 2)
 
-        # Loan to buy
-        rate = 0.22
+        # Loan to buy (indicative: KIBOR ~11.5–12% + spread, 2026)
+        rate = 0.145
         monthly_rate = rate / 12
         n = 20 * 12
         loan_amt = int(val * 0.70)
@@ -497,12 +513,12 @@ class AuditEngine:
         seller_action_items = [
             'Collect all original documents: Fard, allotment letter, chain of title',
             'Get utility clearance certificates before listing',
-            'Register with FBR as filer to reduce withholding tax from 6% to 3%',
+            'Be on the FBR Active Taxpayer List: advance tax on a sale is 2.75% instead of 11.5%',
             f"List at {bench_cur} {fair_max:,} based on area benchmark",
         ]
 
         best_time_to_sell = (
-            'After 4 years of ownership (CGT drops to 0% for filers)'
+            'No holding-period benefit for property bought after June 2024 (CGT 15% flat for filers)'
             if risk <= 5
             else 'Resolve legal concerns before listing'
         )
@@ -711,3 +727,269 @@ class AuditEngine:
                 'green_flags': green_flags,
             },
         }
+
+
+# ─── Other markets (KI-045) ────────────────────────────────────────────────────
+
+def _audit_country(country: str, currency: str, city: str = '') -> str:
+    """The audit's market: the one given, else the market the city is in (a Lahore house priced in AED is still a
+    Pakistan audit), else the market whose currency the value is in, else Pakistan."""
+    from apps.markets.registry import MARKET_REGISTRY, get_city_map
+    code = (country or '').upper()
+    if code in MARKET_REGISTRY:
+        return code
+    key = (city or '').strip().lower()
+    if key:
+        found = [cc for cc in MARKET_REGISTRY if key in get_city_map(cc)]
+        if len(found) == 1:
+            return found[0]
+    cur = (currency or PK_CURRENCY).upper()
+    for code, cfg in MARKET_REGISTRY.items():
+        if cfg.currency == cur:
+            return code
+    return PK_COUNTRY
+
+
+def _run_market(country, *, city, location, property_type, value, currency, area_sqm, area_marla,
+                owner_name, description) -> dict:
+    """Audit for AE, GB, US, CA: same report shape as Pakistan, market rules from ``apps.audit.markets``.
+
+    Benchmarks come only from admin rows for the market (no built-in figures); the market comparison
+    otherwise uses live comparable asking prices. Taxes come from the market calculators.
+    """
+    from apps.markets.engine import FinancialEngine
+    from apps.markets.registry import MARKET_REGISTRY
+
+    from . import markets as M
+    cfg, prof = MARKET_REGISTRY[country], M.PROFILES[country]
+    cur = currency or cfg.currency
+    if area_sqm is None and area_marla:
+        area_sqm = float(area_marla) * M.SQM_PER_UNIT['marla']
+    area_sqm = float(area_sqm) if area_sqm else None
+    region = M.region_for(country, city)
+    ptype = (property_type or '').lower()
+
+    # ── Market comparison: admin benchmark in this currency, else live comparables ──
+    bench = _get_benchmark(city, location, country)
+    if bench and (bench.get('currency') or '').upper() != cur:
+        bench = None                                   # never compare across currencies
+    comparables = _listing_comparables_market(country, cfg, city, property_type, area_sqm, cur, value)
+    per_m2 = round(value / area_sqm) if value and area_sqm else None
+    basis, low, high = None, None, None
+    if bench:
+        factor = M.SQM_PER_UNIT.get(bench.get('size_unit') or 'sqm', 1.0)
+        low, high = (round(v / factor) for v in bench['ppm'])
+        basis = 'benchmark'
+    elif comparables.get('available'):
+        pm = comparables['price_per_m2']
+        low, high = int(pm['p25']['value']), int(pm['p75']['value'])
+        basis = 'listing_asking_prices'
+    pct_diff, verdict_price = None, 'UNKNOWN'
+    if per_m2 and low and high:
+        mid = (low + high) / 2
+        pct_diff = round((per_m2 - mid) / mid * 100, 1)
+        verdict_price = 'ABOVE MARKET' if pct_diff > 15 else 'BELOW MARKET' if pct_diff < -15 else 'FAIR'
+    fair_min = int(low * area_sqm) if low and area_sqm else None
+    fair_max = int(high * area_sqm) if high and area_sqm else None
+
+    # ── Risk ──
+    fraud = M.fraud_check(country, description)
+    risk = 2 + (1 if pct_diff is None else 3 if pct_diff > 30 else 2 if pct_diff > 15 else 0)
+    risk += min(4, fraud['score'] // 20)
+    if 'off-plan' in (description or '').lower() or 'off plan' in (description or '').lower() \
+            or 'under construction' in (description or '').lower():
+        risk += 1
+    risk = max(1, min(10, risk))
+    compared = pct_diff is not None
+    if risk <= 3 and compared and pct_diff <= 15:
+        grade, grade_label = 'A', 'Excellent — fair price and no warning signs found'
+    elif risk <= 5:
+        grade, grade_label = 'B', 'Good — moderate risk; complete the checks below'
+    elif risk <= 7:
+        grade, grade_label = 'C', 'Fair — proceed with caution and professional advice'
+    else:
+        grade, grade_label = 'D', 'Poor — high risk, major red flags detected'
+    verdict = ('BUY' if grade == 'A' else 'CONSIDER' if grade == 'B' else 'CAUTION' if grade == 'C' else 'AVOID')
+    verdict_reason = {
+        'BUY': f'Price in line with the market in {location}, {city} and no warning signs found. Proceed after the standard checks.',
+        'CONSIDER': f'Reasonable opportunity in {location}, {city}. Complete every check below before committing.',
+        'CAUTION': f'Several risk factors for {location}, {city}. Take legal advice before paying anything.',
+        'AVOID': f'High risk profile for this property in {location}, {city}. Resolve the concerns before any payment.',
+    }[verdict]
+    liq_months = bench.get('liq_months') if bench else None
+    liq = (9 if liq_months <= 2 else 7 if liq_months == 3 else 6 if liq_months == 4 else 5 if liq_months == 5 else 4) \
+        if liq_months else 5
+    if 'commercial' in ptype:
+        liq = max(1, liq - 2)
+
+    # ── Costs ──
+    kwargs = {'emirate': region} if country == 'AE' else {'province': region or 'ON', 'city': city} \
+        if country == 'CA' else {}
+    tax = FinancialEngine.calculate_tax(country, value, **kwargs)
+    buyer_lines = [{'label': 'Asking price', 'amount': value}]
+    if tax.supported and (tax.transfer_tax or tax.stamp_duty):
+        label = {'AE': 'Transfer fee and registration', 'GB': 'Stamp Duty Land Tax (standard rate)',
+                 'CA': 'Land transfer tax'}.get(country, 'Transfer tax')
+        buyer_lines.append({'label': label, 'amount': int(tax.transfer_tax or tax.stamp_duty)})
+    elif country == 'CA':
+        buyer_lines.append({'label': 'Land transfer tax (not calculated for this province)', 'amount': None})
+    buyer_lines += [{'label': lab, 'amount': int(value * pct)} for lab, pct in prof['buyer_pct']]
+    buyer_lines += [{'label': lab, 'amount': amt} for lab, amt in prof['buyer_fixed']]
+    seller_lines = [{'label': lab, 'amount': int(value * pct)} for lab, pct in prof['seller_pct']]
+    seller_lines += [{'label': lab, 'amount': amt} for lab, amt in prof['seller_fixed']]
+    buyer_total = sum(x['amount'] or 0 for x in buyer_lines)
+    seller_net = value - sum(x['amount'] or 0 for x in seller_lines)
+    agent_comm = sum(x['amount'] for x in buyer_lines + seller_lines
+                     if 'commission' in x['label'].lower() or 'agent' in x['label'].lower())
+    transfer = int(tax.transfer_tax or tax.stamp_duty) if tax.supported else 0
+    legal_b = sum(x['amount'] for x in buyer_lines if any(w in x['label'].lower() for w in ('legal', 'conveyanc', 'closing')))
+    legal_s = sum(x['amount'] for x in seller_lines if any(w in x['label'].lower() for w in ('legal', 'conveyanc', 'closing')))
+
+    # ── Loan ──
+    down = int(value * prof['down_pct'])
+    if country == 'CA':
+        from apps.markets.calculators.ca import min_down_payment
+        down = max(down, min_down_payment(value))
+    loan = value - down
+    lr = FinancialEngine.check_loan(country, monthly_income=10 ** 9, loan_amount=loan, tenure_years=prof['tenure'])
+    emi = lr.monthly_emi if lr.supported else None
+    if 'income_multiple' in prof:
+        min_income = int(loan / prof['income_multiple'] / 12)
+    else:
+        min_income = int(emi / prof['income_ratio']) if emi else None
+
+    # ── Yield / growth: only from an admin benchmark ──
+    yield_pct = bench.get('yield_pct') if bench else None
+    appr = bench.get('appr_pct') if bench else None
+    rent = int(value * yield_pct / 100 / 12) if yield_pct else None
+
+    def fv(years):
+        if appr is None or not value:
+            return None
+        v = int(value * (1 + appr / 100) ** years)
+        return {'value': v, 'gain': v - value, 'gain_pct': round((v - value) / value * 100, 1)}
+
+    auth = M.authority(country, region)
+    legal_items = [{'label': a, 'status': b, 'note': c} for a, b, c in prof['legal']]
+    red = list(fraud['flags'][:3])
+    green = []
+    if verdict_price == 'ABOVE MARKET':
+        red.append(f'Price is {pct_diff:.1f}% above the market range — overpaying risk')
+    elif verdict_price == 'BELOW MARKET':
+        green.append(f'Price is {abs(pct_diff):.1f}% below the market range — check why')
+    if verdict_price == 'UNKNOWN':
+        red.append('No market comparison available — get an independent valuation')
+    if risk >= 7:
+        red.append(f'High risk score ({risk}/10) — proceed with extreme caution')
+    if grade in ('A', 'B'):
+        green.append(f'Investment Grade {grade} — {grade_label}')
+    third = (fraud['flags'][0] if fraud['risk'] == 'high'
+             else f'Negotiate — the price is {pct_diff:.1f}% above the market range' if verdict_price == 'ABOVE MARKET'
+             else 'Get an independent valuation or broker price opinion' if verdict_price == 'UNKNOWN'
+             else legal_items[2]['label'] + ': ' + legal_items[2]['note'])
+    money = lambda n: f'{cur} {n:,}' if n is not None else 'n/a'   # noqa: E731
+    return {
+        'market': country,
+        'listing_comparables': comparables,
+        'provenance': {
+            'engine': 'deterministic_market_v1',
+            'benchmark_source': 'admin_configured' if bench else 'none',
+            'benchmark_match': (bench or {}).get('_provenance', {}).get('match', 'unknown') if bench else 'unknown',
+            'comparison_basis': basis,
+            'rules_reviewed': M.REVIEWED,
+            'value_basis': 'user_provided',
+            'is_valuation': False,
+            'disclaimer': AUDIT_DISCLAIMER,
+        },
+        'overview': {
+            'city': city, 'location': location, 'property_type': property_type,
+            'area_marla': None, 'area_sqm': round(area_sqm, 2) if area_sqm else None,
+            'estimated_value': value, 'value_currency': cur, 'estimated_value_pkr': None,
+            'owner_name': owner_name, 'price_per_marla': None, 'price_per_m2': per_m2,
+        },
+        'scores': {
+            'risk_score': risk, 'risk_label': 'LOW' if risk <= 3 else 'MEDIUM' if risk <= 6 else 'HIGH',
+            'risk_color': 'GREEN' if risk <= 3 else 'YELLOW' if risk <= 6 else 'RED',
+            'investment_grade': grade, 'investment_grade_label': grade_label,
+            'liquidity_score': liq, 'liquidity_label': ('Unknown' if not liq_months else
+                                                        'High' if liq >= 8 else 'Medium' if liq >= 5 else 'Low'),
+            'verdict': verdict, 'verdict_reason': verdict_reason,
+        },
+        'market_analysis': {
+            'unit': 'per_m2', 'benchmark_ppm_min': low, 'benchmark_ppm_max': high, 'your_ppm': per_m2,
+            'market_avg_ppm': int((low + high) / 2) if low and high else None,
+            'price_vs_market': verdict_price, 'price_vs_market_pct': pct_diff, 'area_approved': None,
+            'comparable_listings': [], 'estimated_fair_value_min': fair_min, 'estimated_fair_value_max': fair_max,
+            'benchmark_currency': cur, 'comparison_basis': basis,
+        },
+        'financial_analysis': {
+            'estimated_value': value, 'value_currency': cur,
+            'cost_lines': {'buyer': buyer_lines, 'seller': seller_lines,
+                           'tax_notes': [*tax.notes, *prof['tax_notes']] if tax.supported else prof['tax_notes']},
+            'true_cost_buyer': {'asking_price': value, 'stamp_duty': transfer, 'registration_fee': 0,
+                                'legal_fees': legal_b, 'agent_commission': sum(
+                                    x['amount'] for x in buyer_lines if 'commission' in x['label'].lower()),
+                                'total': buyer_total},
+            'net_in_hand_seller': {'asking_price': value, 'withholding_tax': 0,
+                                   'agent_commission': sum(x['amount'] for x in seller_lines
+                                                           if 'commission' in x['label'].lower()
+                                                           or 'agent' in x['label'].lower()),
+                                   'legal_fees': legal_s, 'net': seller_net},
+            'tax_table': {'transfer_tax': transfer, 'annual_property_tax': tax.annual_tax or None},
+            'rental_analysis': {'estimated_monthly_rent': rent, 'annual_rental_income': rent * 12 if rent else None,
+                                'gross_yield_pct': yield_pct, 'rental_tax_pct': None, 'net_yield_pct': None},
+            'loan_to_buy': {'min_monthly_income_needed': min_income, 'estimated_emi': emi,
+                            'down_payment': down, 'down_payment_pct': round(down / value * 100, 1) if value else None,
+                            'annual_rate_pct': lr.annual_rate_pct if lr.supported else None},
+            'roi_projections': {'1_year': fv(1), '3_year': fv(3), '5_year': fv(5)},
+        },
+        'legal_checklist': {'items': legal_items, 'required_documents_buyer': prof['docs_buyer'],
+                            'required_documents_seller': prof['docs_seller'], 'registration_authority': auth},
+        'fraud_indicators': fraud,
+        'role_insights': {
+            'buyer': {'summary': f'This {property_type} in {location}, {city} is priced at {money(value)}. '
+                                 f'Estimated cost to buy including taxes and fees: {money(buyer_total)}.',
+                      'action_items': [f'Verify ownership with {auth} before paying any deposit',
+                                       f'Plan for a down payment of about {money(down)}',
+                                       *[f'{i["label"]}: {i["note"]}' for i in legal_items[:2]]],
+                      'negotiation_tip': ('The price is above the market range — negotiate.' if verdict_price == 'ABOVE MARKET'
+                                          else 'The price is below the market range — find out why before acting.'
+                                          if verdict_price == 'BELOW MARKET' else
+                                          'Compare recent sales before making an offer.')},
+            'seller': {'summary': f'Your {property_type} in {location}, {city} at {money(value)} would net about '
+                                  f'{money(seller_net)} after typical selling costs.',
+                       'optimal_asking_price': (f'{money(fair_max)} (top of the market range)' if fair_max else
+                                                'Get a broker price opinion'),
+                       'best_time_to_sell': 'When the paperwork listed below is ready',
+                       'action_items': [f'Prepare: {", ".join(prof["docs_seller"][:3])}']},
+            'agent': {'commission_pkr': None, 'commission': agent_comm,
+                      'pitch': f'{property_type} in {location}, {city}. {money(value)}. Grade {grade}. {verdict}.',
+                      'deal_readiness': 'HIGH' if risk <= 3 else 'MEDIUM' if risk <= 6 else 'LOW',
+                      'buyer_income_needed': (f'Min {money(min_income)}/month to borrow {money(loan)}'
+                                              if min_income else 'Ask a mortgage broker')},
+            'developer': {'development_potential': 'Check zoning and planning rules with the local authority',
+                          'permissible_floors': 'Subject to local zoning / planning permission',
+                          'estimated_rental_yield': f'{yield_pct:.1f}% gross' if yield_pct else 'No benchmark yet',
+                          'investment_grade_note': grade_label},
+        },
+        'recommendations': {
+            'verdict': verdict,
+            'top_3_actions': [f'Verify ownership with {auth}', f'{legal_items[1]["label"]}: {legal_items[1]["note"]}',
+                              third],
+            'red_flags': red, 'green_flags': green,
+        },
+    }
+
+
+def _listing_comparables_market(country, cfg, city, property_type, area_sqm, currency, value) -> dict:
+    try:
+        from apps.properties import price_context as PC
+        from apps.properties.models import Property
+        from apps.properties.taxonomy import category_for_property_type
+        category = category_for_property_type((property_type or '').lower())
+        return PC.context(country=country, city=city, currency=currency, size_m2=area_sqm,
+                          category=category if category in Property.Category.values else None,
+                          asking_price=value or None, market_name=cfg.name or country)
+    except Exception:
+        logger.exception('audit: listing comparables failed')
+        return {'available': False, 'reason': 'error'}

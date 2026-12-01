@@ -56,7 +56,7 @@ class CalculatorTest(TestCase):
         self.assertEqual(fig(r, 'loan_amount'), 750_000)
         self.assertEqual(fig(r, 'monthly_loan_payment'), 4832)    # standard annuity
         self.assertEqual(source(r, 'purchase_costs'), 'market_calculator')
-        self.assertEqual(fig(r, 'cash_invested'), 250_000 + 44_000)   # DLD 4% + AED 4,000
+        self.assertEqual(fig(r, 'cash_invested'), 250_000 + 44_780)   # DLD 4% + trustee AED 4,000 + VAT + title deed AED 580
         flat, up = r['scenarios']
         self.assertEqual(flat['value_at_end'], 1_000_000)
         self.assertGreater(up['value_at_end'], 1_000_000)

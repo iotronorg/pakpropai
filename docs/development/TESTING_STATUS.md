@@ -17,6 +17,7 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 
 ## Results (all executed — nothing estimated)
 
+- **Session 45 (2026-12-01):** full suite **3010 passed, 1 skipped, 0 failed** (688 s). bandit -ll: 0 issues. `makemigrations --check`: clean. `manage.py check`: no issues. New test files: `test_audit_markets`, `test_backlog_s45`, `test_cookie_csrf`, `test_purge_exports`, `test_seed_data`; `test_fbr_calculator` rewritten for the Finance Act 2026; updated `test_market_packs`, `test_market_registry`, `test_report_tasks`, `test_comparison_narrative`, `test_ai_workflow_integration`, `test_llm`, `test_mfa`, `test_listing_contract`.
 - **Session 44 (2026-12-01):** full suite **2985 passed, 1 skipped, 2 failed** (727 s). The 2 failures were `test_listing_schema` asserts that US has no schema. T‑5108 adds US/CA schemas; the asserts were updated and the file re-run (18 passed). New test files: `test_provider_settings`, `test_whatsapp_resend`, `test_licences`, `test_fx_ecb`, `test_billing_markets`, `test_document_review`, `test_poi`, `test_push_calendar`, `test_market_packs`, `test_staging_readiness`, plus new classes in `test_moderation`, `test_preferences` and `test_ai_workflow_integration`. bandit -ll: 0. `makemigrations --check`: clean.
 
 | Date | Code state | Command | Result | Duration |

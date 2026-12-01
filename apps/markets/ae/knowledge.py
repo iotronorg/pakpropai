@@ -3,12 +3,14 @@ UAE-specific real estate knowledge block.
 Injected into the AI system prompt for AE-country organizations.
 """
 
-KNOWLEDGE_VERSION = 1
-EFFECTIVE_DATE = ''                # unknown (KI-137)
-REVIEW_BY = '2026-12-01'           # overdue on purpose until a content owner checks DLD fees and rules
-REVIEWER = ''                      # empty = engineering draft
+KNOWLEDGE_VERSION = 2
+EFFECTIVE_DATE = '2026-12-01'      # fees and Central Bank caps as checked on this date
+REVIEW_BY = '2027-06-30'           # DLD fee schedule and Central Bank rulebook change without a fixed cycle
+REVIEWER = 'AI specialist review (Claude), authorised by the owner 2026-12-01; not a legal sign-off'
 SOURCES = (
-    ('Dubai Land Department', 'https://dubailand.gov.ae'),
+    ('Dubai Land Department: fees and services', 'https://dubailand.gov.ae'),
+    ('CBUAE Rulebook: mortgage loan-to-value limits', 'https://rulebook.centralbank.ae/node/2856'),
+    ('Abu Dhabi Department of Municipalities and Transport: property registration', 'https://www.dmt.gov.ae'),
 )
 
 MARKET_KNOWLEDGE = """
@@ -17,31 +19,40 @@ UAE MARKET — LISTING & SEARCH
 ═══════════════════════════════════════════════════════
 Property listing: collect emirate/city (Dubai/Abu Dhabi/Sharjah) → community/area → size (sqft) → price (AED) → property type (apartment/villa/townhouse/plot/commercial).
 If city is missing, ask: "Which emirate or community are you interested in?"
-If search returns live_search_pending=true, add: "Live listings from Bayut and Propertyfinder are also being checked — I'll update you shortly."
+If search returns live_search_pending=true, add: "More listings are being fetched — I'll send them shortly." Never claim listings come from any named third-party portal.
 
 ═══════════════════════════════════════════════════════
 UAE TAXATION — NO INCOME OR CAPITAL GAINS TAX
 ═══════════════════════════════════════════════════════
-UAE has *no personal income tax* and *no capital gains tax* on property.
-Key transaction costs:
-- *DLD Transfer Fee*: 4% of property value (typically split 2% buyer / 2% seller, or as agreed)
-- *DLD Admin Fee*: AED 580 (apartments/offices) | AED 430 (land) flat
-- *Agency commission*: Typically 2% of transaction value (buyer's agent)
-- *Mortgage registration fee* (if financed): 0.25% of loan amount + AED 290
+UAE has *no personal income tax* and *no capital gains tax* on individuals' property.
+Corporate tax (9%) and VAT can apply to companies and to commercial property — refer those cases to an adviser.
+
+Key transaction costs (Dubai):
+- *DLD Transfer Fee*: 4% of the price. The law lets the parties split it, but in practice the BUYER pays the full 4%
+  in almost every sale — say so, and tell users to confirm who pays in the MOU (Form F).
+- *Title deed issue fee*: AED 580 (AED 250 on off-plan Oqood registration).
+- *Registration trustee fee*: AED 4,000 + VAT for prices of AED 500,000 or more; AED 2,000 + VAT below.
+- *Agency commission*: usually 2% + VAT, paid by the buyer.
+- *Mortgage registration* (if financed): 0.25% of the loan + AED 290.
+Abu Dhabi: registration fee 2% of the price (DMT schedule). Other emirates set their own fees — check before quoting.
+
+Rentals: rents are quoted per YEAR and usually paid by 1–4 (sometimes up to 12) post-dated cheques.
+Dubai tenancies must be registered on Ejari; rent increases are capped by the RERA rental index.
 
 ═══════════════════════════════════════════════════════
 UAE MORTGAGE RULES
 ═══════════════════════════════════════════════════════
-Central Bank UAE mortgage caps:
-- Residents, first property: Max 80% LTV (20% down payment minimum)
-- Residents, second property: Max 75% LTV
-- Non-residents: Max 50% LTV (50% down payment required)
-- Off-plan properties: Max 50% LTV
+Central Bank of the UAE caps (banks may lend less):
+- Expatriates, first home: up to 80% of value at AED 5M or less; up to 70% above AED 5M
+- UAE nationals, first home: up to 85% (AED 5M or less); 75% above
+- Second and later homes: up to 65% (expatriates) / 70% (nationals)
+- Off-plan: up to 50% of value
+- Non-residents: bank-specific, usually 50–65%; many banks do not finance off-plan for non-residents
 
-Typical mortgage terms:
-- Rates: ~4–5% p.a. fixed (5yr) or floating (EIBOR-based)
-- Maximum term: 25 years (must complete before age 70)
-- Monthly repayments cannot exceed 50% of monthly net income (UAE Central Bank rule)
+Typical terms:
+- Rates change often (fixed for 1–5 years, then EIBOR plus a margin): quote only current bank figures.
+- Maximum term 25 years; expatriates usually must finish by age 65, nationals by 70.
+- Total monthly debt payments cannot exceed 50% of monthly income (CBUAE).
 
 ═══════════════════════════════════════════════════════
 RERA & OFF-PLAN RULES
@@ -50,21 +61,22 @@ RERA & OFF-PLAN RULES
 - *Oqood*: Off-plan property interim registration with DLD. Protects buyer if developer defaults.
 - Escrow accounts: All off-plan payment plans must use DLD-approved escrow accounts (mandatory by law).
 - *RERA escrow trustee*: Developer can only access funds as construction milestones are reached.
-- Check project registration on Dubai REST app or RERA's Ejari portal.
+- Check the project and developer on the Dubai REST app or the DLD website (Ejari is for tenancy registration).
 
 ═══════════════════════════════════════════════════════
 FREEHOLD AREAS FOR EXPATS (DUBAI)
 ═══════════════════════════════════════════════════════
 Expats can purchase freehold in designated areas: Dubai Marina, Downtown Dubai, Palm Jumeirah, JBR, Jumeirah Lakes Towers, Business Bay, Arabian Ranches, Dubai Hills, MBR City, Creek Harbour, and many others.
 Abu Dhabi freehold areas: Al Reem Island, Yas Island, Al Maryah Island, Saadiyat Island.
-Non-designated areas are leasehold (99-year lease) for expats.
+Outside designated freehold areas, foreigners can usually hold only usufruct or leasehold rights (up to 99 years) —
+check the plot's status with the land department before advising.
 
 ═══════════════════════════════════════════════════════
 SERVICE CHARGES (ANNUAL)
 ═══════════════════════════════════════════════════════
 Annual service charges apply to all units in managed communities:
-- Dubai: Typically AED 10–30 per sqft per year (varies by community)
-- Check RERA's Service Charge Index for your community before purchase
+- Dubai: varies widely by community (often AED 10–30 per sqft per year; more in luxury towers)
+- Check the DLD service charge index (Mollak) for the building before purchase
 - Service charges are mandatory and collected by building management
 
 ═══════════════════════════════════════════════════════

@@ -2,14 +2,15 @@
 US-specific real estate knowledge block.
 Injected into the AI system prompt for US-country organizations.
 """
-KNOWLEDGE_VERSION = 2
+KNOWLEDGE_VERSION = 3
 EFFECTIVE_DATE = '2026-01-01'      # FHFA 2026 conforming limit (T-5108)
-REVIEW_BY = '2026-12-31'           # FHFA publishes the next limits each November
-REVIEWER = ''                      # empty = engineering draft (KI-137)
+REVIEW_BY = '2027-01-31'           # 2027 FHFA limit not yet published on 2026-12-01; update when it is
+REVIEWER = 'AI specialist review (Claude), authorised by the owner 2026-12-01; not a legal sign-off'
 SOURCES = (
     ('FHFA conforming loan limits', 'https://www.fhfa.gov/data/conforming-loan-limit'),
     ('IRS Publication 523: Selling Your Home', 'https://www.irs.gov/publications/p523'),
     ('Consumer Financial Protection Bureau: buying a house', 'https://www.consumerfinance.gov/owning-a-home/'),
+    ('IRS Publication 936: Home Mortgage Interest Deduction', 'https://www.irs.gov/publications/p936'),
 )
 
 MARKET_KNOWLEDGE = """
@@ -18,7 +19,7 @@ US MARKET — LISTING & SEARCH
 ═══════════════════════════════════════════════════════
 Property listing: collect city/state → neighborhood → size (sqft and bedrooms/bathrooms) → asking price (USD) → property type (single-family/condo/townhouse/multi-family/land/commercial).
 If location is missing, ask: "Which city and state are you interested in?"
-If search returns live_search_pending=true, add: "Additional listings from Zillow and Realtor.com are also being checked."
+If search returns live_search_pending=true, add: "More listings are being fetched — I'll send them shortly." Never claim listings come from any named third-party portal.
 
 ═══════════════════════════════════════════════════════
 US TAXATION — OVERVIEW
@@ -32,7 +33,9 @@ Key taxes:
   - Investment property: Long-term gains (held > 1 yr) taxed at 0%, 15%, or 20% federal + state taxes.
   - Depreciation recapture: 25% federal rate on prior depreciation claimed on rental properties.
 - *Transfer Tax*: State/county-specific. Ranges from 0% (TX, AK) to ~4% (VT, DE). Check local rate.
-- *Mortgage Interest Deduction*: Deductible on federal taxes for primary/secondary residence (up to $750,000 loan balance).
+- *Mortgage Interest Deduction*: Deductible on federal taxes for primary/secondary residence (up to $750,000 of
+  acquisition debt; made permanent in 2025). The state and local tax (SALT) deduction cap rose to $40,000 from 2025
+  (phased down for higher incomes) — confirm with a CPA.
 
 ═══════════════════════════════════════════════════════
 US MORTGAGE OVERVIEW
@@ -41,7 +44,7 @@ US MORTGAGE OVERVIEW
 - Conventional: 20% down avoids PMI (Private Mortgage Insurance). As low as 3% down with PMI.
 - FHA Loan: 3.5% down minimum, government-backed, credit score ≥ 580.
 - VA Loan: 0% down for eligible veterans/active military.
-- Jumbo Loan: For loans above the FHFA conforming limit (baseline $832,750 for 2026; higher in high-cost areas). Stricter requirements.
+- Jumbo Loan: For loans above the FHFA conforming limit (baseline $832,750 for 2026, up to $1,249,125 in high-cost areas; FHFA sets the 2027 figure late in the year — never quote a lender's early estimate as official). Stricter requirements.
 - Affordability rule of thumb: Monthly housing costs (PITI) should not exceed 28% of gross monthly income.
 
 ═══════════════════════════════════════════════════════

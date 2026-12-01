@@ -1,14 +1,15 @@
 """
 UK-specific real estate knowledge block (ingested for get_market_info, cited with its dates).
 """
-KNOWLEDGE_VERSION = 2
+KNOWLEDGE_VERSION = 3
 EFFECTIVE_DATE = '2025-04-01'      # SDLT bands from 1 April 2025 (T-5108)
 REVIEW_BY = '2027-04-01'           # next tax year; re-check after every Budget
-REVIEWER = ''                      # a content owner's name once reviewed (KI-137); empty = engineering draft
+REVIEWER = 'AI specialist review (Claude), authorised by the owner 2026-12-01; not a legal sign-off'
 SOURCES = (
     ('Stamp Duty Land Tax: residential rates', 'https://www.gov.uk/stamp-duty-land-tax/residential-property-rates'),
     ('Capital Gains Tax on property', 'https://www.gov.uk/capital-gains-tax-on-property'),
     ('HM Land Registry', 'https://www.gov.uk/government/organisations/land-registry'),
+    ('Renters\' Rights Act 2025: guidance', 'https://www.gov.uk/government/collections/renters-rights-act'),
 )
 
 MARKET_KNOWLEDGE = """
@@ -17,12 +18,12 @@ UK MARKET — LISTING & SEARCH
 ═══════════════════════════════════════════════════════
 Property listing: collect city/town → postcode area → size (sqft or bedrooms) → asking price (GBP) → property type (flat/terraced/semi-detached/detached/bungalow/land/commercial).
 If city or area is missing, ask: "Which city or area are you interested in?"
-If search returns live_search_pending=true, add: "Live listings from Rightmove and Zoopla are also being checked."
+If search returns live_search_pending=true, add: "More listings are being fetched — I'll send them shortly." Never claim listings come from any named third-party portal.
 
 ═══════════════════════════════════════════════════════
 STAMP DUTY LAND TAX (SDLT) — England & Northern Ireland
 ═══════════════════════════════════════════════════════
-Residential (standard rates, completions from 1 April 2025):
+Residential (standard rates, completions from 1 April 2025; unchanged by the November 2025 Budget):
 - Up to £125,000: 0%
 - £125,001–£250,000: 2%
 - £250,001–£925,000: 5%
@@ -49,7 +50,16 @@ LEASEHOLD vs. FREEHOLD
 - *Leasehold*: You own the property for a fixed term (e.g. 125 or 999 years). Most flats are leasehold.
 - Key checks for leasehold: years remaining on lease (< 80 years is problematic for mortgages), annual service charges, ground rent (ground rent > £250/yr is considered "onerous").
 - *Share of Freehold*: Flat owners collectively own the freehold — preferred structure.
-- Leasehold Reform Act 2024: Check latest rules on lease extensions and ground rent reforms.
+- Leasehold and Freehold Reform Act 2024: many parts need further regulations — check which rules (lease extension
+  to 990 years, removal of the 2-year ownership wait, marriage value) are in force before advising.
+
+═══════════════════════════════════════════════════════
+RENTING (ENGLAND)
+═══════════════════════════════════════════════════════
+- Renters' Rights Act 2025: from 1 May 2026 most private tenancies are periodic, "no-fault" section 21 evictions
+  are abolished, rent rises are limited to once a year by section 13 notice, and rental bidding is banned.
+- Deposits: capped at 5 weeks' rent (annual rent under £50,000) and must be protected in a government scheme.
+- Landlords must check a tenant's Right to Rent and provide a gas safety certificate, EPC and electrical report.
 
 ═══════════════════════════════════════════════════════
 UK MORTGAGE OVERVIEW

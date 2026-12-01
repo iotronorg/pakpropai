@@ -101,7 +101,7 @@ class ContextTest(TestCase):
                                                .getSampleStyleSheet()['Normal']}))
         self.assertEqual(AuditEngine.run(city='Dubai', location='Marina', property_type='residential',
                                          estimated_value=1, value_currency='AED',
-                                         area_sqm=100)['listing_comparables']['reason'], 'market_not_supported')
+                                         area_sqm=100)['listing_comparables']['reason'], 'too_few_comparables')   # AE supported since KI-045
 
 
 @override_settings(CACHES=LOCMEM)

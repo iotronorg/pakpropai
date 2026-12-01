@@ -1,21 +1,24 @@
 # Development Status
 
-_Last updated: 2026-12-01 (session 44; git commit subjects number sessions differently: `7f42bbf` "session 83" is session 42 here)_
+_Last updated: 2026-12-01 (session 45; git commit subjects number sessions differently: `7f42bbf` "session 83" is session 42 here)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 42 (`7f42bbf`, "session 83"). **Uncommitted:** sessions 43 and 44 |
+| Branch | `development`. The owner committed through session 42 (`7f42bbf`, "session 83"). **Uncommitted:** sessions 43, 44 and 45 |
 | Current milestone | **M5 — Marketplace expansion** ([MILESTONE_05](milestones/MILESTONE_05_EXPANSION.md)), started session 43 (UAE track first). M6 is code complete (owner items remain); M0–M4 are done apart from owner-gated and release-gated tasks |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
 | M2 progress | 16 of 17 tasks done. Open: T‑2072 (owner data and paid runs) |
 | M3 progress | 8 of 11 tasks done + T‑3100a/b; T‑3100c waits for the production backfill; T‑3080, T‑3110 owner-blocked |
 | M4 progress | 9 of 10 tasks done + T‑4051 and T‑4040d (T‑4070, T‑4080, T‑4100 in session 44). T‑4090 needs volume |
-| M5 progress | **Global launch backlog implemented** (session 44, ADR‑089): T‑5101…T‑5108, T‑5014, T‑5016; T‑5013b sheet ready (waiting for the reviewer). Markets: PK, AE, GB, US, CA. Remaining: owner launch inputs (T‑5109) |
+| M5 progress | **Global launch backlog implemented** (session 44, ADR‑089): T‑5101…T‑5108, T‑5014, T‑5016; Session 45 (ADR‑090): non-owner backlog done; packs and Arabic sheet reviewed by the owner-authorised AI specialist review; T‑5013b closed. Markets: PK, AE, GB, US, CA. Remaining: owner launch inputs (T‑5109) |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 44): **2985 passed, 1 skipped, 2 failed**. Both were old asserts that US has no listing schema (T‑5108 adds one); updated, and the affected files re-run green. bandit: 0 medium/high. `makemigrations --check`: no changes. `manage.py check`: no issues |
-| Last completed task | Session 44: T‑5101 provider settings, T‑5102 WhatsApp resend, T‑5103 prompt market facts, T‑5014 licences, T‑5104 ECB FX, T‑5105 market moderators, T‑5106 personalisation, T‑5107 Stripe/invoice payments, T‑4070 OCR review, T‑4080 OSM POIs, T‑4100 push + .ics, T‑5108 GB/US/CA packs + location zones, T‑5016 staging readiness, T‑5013b Arabic sheet (ADR‑089) |
-| Next task | **T‑5109:** owner launch inputs (content owner per market pack, Arabic review sheet back, Stripe prices per currency, Firebase project, `OSM_POI_AREAS`, PKR rate, `LICENCE_REQUIRED_MARKETS=AE`), then on staging: `seed_staging --market all` and `check_release --market all --strict` |
+| Test suite | Last full run (session 45): **3010 passed, 1 skipped, 0 failed** (688 s). bandit -ll 0; migrations clean |
+| Last completed task | Session 45 (T‑5110, ADR‑090): KI‑045 market audits, KI‑057 CSRF 403, KI‑084 export purge, KI‑086 image checks, KI‑069/053/020/059/092/082; five market packs reviewed and corrected (PK Finance Act 2026 incl. calculators, audit, PDF and report advisory; AE, GB, US, CA); Arabic sheet reviewed (64 rows) |
+| Next task | **T‑5109:** owner launch inputs — legal review (AI review is not legal sign-off), Stripe prices per currency, Firebase, Google Maps key, `OSM_POI_AREAS`, PKR rate, `LICENCE_REQUIRED_MARKETS=AE`, encryption key backup, eval API key + paid runs (T‑2072); then `seed_staging --market all` and `check_release --market all --strict` on staging; checklist §83 |
+
+## Owner decision (2026-12-01, session 45)
+- Finish all non-owner backend work; Claude acts as the domain reviewer for packs, Arabic sheet and eval cases, recorded as an AI specialist review (not a legal sign-off).
 
 ## Owner decisions (2026-11-30, round 6, used in session 44)
 - Launch PK, AE, GB, US, CA; Gemini OCR; OSM POIs; FCM + .ics; ECB FX; Stripe (PK by invoice); manual KYC; Google Maps; resend ≤ 1 h; consented personalisation; static market facts removed; market moderators (ADR‑089).

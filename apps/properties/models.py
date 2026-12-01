@@ -893,6 +893,9 @@ class PropertyImage(models.Model):
     sha256      = models.CharField(max_length=64, blank=True, default='', db_default='')
     # T-4050: perceptual (difference) hash, 16 hex; '' until computed.
     dhash       = models.CharField(max_length=16, blank=True, default='', db_default='', db_index=True)
+    # KI-086: what the image shows (apps.moderation.images); [] = nothing found or not checked yet.
+    content_flags      = models.JSONField(default=list, blank=True, db_default=[])
+    content_checked_at = models.DateTimeField(null=True, blank=True)
     order       = models.PositiveSmallIntegerField(default=0)
     uploaded_by = models.ForeignKey(
                       settings.AUTH_USER_MODEL,

@@ -124,6 +124,16 @@ def generate_certificate_task(verification_id: str):
         logger.warning(f"generate_certificate_task: failed for {verification_id}: {exc}")
 
 
+def _user_org(user):
+    """The person's organisation (active membership), or None."""
+    if user is None:
+        return None
+    from apps.organizations.models import OrganizationMembership
+    m = (OrganizationMembership.objects.filter(user=user, is_active=True).select_related('organization')
+         .order_by('joined_at').first())
+    return m.organization if m else None
+
+
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def run_verification_task(self, verification_id: str, image_bytes: bytes = None,
                           mime_type: str = 'image/jpeg'):
@@ -143,8 +153,12 @@ def run_verification_task(self, verification_id: str, image_bytes: bytes = None,
         v.save()
         return
 
+    from apps.ai.llm import AIStopped
+    org = v.property.organization or _user_org(v.requested_by)
     try:
-        raw = _ai_ocr_document(image_bytes, mime_type=mime_type)
+        # KI-092: the stop of the listing's organisation (and market) applies, not only the platform's.
+        raw = _ai_ocr_document(image_bytes, mime_type=mime_type, organization=org, user=v.requested_by,
+                               country=v.property.market_id or getattr(org, 'country', None) or None)
         try:
             ocr_data = json.loads(raw)
         except Exception:
@@ -161,6 +175,13 @@ def run_verification_task(self, verification_id: str, image_bytes: bytes = None,
         from .services import VerificationSignalService
         VerificationSignalService.refresh(v)
         logger.info(f"Verification {verification_id} → {v.status} ({len(flags)} flags)")
+    except AIStopped:
+        # KI-092: no retries against a stopped assistant (the image is not kept to re-run later).
+        # Staff decide every verification anyway (T-4070), so it waits in their queue without AI notes.
+        v.status = Verification.Status.PENDING
+        v.notes = 'AI reading skipped: the assistant was stopped. Review the document manually.'
+        v.save(update_fields=['status', 'notes'])
+        logger.info('Verification %s: AI stopped, left for manual review', verification_id)
     except Exception as exc:
         logger.error(f"Verification {verification_id} failed: {exc}")
         raise self.retry(exc=exc)

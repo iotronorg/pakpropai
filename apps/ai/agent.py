@@ -127,14 +127,15 @@ class RealTronAgent:
         from apps.ai import kill_switch
         if kill_switch.is_stopped(organization):
             return kill_switch.paused_reply(caption)
-        backend = self._get_backend()
         from apps.markets.services import org_country as _org_country
         org_country = _org_country(organization)
         doc_type = detect_doc_type(caption, org_country=org_country)
         prompt   = ocr_prompt(doc_type, caption, org_country=org_country)
 
         try:
-            raw_ocr = backend.analyze_image(image_bytes, mime_type, prompt)
+            from apps.ai import llm                  # KI-059: provider failover + prompt provenance
+            raw_ocr = llm.vision('document.ocr.whatsapp', image_bytes, mime_type, {'guidance': prompt},
+                                 country=org_country, organization=organization, user=user).text
         except Exception as exc:
             logger.error(f"Document OCR failed: {exc}")
             return (
@@ -252,7 +253,7 @@ class RealTronAgent:
         EN_LINES = {
             'feature_property_search':       "🔍 *Property Search* — Search listings by city, area, size & budget",
             'feature_property_listing':      "📋 *List Your Property* — Sell or rent via WhatsApp",
-            'feature_tax_advice':            "💰 *Tax Advice* — Section 7E, CGT, rental & withholding tax",
+            'feature_tax_advice':            "💰 *Tax Advice* — advance tax (236C/236K), CGT, rental tax",
             'feature_loan_eligibility':      "🏦 *Loan Eligibility* — Apna Ghar scheme & bank financing",
             'feature_scam_check':            "🛡️ *Scam/Fraud Check* — Verify any deal or agent",
             'feature_document_verification': "📄 *Document Verification* — Send a photo of any property paper",
@@ -263,7 +264,7 @@ class RealTronAgent:
         UR_LINES = {
             'feature_property_search':       "🔍 *Property Search* — City, area, size aur budget ke mutabiq listings",
             'feature_property_listing':      "📋 *Property Listing* — Apni property list karein buyers ke liye",
-            'feature_tax_advice':            "💰 *Tax Advice* — Section 7E, CGT, rental tax",
+            'feature_tax_advice':            "💰 *Tax Advice* — advance tax, CGT, rental tax",
             'feature_loan_eligibility':      "🏦 *Loan Eligibility* — Apna Ghar scheme aur bank financing",
             'feature_scam_check':            "🛡️ *Scam/Fraud Check* — Kisi bhi deal ka risk check karein",
             'feature_document_verification': "📄 *Document Check* — Property papers ki photo bhejein",
@@ -316,7 +317,7 @@ class RealTronAgent:
             usage = current_usage()
             AIInteraction.objects.create(
                 user=user,
-                interaction_type='intent_classify',
+                interaction_type='chat',                              # KI-020
                 model_used=(result.model if result else 'unknown')[:50],
                 provider=result.provider if result else '',
                 **(result.prompt.ref if result and result.prompt else {}),

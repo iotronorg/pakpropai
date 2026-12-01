@@ -1,10 +1,10 @@
 """
 Canada real estate knowledge (T-5108). Ingested for get_market_info and cited with its dates.
 """
-KNOWLEDGE_VERSION = 1
+KNOWLEDGE_VERSION = 2
 EFFECTIVE_DATE = '2024-12-15'      # insured-mortgage cap $1.5M and 30-year amortisation for first-time buyers
-REVIEW_BY = '2026-12-31'           # the non-Canadian purchase ban ends 1 January 2027 unless extended again
-REVIEWER = ''                      # empty = engineering draft (KI-137)
+REVIEW_BY = '2027-03-31'           # check the Budget 2026 bill extending the non-Canadian ban to 2029
+REVIEWER = 'AI specialist review (Claude), authorised by the owner 2026-12-01; not a legal sign-off'
 SOURCES = (
     ('Ontario land transfer tax', 'https://www.ontario.ca/document/land-transfer-tax'),
     ('City of Toronto municipal land transfer tax',
@@ -12,6 +12,8 @@ SOURCES = (
     ('BC property transfer tax', 'https://www2.gov.bc.ca/gov/content/taxes/property-taxes/property-transfer-tax'),
     ('Prohibition on the Purchase of Residential Property by Non-Canadians Act',
      'https://www.canada.ca/en/department-finance/news/2024/02/government-extends-ban-on-foreign-ownership-of-canadian-housing.html'),
+    ('Budget 2026: foreign buyer ban extended to 2029 (Fasken summary)',
+     'https://www.fasken.com/en/knowledge/2026/11/budget-2026-foreign-buyers-ban-extended-to-2029-with-a-proposed-exemption-for-new-homes'),
     ('Minimum down payment (FCAC)',
      'https://www.canada.ca/en/financial-consumer-agency/services/mortgages/down-payment.html'),
 )
@@ -49,7 +51,11 @@ OTHER TAXES
 - New homes: GST (5%) or HST (13–15% in harmonised provinces); rebates may apply.
 - Principal residence: the gain on sale is generally exempt from capital gains tax.
 - Non-residents selling: the buyer must withhold part of the price unless a clearance certificate is obtained (section 116).
-- Non-Canadians: prohibited from buying most residential property until 1 January 2027 (federal act; exceptions apply).
+- Non-Canadians: prohibited from buying most residential property (federal act; exceptions apply). The ban runs to
+  1 January 2027; Budget 2026 (November 2026) proposes extending it to 1 January 2029 and exempting newly built
+  homes — say it is a proposal until the law passes.
+- First-time buyers of a NEW home: GST rebate of up to $50,000 on homes up to $1M (phased out by $1.5M), for
+  agreements from 27 May 2025 — confirm eligibility with CRA.
 
 ═══════════════════════════════════════════════════════
 MORTGAGES

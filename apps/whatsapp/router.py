@@ -539,7 +539,7 @@ class MessageRouter:
         LINES = {
             'feature_property_search':       "• 🔍 *Property search* — text or voice",
             'feature_property_listing':      "• 📋 *List your property* for sale",
-            'feature_tax_advice':            "• 💰 *Tax advice* — Section 7E, CGT, rental tax",
+            'feature_tax_advice':            "• 💰 *Tax advice* — advance tax, CGT, rental tax",
             'feature_loan_eligibility':      "• 🏦 *Loan eligibility* — Apna Ghar & banks",
             'feature_scam_check':            "• 🛡️ *Scam/fraud check* — verify any deal",
             'feature_document_verification': "• 📄 *Document verification* — send a photo",

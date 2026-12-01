@@ -129,7 +129,7 @@ class TaxAdviceInput(BaseModel):
     Input for market-aware tax routing.
 
     advice_type selects which calculation to run:
-      '7e'      → Section 7E Capital Value Tax (annual, Pakistan)
+      '7e'      → Section 7E (withdrawn from tax year 2027; past years only, Pakistan)
       'cgt'     → Capital Gains Tax on property sale
       'rental'  → Rental income tax
       'wht'     → Withholding tax on purchase/sale transaction

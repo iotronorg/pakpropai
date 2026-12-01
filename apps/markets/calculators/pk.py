@@ -5,58 +5,52 @@ from .base import MarketCalculator, TaxResult, LoanResult
 class PakistanCalculator(MarketCalculator):
     country = 'PK'
 
+    # Reviewed 2026-12-01 (session 45): Finance Act 2026 and Punjab Stamp (Amendment) Ordinance 2026.
+    RULES_AS_OF = '2026-07-01'
+    STAMP_DUTY = 0.01            # Punjab, urban and rural, from April 2026; other provinces differ
+    CONVENTIONAL_RATE = 0.145    # indicative: KIBOR (~11.5–12% mid-2026) + bank spread
+    APNA_GHAR_LOAN_MAX = 1_500_000   # Punjab "Apni Chhat Apna Ghar": interest-free, own plot required
+
     def calculate_tax(self, fmv: int, filer_status: str = 'filer',
                       properties_count: int = 1, is_self_occupied: bool = False,
                       **kwargs) -> TaxResult:
-        THRESHOLD = 25_000_000
-        notes: list[str] = []
-
-        if is_self_occupied and properties_count == 1:
-            wht = int(fmv * (0.03 if filer_status == 'filer' else 0.06))
-            return TaxResult(
-                country='PK', supported=True,
-                annual_tax=0, exempt=True,
-                exemption_reason='Single self-occupied residential house — fully exempt from Section 7E.',
-                withholding_tax=wht,
-                total_on_sale=wht,
-                advice='Your property is exempt from 7E. Withholding tax applies if you sell.',
-                notes=['Self-occupied exemption covers ONE house only.'],
-            )
-
-        if fmv <= THRESHOLD:
-            annual_tax = 0
-            notes.append(f'FMV PKR {fmv:,} is below the PKR 25M threshold — no 7E liability.')
-        else:
-            rate = 0.01 if filer_status == 'filer' else 0.02
-            annual_tax = int(fmv * rate)
-            notes.append(f'Rate: {"1%" if filer_status == "filer" else "2% (non-filer)"} × PKR {fmv:,}')
-
-        wht_rate = (0.02 if fmv <= 5_000_000 else 0.03) if filer_status == 'filer' \
-                   else (0.04 if fmv <= 5_000_000 else 0.06)
-        wht = int(fmv * wht_rate)
-        stamp = int(fmv * (0.03 if filer_status == 'filer' else 0.05))
+        from apps.markets.pk.tax import PakistanFBRCalculator
+        fbr = PakistanFBRCalculator()
+        seller = fbr.calculate_withholding_tax(fmv, filer_status, side='seller')
+        buyer = fbr.calculate_withholding_tax(fmv, filer_status, side='buyer')
+        stamp = int(fmv * self.STAMP_DUTY)
+        notes = [
+            'Section 7E (deemed income on property) was withdrawn by the Finance Act 2026; '
+            'it may still apply to tax years up to 2026.',
+            f'Seller advance tax (236C): {seller.effective_rate:.2%} — PKR {seller.wht_amount:,}.',
+            f'Buyer advance tax (236K): {buyer.effective_rate:.2%} — PKR {buyer.wht_amount:,}.',
+            f'Stamp duty (Punjab {self.STAMP_DUTY:.0%}): PKR {stamp:,}; registration fees and other provinces '
+            'differ — confirm at the sub-registrar.',
+        ]
         advice = (
-            'Becoming an active FBR filer can halve your tax rates. '
+            'Becoming an active filer (ATL) cuts advance tax from about 11.5% to 2.75% on a sale. '
             'Register at the FBR IRIS portal (iris.fbr.gov.pk).'
             if filer_status == 'non_filer'
-            else f'File annual income tax return by Sept 30 and declare this property at FMV PKR {fmv:,}.'
+            else 'Advance tax is adjustable against your final tax when declared in your return.'
         )
         return TaxResult(
             country='PK', supported=True,
-            annual_tax=annual_tax,
-            withholding_tax=wht,
+            annual_tax=0,
+            withholding_tax=seller.wht_amount,
             stamp_duty=stamp,
-            total_on_sale=wht + stamp,
-            exempt=(annual_tax == 0),
-            exemption_reason='Below PKR 25M threshold' if fmv <= THRESHOLD else '',
+            total_on_sale=seller.wht_amount,
+            exempt=False,             # no annual tax, but transaction taxes apply (so they are shown)
+            exemption_reason='',
             advice=advice, notes=notes,
+            raw={'buyer_withholding': buyer.wht_amount, 'rules_as_of': self.RULES_AS_OF},
         )
 
     def check_loan(self, monthly_income: int, loan_amount: int,
                    tenure_years: int = 20, existing_emi: int = 0,
                    scheme: str = 'conventional', **kwargs) -> LoanResult:
         tenure_years = max(5, min(25, tenure_years))
-        rate = 0.07 if scheme == 'apna_ghar' else 0.22
+        apna_ghar_ok = scheme == 'apna_ghar' and loan_amount <= self.APNA_GHAR_LOAN_MAX
+        rate = 0.0 if apna_ghar_ok else self.CONVENTIONAL_RATE
         monthly_rate = rate / 12
         n = tenure_years * 12
 
@@ -68,9 +62,6 @@ class PakistanCalculator(MarketCalculator):
             if monthly_rate > 0 and max_emi > 0 else max_emi * n
 
         eligible = emi <= max_emi and monthly_income >= 25_000
-        apna_ghar_ok = (scheme == 'apna_ghar'
-                        and 25_000 <= monthly_income <= 200_000
-                        and loan_amount <= 10_000_000)
 
         if not eligible:
             reason = (
@@ -82,13 +73,13 @@ class PakistanCalculator(MarketCalculator):
         else:
             reason = f'Eligible — EMI PKR {emi:,}/month over {tenure_years} years.'
             next_steps = (
-                ['Apply at: HBL, UBL, Meezan Bank, Bank Alfalah, NBP, MCB, Bank of Punjab',
-                 'Documents: CNIC, 6 months bank statements, salary slip or business proof',
-                 'Also apply via NAPHDA portal at pmrc.com.pk']
+                ['Punjab "Apni Chhat Apna Ghar": interest-free loan up to PKR 1.5M to build on your own plot '
+                 '(1–5 marla urban, 1–10 marla rural); no other property; apply at acag.punjab.gov.pk',
+                 'Documents: CNIC, plot ownership proof, NSER registration']
                 if apna_ghar_ok
                 else ['Compare rates at HBL, UBL, MCB, Bank Alfalah',
                       'Prepare: 6 months bank statements, CNIC, salary slip/NTN',
-                      'Minimum 30% down payment required']
+                      'Banks usually finance up to 70–85% of value; debt burden up to 50% of net income']
             )
         return LoanResult(
             country='PK', supported=True,

@@ -95,35 +95,35 @@ class FinancialEngineDispatchTest(SimpleTestCase):
         )
         self.assertTrue(result.supported)
         self.assertEqual(result.country, 'PK')
-        self.assertEqual(result.annual_tax, 300_000)   # 1% × 30M
+        self.assertEqual(result.annual_tax, 0)                 # 7E withdrawn (Finance Act 2026)
+        self.assertEqual(result.withholding_tax, 825_000)      # 236C filer 2.75%
 
     def test_pk_tax_non_filer_doubles_rate(self):
         fmv = 30_000_000
         filer   = FinancialEngine.calculate_tax('PK', fmv=fmv, filer_status='filer')
         nonfiler = FinancialEngine.calculate_tax('PK', fmv=fmv, filer_status='non_filer')
-        self.assertEqual(nonfiler.annual_tax, filer.annual_tax * 2)
+        self.assertGreater(nonfiler.withholding_tax, filer.withholding_tax * 4)   # 11.5% vs 2.75%
 
     def test_pk_tax_below_threshold_is_zero(self):
         result = FinancialEngine.calculate_tax(
             'PK', fmv=20_000_000, filer_status='filer'
         )
-        self.assertEqual(result.annual_tax, 0)
-        self.assertTrue(result.exempt)
+        self.assertEqual(result.annual_tax, 0)                 # 7E withdrawn (FA 2026)
+        self.assertGreater(result.withholding_tax, 0)           # transaction taxes still apply
 
     def test_pk_self_occupied_single_property_exempt(self):
         result = FinancialEngine.calculate_tax(
             'PK', fmv=50_000_000, filer_status='filer',
             properties_count=1, is_self_occupied=True,
         )
-        self.assertTrue(result.exempt)
-        self.assertEqual(result.annual_tax, 0)
+        self.assertEqual(result.annual_tax, 0)                 # no annual tax for any PK property now
 
     def test_ae_tax_has_dld_fee(self):
         result = FinancialEngine.calculate_tax('AE', fmv=1_000_000, is_purchase=True)
         self.assertTrue(result.supported)
         self.assertEqual(result.country, 'AE')
-        # DLD = 4% of 1M + AED 4,000 registration fee
-        self.assertEqual(result.transfer_tax, 44_000)
+        # DLD 4% of 1M + trustee AED 4,000 + 5% VAT + title deed AED 580 (session 45 review)
+        self.assertEqual(result.transfer_tax, 44_780)
 
     def test_ae_tax_no_annual_income_tax(self):
         result = FinancialEngine.calculate_tax('AE', fmv=1_000_000, is_purchase=True)
@@ -160,9 +160,9 @@ class FinancialEngineDispatchTest(SimpleTestCase):
         self.assertFalse(result.supported)
 
     def test_pk_loan_eligible_apna_ghar(self):
-        # Apna Ghar at 7% — EMI ~PKR 23k/month is well under 50% of 100k
+        # Punjab Apni Chhat Apna Ghar: interest-free up to PKR 1.5M — EMI 6,250/month over 20 years
         result = FinancialEngine.check_loan(
-            'PK', monthly_income=100_000, loan_amount=3_000_000,
+            'PK', monthly_income=100_000, loan_amount=1_500_000,
             scheme='apna_ghar',
         )
         self.assertTrue(result.supported)
@@ -201,7 +201,8 @@ class FinancialEngineDispatchTest(SimpleTestCase):
         ae = FinancialEngine.calculate_tax('AE', fmv=1_000_000, is_purchase=True)
         self.assertEqual(pk.country, 'PK')
         self.assertEqual(ae.country, 'AE')
-        self.assertNotEqual(pk.annual_tax, ae.annual_tax)
+        self.assertNotEqual(pk.withholding_tax, ae.withholding_tax)
+        self.assertGreater(ae.transfer_tax, 0)
 
     def test_tools_financial_wrapper_pk_compat_keys(self):
         """The _tools_financial.py wrapper must include backward-compat PK alias keys."""
@@ -212,7 +213,7 @@ class FinancialEngineDispatchTest(SimpleTestCase):
         self.assertIn('fmv_pkr', result)
         self.assertIn('tax_7e_annual_pkr', result)
         self.assertIn('withholding_tax_on_sale_pkr', result)
-        self.assertEqual(result['tax_7e_annual_pkr'], 300_000)
+        self.assertEqual(result['tax_7e_annual_pkr'], 0)        # key kept for compatibility; 7E withdrawn
 
     def test_tools_financial_wrapper_ae_dispatch(self):
         """The wrapper must correctly dispatch UAE calculations."""

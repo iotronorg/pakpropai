@@ -6,7 +6,7 @@ logger = logging.getLogger(__name__)
 from apps.markets.pk import AREA_UNIT as PK_AREA_UNIT, CURRENCY as PK_CURRENCY
 from apps.markets.services import format_price
 from .confirmation import guarded
-from ._tools_context import _ctx_conversation, _ctx_user, _ctx_phone, set_context  # noqa: F401
+from ._tools_context import _ctx_conversation, _ctx_org, _ctx_user, _ctx_phone, set_context  # noqa: F401
 from ._tools_listings import compare_listings, get_listing, search_listings, update_session_criteria  # noqa: F401
 from ._tools_search import search_properties                     # noqa: F401
 from ._tools_financial import calculate_7e_tax, check_loan_eligibility  # noqa: F401
@@ -21,6 +21,19 @@ from ._tools_deals import initiate_deal_lock                     # noqa: F401
 
 # ─── Property Audit ──────────────────────────────────────────────────────────
 
+def _audit_market(currency: str) -> tuple[str, str]:
+    """(currency, market) of an audit: the stated currency, else the agency's market currency, else PKR."""
+    from apps.markets.registry import MARKET_REGISTRY
+    cur = (currency or '').strip().upper()
+    org = _ctx_org.get()
+    org_cfg = MARKET_REGISTRY.get((getattr(org, 'country', '') or '').upper())
+    if not cur:
+        cur = org_cfg.currency if org_cfg else PK_CURRENCY
+    if org_cfg and org_cfg.currency == cur:
+        return cur, org_cfg.country
+    return cur, next((c for c, cfg in MARKET_REGISTRY.items() if cfg.currency == cur), '')
+
+
 @guarded
 def generate_property_audit(
     city: str,
@@ -30,6 +43,8 @@ def generate_property_audit(
     area_marla: float = 0.0,
     owner_name: str = '',
     description: str = '',
+    currency: str = '',
+    area_sqft: float = 0.0,
 ) -> dict:
     """
     Generate a comprehensive property audit report with risk score, investment grade,
@@ -40,11 +55,14 @@ def generate_property_audit(
     Args:
         city: City where the property is located e.g. 'Lahore', 'Karachi', 'Islamabad'
         location: Specific area e.g. 'DHA Phase 5', 'Bahria Town', 'Gulberg 3'
-        estimated_value_pkr: Estimated property value in PKR (e.g. 15000000 for 1.5 crore)
+        estimated_value_pkr: Estimated property value in the market currency (PKR in Pakistan, e.g. 15000000
+            for 1.5 crore; AED, GBP, USD or CAD elsewhere — then also give currency)
         property_type: One of 'plot', 'house', 'apartment', 'commercial' (default: residential)
-        area_marla: Size in Marla (0 if not known)
+        area_marla: Size in Marla, Pakistan only (0 if not known)
         owner_name: Owner name if known (optional)
         description: Any additional details, concerns, or context about the property
+        currency: ISO currency of the value when it is not PKR (AED, GBP, USD, CAD); default: the agency's market
+        area_sqft: Size in square feet outside Pakistan (0 if not known)
     """
     try:
         import os
@@ -56,18 +74,20 @@ def generate_property_audit(
         phone = _ctx_phone.get() or ''
         user  = _ctx_user.get()
 
+        cur, country = _audit_market(currency)
+        pk = cur == PK_CURRENCY
         audit_data = AuditEngine.run(
             city=city,
             location=location,
             property_type=property_type,
             estimated_value_pkr=estimated_value_pkr,
-            area_marla=area_marla if area_marla > 0 else None,
+            value_currency=cur,
+            country=country,
+            area_marla=area_marla if pk and area_marla > 0 else None,
+            area_sqm=area_sqft * 0.09290304 if not pk and area_sqft > 0 else None,
             owner_name=owner_name,
             description=description,
             phone=phone,
-            # value_currency and area_sqm are not passed here yet because the
-            # WhatsApp intent extractor works in PKR/marla; org-aware callers
-            # can use AuditEngine.run() directly with area_sqm + value_currency.
         )
 
         # Save to DB
@@ -78,11 +98,10 @@ def generate_property_audit(
             city=city,
             location=location,
             property_type=property_type,
-            area_size=area_marla if area_marla > 0 else None,
-            # WhatsApp audit tool contract is PK (PKR/marla) — market pack constants
-            area_unit=PK_AREA_UNIT,
+            area_size=(area_marla if area_marla > 0 else None) if pk else (area_sqft if area_sqft > 0 else None),
+            area_unit=PK_AREA_UNIT if pk else 'sqft',
             estimated_value=estimated_value_pkr,
-            currency=PK_CURRENCY,
+            currency=cur,
             owner_name=owner_name,
             description=description,
             risk_score=scores['risk_score'],
@@ -139,18 +158,22 @@ def generate_property_audit(
             summary_lines.append(f"Market Difference: {'+' if pct > 0 else ''}{pct:.1f}%")
 
         summary_lines += [
-            f"Indicative Range (not a valuation): {_bcur} {mkt['estimated_fair_value_min']:,} – {_bcur} {mkt['estimated_fair_value_max']:,}",
+            (f"Indicative Range (not a valuation): {_bcur} {mkt['estimated_fair_value_min']:,} – "
+             f"{_bcur} {mkt['estimated_fair_value_max']:,}" if mkt.get('estimated_fair_value_min') is not None
+             else "Indicative Range: no market data for this area yet"),
             "",
             "💰 *TAX OBLIGATIONS*",
         ]
 
         tax = fin['tax_table']
-        if tax['7e_annual_filer'] > 0:
-            summary_lines.append(f"7E Tax (filer): {_cur} {tax['7e_annual_filer']:,}/year")
+        if audit_data.get('market'):                       # AE, GB, US, CA (KI-045)
+            for line in fin['cost_lines']['buyer'][1:]:
+                summary_lines.append(f"{line['label']}: " + (f"{_cur} {line['amount']:,}" if line['amount'] is not None
+                                                             else 'not calculated'))
         else:
-            summary_lines.append(f"7E Tax: Exempt (below {PK_CURRENCY} 25M threshold)")
-        summary_lines.append(f"WHT on sale (filer): {_cur} {tax['wht_filer']:,}")
-        summary_lines.append(f"Stamp Duty: {_cur} {tax['stamp_duty_estimate']:,}")
+            summary_lines.append(f"Advance tax on sale, 236C (filer): {_cur} {tax['wht_filer']:,}")
+            summary_lines.append(f"Buyer advance tax, 236K (filer): {_cur} {fin['true_cost_buyer']['registration_fee']:,}")
+            summary_lines.append(f"Stamp Duty (Punjab 1%): {_cur} {tax['stamp_duty_estimate']:,}")
 
         true_cost = fin['true_cost_buyer']['total']
         net_seller = fin['net_in_hand_seller']['net']
@@ -158,7 +181,8 @@ def generate_property_audit(
             "",
             f"🏦 *FOR BUYER* — Total cost incl. fees: *{_cur} {true_cost:,}*",
             f"💼 *FOR SELLER* — Net in hand: *{_cur} {net_seller:,}*",
-            f"📈 *Illustrative 5-yr projection* — {_cur} {fin['roi_projections']['5_year']['value']:,} (assumed growth rate, not a forecast)",
+            *([f"📈 *Illustrative 5-yr projection* — {_cur} {fin['roi_projections']['5_year']['value']:,} "
+               "(assumed growth rate, not a forecast)"] if fin['roi_projections'].get('5_year') else []),
             "",
             "⚠️ *TOP ACTIONS*",
         ]
@@ -176,7 +200,8 @@ def generate_property_audit(
             "",
             f"_{AUDIT_DISCLAIMER}_",
             f"_{provenance_label(audit_data)}_",
-            "_Consult a registered property lawyer and CA for final decisions._",
+            ("_Consult a registered property lawyer and CA for final decisions._" if pk
+             else "_Consult a licensed property lawyer or conveyancer before any payment._"),
         ]
 
         return {

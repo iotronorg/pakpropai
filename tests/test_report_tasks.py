@@ -66,20 +66,21 @@ class TaxAdvisoryCountryGateTests(TestCase):
         result = self._run('')
         self.assertFalse(result['supported'])
 
-    def test_pk_filer_section_7e_calculated(self):
+    def test_pk_7e_withdrawn_and_advance_taxes(self):
         result = self._run('PK', property_value=50_000_000, ownership_type='filer')
-        self.assertEqual(result['section_7e']['taxable_value'], 25_000_000)
-        self.assertEqual(result['section_7e']['rate_pct'], 1.0)
-        self.assertEqual(result['section_7e']['annual_tax'], 250_000)
+        self.assertEqual(result['section_7e']['annual_tax'], 0)
+        self.assertEqual(result['withholding_tax']['amount'], 625_000)          # 236K 1.25%
+        self.assertEqual(result['seller_withholding_tax']['amount'], 1_375_000)  # 236C 2.75%
+        self.assertEqual(result['total_estimated_liability'], 625_000 + 500_000)
 
     def test_pk_non_filer_higher_rate(self):
         result = self._run('PK', property_value=50_000_000, ownership_type='non_filer')
-        self.assertEqual(result['section_7e']['rate_pct'], 2.0)
+        self.assertEqual(result['withholding_tax']['rate_pct'], 10.5)
 
-    def test_pk_property_under_exemption_zero_7e(self):
-        result = self._run('PK', property_value=20_000_000)
-        self.assertEqual(result['section_7e']['annual_tax'], 0)
-        self.assertEqual(result['section_7e']['taxable_value'], 0)
+    def test_pk_cgt_on_gain_not_price(self):
+        result = self._run('PK', property_value=20_000_000, purchase_price=16_000_000, holding_years=1)
+        self.assertEqual(result['capital_gains_tax']['amount'], 600_000)          # 15% of 4M gain
+        self.assertIsNone(self._run('PK', property_value=20_000_000)['capital_gains_tax']['amount'])
 
 
 @override_settings(CACHES=_LOCMEM)

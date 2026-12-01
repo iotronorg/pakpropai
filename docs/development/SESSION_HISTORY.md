@@ -801,3 +801,16 @@
 - **Tests:** full run 2985 passed, 1 skipped, 2 failed. Both were outdated "US has no schema" asserts, now updated and re-run green. bandit is clean (medium/high); there is no migration drift.
 - **Next:** T‑5109 owner inputs, then staging per market.
 
+
+
+## 2026-12-01 — Session 45: non-owner backlog and AI specialist reviews
+- **Objective:** finish all backend work that needs no owner input; act as the domain reviewer (owner-authorised) for the market packs and the Arabic sheet.
+- **Completed:** T‑5110 (ADR‑090); T‑5013b closed.
+- **Resolved:** KI‑045, KI‑057, KI‑084 (code), KI‑069, KI‑053, KI‑020, KI‑059, KI‑092, KI‑082, KI‑086 (code), KI‑137 (AI review). KI‑091 partly.
+- **Tests:** full suite **3010 passed, 1 skipped, 0 failed** (688 s). bandit -ll: 0 issues. `makemigrations --check`: clean. `manage.py check`: no issues.
+- **Next:** T‑5109 owner inputs, then staging per market.
+
+### Handoff → session 46
+1. `git status`: sessions 43–45 are uncommitted. **Do not commit.**
+2. Dev: nothing left that does not need the owner. T‑1032b‑2 / T‑1070g‑2 stay release-gated.
+3. Owner: legal review (packs are AI-reviewed, not legally signed off), Stripe prices, Firebase, Google Maps key, `OSM_POI_AREAS`, PKR rate, `LICENCE_REQUIRED_MARKETS=AE`, encryption key backup, eval API key and paid runs (T‑2072), GitHub push for CI; checklist §83 production commands.

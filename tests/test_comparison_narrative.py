@@ -25,7 +25,7 @@ class RunningCostsTest(Base):
         self.assertTrue(ra['estimate'])
         self.assertEqual(ra['purchase_costs']['source'], 'market_calculator')
         self.assertEqual(ra['purchase_costs']['basis'], 'once')
-        self.assertGreater(ra['annual_property_tax']['amount'], 0)                   # above the PK 7E threshold
+        self.assertEqual(ra['annual_property_tax']['amount'], 0)                     # PK 7E withdrawn (FA 2026)
         self.assertEqual(ra['annual_service_charge']['amount'], 120_000)
         self.assertEqual(ra['annual_total']['amount'], ra['annual_property_tax']['amount'] + 120_000)
         self.assertEqual(rc[str(b.pk)]['annual_property_tax']['amount'], 0)

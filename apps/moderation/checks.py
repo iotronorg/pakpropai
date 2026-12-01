@@ -59,4 +59,7 @@ def run(p: Property) -> list[str]:
         out.append('possible_duplicate')
     from apps.properties.duplicates import signals
     out.extend(signals(p))                  # T-4050: image_reused, reposted_after_takedown
+    if p.pk:
+        from .images import flags_for
+        out.extend(flags_for(p))            # KI-086: what the photos show
     return out

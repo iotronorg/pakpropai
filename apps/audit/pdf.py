@@ -26,6 +26,8 @@ from reportlab.platypus import (
     KeepTogether,
 )
 
+from xml.sax.saxutils import escape
+
 @dataclass
 class OrgBrandContext:
     org_name: str
@@ -337,6 +339,9 @@ def _page1_executive_summary(audit: dict, s: dict, measurement_system: str = 'pk
     est_val = ov.get('estimated_value') or ov.get('estimated_value_pkr') or 0
     val_display = _money(est_val)
     ppm = _money(ov.get('price_per_marla')) if ov.get('price_per_marla') else 'N/A'
+    ppm_label = 'Price / Marla'
+    if audit.get('market'):                                        # non-PK audits (KI-045)
+        ppm_label, ppm = 'Price / m²', _money(ov['price_per_m2']) if ov.get('price_per_m2') else 'N/A'
     prop_data = [
         ['Property Details', ''],
         ['City',            ov.get('city', 'N/A')],
@@ -344,7 +349,7 @@ def _page1_executive_summary(audit: dict, s: dict, measurement_system: str = 'pk
         ['Type',            ov.get('property_type', 'N/A')],
         ['Area',            area],
         ['Estimated Value', val_display],
-        ['Price / Marla',   ppm],
+        [ppm_label,         ppm],
         ['Owner Name',      ov.get('owner_name', 'N/A') or 'N/A'],
     ]
     prop_tbl = Table(prop_data, colWidths=[4 * cm, 11 * cm])
@@ -415,6 +420,8 @@ def _page2_financial(audit: dict, s: dict) -> list:
     fa = audit.get('financial_analysis', {})
     elements = _header(s)
     elements.append(Paragraph('Financial Analysis', s['section_heading']))
+    if fa.get('cost_lines'):                                       # non-PK audits (KI-045)
+        return elements + _market_financial(fa, s)
 
     # Table 1: True Cost for Buyer
     elements.append(Paragraph('True Cost for Buyer', s['sub_heading']))
@@ -422,8 +429,8 @@ def _page2_financial(audit: dict, s: dict) -> list:
     cost_data = [
         ['Item',              'Amount'],
         ['Asking Price',      _money(tcb.get('asking_price', 0))],
-        ['Stamp Duty (3%)',   _money(tcb.get('stamp_duty', 0))],
-        ['Registration (1%)', _money(tcb.get('registration_fee', 0))],
+        ['Stamp Duty (1%)',   _money(tcb.get('stamp_duty', 0))],
+        ['Buyer advance tax (236K)', _money(tcb.get('registration_fee', 0))],
         ['Legal Fees',        _money(tcb.get('legal_fees', 0))],
         ['Agent Commission',  _money(tcb.get('agent_commission', 0))],
         ['TOTAL COST',        _money(tcb.get('total', 0))],
@@ -445,7 +452,7 @@ def _page2_financial(audit: dict, s: dict) -> list:
     seller_data = [
         ['Item',                    'Amount'],
         ['Asking Price',             _money(nis.get('asking_price', 0))],
-        ['Less: WHT (3%)',          f"-{_money(nis.get('withholding_tax', 0))}"],
+        ['Less: advance tax (236C)', f"-{_money(nis.get('withholding_tax', 0))}"],
         ['Less: Agent Commission',  f"-{_money(nis.get('agent_commission', 0))}"],
         ['Less: Legal Fees',        f"-{_money(nis.get('legal_fees', 0))}"],
         ['NET RECEIVED',             _money(nis.get('net', 0))],
@@ -465,12 +472,9 @@ def _page2_financial(audit: dict, s: dict) -> list:
     tt = fa.get('tax_table', {})
     tax_data = [
         ['Tax Type',              'Filer',                     'Non-Filer'],
-        ['7E Annual Tax',         _money(tt.get('7e_annual_filer', 0)),     _money(tt.get('7e_annual_nonfiler', 0))],
-        ['CGT (1 year hold)',     _money(tt.get('cgt_1yr_filer', 0)),       'Higher rate'],
-        ['CGT (2 years)',         _money(tt.get('cgt_2yr_filer', 0)),       'Higher rate'],
-        ['CGT (3 years)',         _money(tt.get('cgt_3yr_filer', 0)),       'Higher rate'],
-        ['CGT (4+ years)',        f"{_money(0)} (exempt)",                 'Varies'],
-        ['WHT on Sale',           _money(tt.get('wht_filer', 0)),           _money(tt.get('wht_nonfiler', 0))],
+        ['7E Annual Tax',         'Withdrawn (TY2027)',                    'Withdrawn (TY2027)'],
+        ['CGT (bought after June 2024)', _money(tt.get('cgt_1yr_filer', 0)), 'Slab rates (15%+)'],
+        ['Advance tax on sale (236C)', _money(tt.get('wht_filer', 0)), _money(tt.get('wht_nonfiler', 0))],
         ['Stamp Duty (est.)',     _money(tt.get('stamp_duty_estimate', 0)), _money(tt.get('stamp_duty_estimate', 0))],
     ]
     tax_tbl = Table(tax_data, colWidths=[6 * cm, 4.5 * cm, 4.5 * cm])
@@ -496,8 +500,79 @@ def _page2_financial(audit: dict, s: dict) -> list:
     return elements
 
 
+def _total_style(tbl, colour):
+    tbl.setStyle(_table_style())
+    tbl.setStyle(TableStyle([('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
+                             ('BACKGROUND', (0, -1), (-1, -1), colour), ('TEXTCOLOR', (0, -1), (-1, -1), WHITE)]))
+
+
+def _market_financial(fa: dict, s: dict) -> list:
+    """Cost lines, tax notes, loan and rent for AE/GB/US/CA audits; unknown figures shown as such."""
+    cl, out = fa['cost_lines'], []
+    na = lambda v: _money(v) if v is not None else 'Not calculated'   # noqa: E731
+    out.append(Paragraph('Estimated Cost for Buyer', s['sub_heading']))
+    rows = [['Item', 'Amount']] + [[escape(x['label']), na(x['amount'])] for x in cl['buyer']]
+    rows.append(['ESTIMATED TOTAL', _money(fa['true_cost_buyer']['total'])])
+    t = Table(rows, colWidths=[10 * cm, 5 * cm])
+    _total_style(t, BRAND_BLUE)
+    out += [t, Spacer(1, 8), Paragraph('Estimated Net for Seller', s['sub_heading'])]
+    rows = [['Item', 'Amount'], ['Asking price', _money(fa['estimated_value'])]]
+    rows += [[f"Less: {escape(x['label'])}", f"-{na(x['amount'])}"] for x in cl['seller']]
+    rows.append(['ESTIMATED NET', _money(fa['net_in_hand_seller']['net'])])
+    t = Table(rows, colWidths=[10 * cm, 5 * cm])
+    _total_style(t, GREEN)
+    out += [t, Spacer(1, 8), Paragraph('Taxes', s['sub_heading'])]
+    out += [Paragraph(f'•  {escape(n)}', s['body']) for n in cl.get('tax_notes', [])]
+    loan, ra = fa.get('loan_to_buy', {}), fa.get('rental_analysis', {})
+    out += [Spacer(1, 8), Paragraph('Financing and Rent (indicative)', s['sub_heading'])]
+    rows = [['Metric', 'Value'],
+            ['Down payment', na(loan.get('down_payment'))],
+            ['Monthly payment (indicative rate)', na(loan.get('estimated_emi'))],
+            ['Monthly income needed', na(loan.get('min_monthly_income_needed'))],
+            ['Estimated monthly rent', na(ra.get('estimated_monthly_rent')) if ra.get('estimated_monthly_rent')
+             else 'No rent benchmark for this area'],
+            ['Gross yield', _pct(ra['gross_yield_pct']) if ra.get('gross_yield_pct') else 'n/a']]
+    t = Table(rows, colWidths=[10 * cm, 5 * cm])
+    t.setStyle(_table_style())
+    out += [t, PageBreak()]
+    return out
+
+
+def _market_page3(audit: dict, s: dict) -> list:
+    ma, roi = audit.get('market_analysis', {}), audit.get('financial_analysis', {}).get('roi_projections', {})
+    elements = _header(s)
+    elements.append(Paragraph('Market Analysis', s['section_heading']))
+    basis = {'benchmark': 'Platform benchmark for this area',
+             'listing_asking_prices': 'Asking prices of comparable listings on the platform (middle half)'}.get(
+        ma.get('comparison_basis'), 'No comparison available')
+    pct = ma.get('price_vs_market_pct')
+    na = lambda v: _money(v) if v is not None else 'n/a'   # noqa: E731
+    rows = [['Metric', 'Value'], ['Basis', basis],
+            ['Market range / m²', f"{na(ma.get('benchmark_ppm_min'))} – {na(ma.get('benchmark_ppm_max'))}"],
+            ['This property / m²', na(ma.get('your_ppm'))],
+            ['Price vs market', f"{ma.get('price_vs_market', 'UNKNOWN')}" + (f' ({pct:+.1f}%)' if pct is not None else '')],
+            ['Range for this size', f"{na(ma.get('estimated_fair_value_min'))} – {na(ma.get('estimated_fair_value_max'))}"]]
+    t = Table(rows, colWidths=[6 * cm, 9 * cm])
+    t.setStyle(_table_style())
+    elements += [t, Spacer(1, 10)]
+    if roi.get('5_year'):
+        elements.append(Paragraph('Growth projection (benchmark rate)', s['sub_heading']))
+        rows = [['Horizon', 'Projected Value', 'Gain %']] + [
+            [lab, _money(roi[k]['value']), _pct(roi[k]['gain_pct'])] for lab, k in
+            (('1 Year', '1_year'), ('3 Years', '3_year'), ('5 Years', '5_year'))]
+        t = Table(rows, colWidths=[4 * cm, 6 * cm, 5 * cm])
+        t.setStyle(_table_style())
+        elements.append(t)
+    else:
+        elements.append(Paragraph('No growth projection: there is no benchmark growth rate for this area.', s['small']))
+    elements.append(PageBreak())
+    return elements
+
+
 def _page3_market(audit: dict, s: dict, measurement_system: str = 'pk_traditional') -> list:
     """Page 3 — Market Analysis."""
+    if audit.get('market'):
+        return _market_page3(audit, s)
     ma = audit.get('market_analysis', {})
     fa = audit.get('financial_analysis', {})
     elements = _header(s)
@@ -634,6 +709,14 @@ def _page5_investment(audit: dict, s: dict) -> list:
     elements = _header(s)
     elements.append(Paragraph('Investment Intelligence', s['section_heading']))
 
+    if audit.get('market'):                        # non-PK: yield and growth are on page 3 (KI-045)
+        rows = [['Attribute', 'Detail']] + [[k, ri.get(f, 'N/A')] for k, f in (
+            ('Development Potential', 'development_potential'), ('Permissible Floors', 'permissible_floors'),
+            ('Rental Yield', 'estimated_rental_yield'), ('Investment Grade Note', 'investment_grade_note'))]
+        rows += [['Liquidity', f"{sc.get('liquidity_score', 5)}/10 ({sc.get('liquidity_label', 'N/A')})"]]
+        t = Table(rows, colWidths=[5 * cm, 10 * cm])
+        t.setStyle(_table_style())
+        return elements + [t, PageBreak()]
     ra = fa.get('rental_analysis', {})
     gross = ra.get('gross_yield_pct', 0)
     net_y = ra.get('net_yield_pct', 0)
@@ -744,7 +827,8 @@ def _page6_roles(audit: dict, s: dict) -> list:
 
         elif role_name == 'Agent':
             box_rows = [
-                ('Commission',           _money(data.get('commission_pkr', 0))),
+                ('Commission',           _money(data.get('commission') if data.get('commission') is not None
+                                                else data.get('commission_pkr', 0))),
                 ('Pitch',                data.get('pitch', '')),
                 ('Deal Readiness',       data.get('deal_readiness', '')),
                 ('Buyer Income Needed',  data.get('buyer_income_needed', '')),

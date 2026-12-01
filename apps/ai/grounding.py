@@ -56,6 +56,7 @@ class Listing:
     verified: bool | None = None
     text: str = ''                        # the lister's own words
     amounts: list = field(default_factory=list)   # (amount, currency) derived for this listing only (comparison)
+    basis_amounts: list = field(default_factory=list)   # per month / per year / per m² figures (KI-082)
 
     @property
     def words(self) -> str:
@@ -99,7 +100,8 @@ def collect(rows: list[dict]) -> list[Listing]:
             bedrooms=p.bedrooms, bathrooms=p.bathrooms, amenities={a.key for a in p.amenities.all()},
             installments=p.installment_available,
             verified=p.legal_status == Property.LegalStatus.VERIFIED, text=p.description or '',
-            amounts=[] if p.price_on_request else [*amounts.get(str(p.pk), []), *_period_amounts(p)])
+            amounts=[] if p.price_on_request else [*amounts.get(str(p.pk), []), *_period_amounts(p)],
+            basis_amounts=[] if p.price_on_request else _basis_amounts(p))
     for r in rows:
         key = str(r.get('id') or '')
         if r.get('source') == 'pakprop' or not key or key in out:
@@ -129,6 +131,14 @@ def _period_amounts(p) -> list:
         return []
     cur = (p.currency or '').upper()
     return [(p.price * 12, cur)] if p.price_type == 'per_month' else [(Decimal(p.price) / 12, cur)]
+
+
+def _basis_amounts(p) -> list:
+    """Figures that are only right with their basis stated: the other rent period, and price per m²."""
+    out = [a for a, _ in _period_amounts(p)]
+    if p.price and p.size_m2 and p.price_type == 'total':
+        out.append(Decimal(p.price) / Decimal(str(p.size_m2)))
+    return out
 
 
 _KEEP = ('id', 'source', 'title', 'city', 'location', 'price', 'currency', 'area_marla',
@@ -287,6 +297,13 @@ def _blocks(reply: str) -> list[str]:
     return out
 
 
+# KI-082: words that state what an amount is per
+_BASIS_RE = re.compile(r'\bper\b|/\s*(?:m|mo|month|yr|year|sq|sqm|sqft|m²|m2)\b|\bmonth|\byear|annual|\bp\.?a\b|\bpcm\b|'
+                       r'm²|\bm2\b|sq\.?\s?ft|sqft|sq\.?\s?m\b|sqm|شهري|سنوي|للمتر|ماہانہ|سالانہ|مربع', re.I)
+_CHEAPER_RE = re.compile(r'\b(cheaper|less expensive|more affordable|lower[- ]priced|more expensive|pricier|costlier|'
+                         r'higher[- ]priced|bigger|larger|more spacious|smaller)\b', re.I)
+_MORE = {'more expensive', 'pricier', 'costlier', 'higher-priced', 'higher priced', 'bigger', 'larger', 'more spacious'}
+_SIZE_WORDS = {'bigger', 'larger', 'more spacious', 'smaller'}
 _LOOSE_START = re.compile(r'^\s*(?:\d{1,2}[.)]|[•▪🏠])')
 
 
@@ -385,8 +402,51 @@ def check(reply: str, evidence: Evidence) -> Verdict:
             verdict.cited += [l.id for l in named if l.id not in verdict.cited]
         for line in block.splitlines():
             _check_line(line, pool, single, verdict, other, user_money, user_sizes, terms, evidence)
+            _check_comparison(line, listings, verdict)
     verdict.violations = list(dict.fromkeys(verdict.violations))
     return verdict
+
+
+def _named_at(line: str, listings: list[Listing]) -> list[tuple[int, Listing]]:
+    """Listings named in the line, by where their name first appears."""
+    text = f' {_norm(line)} '
+    found = []
+    for l in listings:
+        keys = l.names() or ([_norm(l.location)] if l.location else [])
+        pos = min((text.find(f' {k} ') for k in keys if k and f' {k} ' in text), default=-1)
+        if pos >= 0:
+            found.append((pos, l))
+    return sorted(found, key=lambda x: x[0])
+
+
+def _check_comparison(line: str, listings: list[Listing], verdict: Verdict) -> None:
+    """KI-082: "A is cheaper / bigger than B" must hold in the data (same currency, both known)."""
+    m = _CHEAPER_RE.search(line)
+    if not m or len(listings) < 2:
+        return
+    named = _named_at(line, listings)
+    if len(named) < 2:
+        return
+    word = m.group(1).lower()
+    cut = len(_norm(line[:m.start()])) + 1
+    before = [l for pos, l in named if pos < cut]
+    after = [l for pos, l in named if pos >= cut]
+    if not before or not after or before[-1] is after[0]:
+        return
+    a, b = before[-1], after[0]
+    if word in _SIZE_WORDS:
+        x, y = a.size_m2, b.size_m2
+        what = 'bigger' if word != 'smaller' else 'smaller'
+    else:
+        if not (a.price and b.price) or (a.currency and b.currency and a.currency != b.currency):
+            return
+        x, y = a.price, b.price
+        what = 'more expensive' if word in _MORE else 'cheaper'
+    if x is None or y is None:
+        return
+    holds = x > y if (word in _MORE) else x < y
+    if not holds:
+        verdict.violations.append(f'comparison: "{a.title}" is not {what} than "{b.title}" in the listing data')
 
 
 def _check_line(line, pool, single, verdict, other, user_money, user_sizes, terms, evidence):
@@ -399,6 +459,10 @@ def _check_line(line, pool, single, verdict, other, user_money, user_sizes, term
         if match:
             if cur and not any(not l.currency or l.currency == cur for l in match):
                 add(f'currency: {cur} is not the currency of this listing')
+            continue
+        if not _BASIS_RE.search(line) and any(_close(amount, Decimal(str(b)), PRICE_TOLERANCE)
+                                               for l in pool for b in l.basis_amounts):
+            add(f'price_basis: say whether {amount:,.0f} is per month, per year or per m²; it is not the price')
             continue
         if any(_close(amount, Decimal(str(n)), PRICE_TOLERANCE) and cur in ('', c)
                for l in pool for n, c in l.amounts):

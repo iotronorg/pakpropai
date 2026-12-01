@@ -14,7 +14,7 @@ class Migration(migrations.Migration):
     atomic = False
 
     dependencies = [
-        ('properties', '0054_drop_listing_v1_columns'),
+        ('properties', '0055_drop_listing_v1_columns'),
     ]
 
     operations = [
