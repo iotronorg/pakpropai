@@ -19,6 +19,11 @@ from .services import masked_payload, PaymentService
 from drf_spectacular.utils import extend_schema
 from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
 
+
+def _stripe_key() -> str:
+    from apps.config.services import stripe_secret_key   # late: avoids an import cycle at startup
+    return stripe_secret_key()
+
 logger = logging.getLogger(__name__)
 
 SUPPORTED_ONLINE_GATEWAYS = {'safepay', 'bsecure', 'stripe'}
@@ -371,7 +376,7 @@ class StripeDealLockWebhookView(APIView):
             return Response({'detail': 'Webhook not configured.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+            stripe.api_key = _stripe_key()
             event = stripe.Webhook.construct_event(raw, sig, secret)
         except stripe.error.SignatureVerificationError:
             logger.warning('Stripe deal-lock webhook: invalid signature')

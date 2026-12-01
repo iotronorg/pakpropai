@@ -23,6 +23,7 @@ from tests.factories import make_user, make_org
 
 _STRIPE_SETTINGS = {
     'STRIPE_SECRET_KEY':               'sk_test_fake',
+    'STRIPE_IDENTITY_ENABLED':         True,          # off by default: KYC is manual review (T-5101)
     'STRIPE_IDENTITY_WEBHOOK_SECRET':  'whsec_identity_fake',
 }
 

@@ -3,6 +3,14 @@ Pakistan-specific real estate knowledge block.
 Injected into the AI system prompt for PK-country organizations.
 """
 
+KNOWLEDGE_VERSION = 1
+EFFECTIVE_DATE = ''                # unknown: the figures predate the FY2026-27 budget review (KI-137)
+REVIEW_BY = '2026-12-01'           # overdue on purpose until a content owner checks it against the Finance Act
+REVIEWER = ''                      # empty = engineering draft
+SOURCES = (
+    ('Federal Board of Revenue: Income Tax Ordinance (sections 7E, 236C, 236K)', 'https://www.fbr.gov.pk'),
+)
+
 MARKET_KNOWLEDGE = """
 ═══════════════════════════════════════════════════════
 PAKISTAN MARKET — LANGUAGE & PERSONALITY

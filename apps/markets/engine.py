@@ -6,6 +6,7 @@ from .calculators.pk import PakistanCalculator
 from .calculators.ae import UAECalculator
 from .calculators.gb import UKCalculator
 from .calculators.us import USCalculator
+from .calculators.ca import CanadaCalculator
 
 logger = logging.getLogger(__name__)
 
@@ -73,3 +74,4 @@ FinancialEngine.register(PakistanCalculator())
 FinancialEngine.register(UAECalculator())
 FinancialEngine.register(UKCalculator())
 FinancialEngine.register(USCalculator())
+FinancialEngine.register(CanadaCalculator())

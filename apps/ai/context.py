@@ -226,7 +226,23 @@ class DynamicContextBuilder:
             f'RULE: Always express prices in {cfg.currency} and sizes in {cfg.size_unit}. '
             f'Convert any user input to these units before calling tools.'
         )
+        # KI-139 / T-5103 (owner 2026-11-30): market facts (taxes, fees, laws, processes) come only
+        # from the cited get_market_info tool. The static pack stays only when that tool is off.
+        if _market_tool_enabled():
+            config_block = '\n'.join(l for l in config_block.split('\n') if not l.startswith('Tax system:'))
+            return config_block + '\n' + (
+                'RULE: For taxes, fees, laws, documents or buying/renting processes, call get_market_info '
+                'and cite its sources. Do not answer these from memory.')
         market_knowledge = get_market_knowledge(country)
         if market_knowledge:
             return config_block + '\n' + market_knowledge
         return config_block
+
+
+def _market_tool_enabled() -> bool:
+    try:
+        from apps.config.services import SystemConfigService
+        return bool(SystemConfigService.get_features().get('feature_market_knowledge', True))
+    except Exception:  # noqa: BLE001 - the safe side: keep the static pack
+        return False
+

@@ -15,7 +15,7 @@ from apps.enquiries import safety
 from apps.enquiries.models import MessageAttachment, ThreadReport
 from apps.enquiries.services import USER, EnquiryError
 
-from .views import IsModerator
+from .views import IsGlobalModerator as IsModerator  # T-5105: not market-scoped
 
 MAX_MESSAGES = 200
 

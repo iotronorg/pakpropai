@@ -135,20 +135,20 @@ class FinancialEngineDispatchTest(SimpleTestCase):
 
     def test_gb_first_time_buyer_under_threshold_zero_sdlt(self):
         result = FinancialEngine.calculate_tax(
-            'GB', fmv=400_000, buyer_type='first_time'
+            'GB', fmv=300_000, buyer_type='first_time'
         )
-        self.assertEqual(result.transfer_tax, 0)
+        self.assertEqual(result.transfer_tax, 0)      # FTB nil band is £300k from 1 April 2025 (T-5108)
 
     def test_gb_standard_buyer_above_first_band(self):
-        # Standard buyer: 0% on first £250k, 5% on next £250k = £12,500
+        # From 1 April 2025: 0% to £125k, 2% to £250k (£2,500), 5% on the next £250k (£12,500) = £15,000
         result = FinancialEngine.calculate_tax('GB', fmv=500_000, buyer_type='standard')
-        self.assertEqual(result.transfer_tax, 12_500)
+        self.assertEqual(result.transfer_tax, 15_000)
 
     def test_gb_additional_property_surcharge(self):
         standard = FinancialEngine.calculate_tax('GB', fmv=500_000, buyer_type='standard')
         additional = FinancialEngine.calculate_tax('GB', fmv=500_000, buyer_type='additional')
-        # 3% surcharge on full price = £15,000 extra
-        self.assertEqual(additional.transfer_tax, standard.transfer_tax + 15_000)
+        # 5% surcharge on the full price (from 31 October 2024) = £25,000 extra
+        self.assertEqual(additional.transfer_tax, standard.transfer_tax + 25_000)
 
     def test_us_tax_estimate(self):
         result = FinancialEngine.calculate_tax('US', fmv=500_000, annual_rate_pct=1.2)

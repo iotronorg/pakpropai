@@ -121,6 +121,9 @@ class Organization(models.Model):
 
     city     = models.CharField(max_length=100, blank=True)
     address  = models.TextField(blank=True)
+    # Market-issued firm licence: ORN in Dubai (T-5014), firm/registration number elsewhere.
+    license_number = models.CharField(max_length=50, blank=True, default='', db_default='',
+                                      help_text='Market-issued firm licence (AE: ORN)')
 
     class OperationalMode(models.TextChoices):
         SANDBOX     = 'sandbox',     'Sandbox'

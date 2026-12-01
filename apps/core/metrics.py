@@ -229,3 +229,14 @@ class _DefaultRegistryCollector:
 
     def collect(self):
         return REGISTRY.collect()
+
+
+# ── Buffered WhatsApp replies (KI-114, T-5102) ────────────────────────────────
+
+whatsapp_buffered_replies_total = Counter(
+    'realtron_whatsapp_buffered_replies_total',
+    'Replies buffered after a failed WhatsApp send, by what became of them',
+    # outcome: resent|expired|window_closed|document|failed_again
+    ['outcome'],
+)
+

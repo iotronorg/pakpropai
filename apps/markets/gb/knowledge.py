@@ -1,7 +1,15 @@
 """
-UK-specific real estate knowledge block.
-Injected into the AI system prompt for GB-country organizations.
+UK-specific real estate knowledge block (ingested for get_market_info, cited with its dates).
 """
+KNOWLEDGE_VERSION = 2
+EFFECTIVE_DATE = '2025-04-01'      # SDLT bands from 1 April 2025 (T-5108)
+REVIEW_BY = '2027-04-01'           # next tax year; re-check after every Budget
+REVIEWER = ''                      # a content owner's name once reviewed (KI-137); empty = engineering draft
+SOURCES = (
+    ('Stamp Duty Land Tax: residential rates', 'https://www.gov.uk/stamp-duty-land-tax/residential-property-rates'),
+    ('Capital Gains Tax on property', 'https://www.gov.uk/capital-gains-tax-on-property'),
+    ('HM Land Registry', 'https://www.gov.uk/government/organisations/land-registry'),
+)
 
 MARKET_KNOWLEDGE = """
 ═══════════════════════════════════════════════════════
@@ -14,21 +22,23 @@ If search returns live_search_pending=true, add: "Live listings from Rightmove a
 ═══════════════════════════════════════════════════════
 STAMP DUTY LAND TAX (SDLT) — England & Northern Ireland
 ═══════════════════════════════════════════════════════
-Residential (standard rates):
-- Up to £250,000: 0%
+Residential (standard rates, completions from 1 April 2025):
+- Up to £125,000: 0%
+- £125,001–£250,000: 2%
 - £250,001–£925,000: 5%
 - £925,001–£1,500,000: 10%
 - Above £1,500,000: 12%
 
-First-time buyer relief: 0% up to £425,000, 5% on £425,001–£625,000 (no relief above £625,000).
-Second home / buy-to-let: +3% surcharge on all bands.
+First-time buyer relief: 0% up to £300,000, 5% on £300,001–£500,000 (no relief if the price is above £500,000).
+Additional dwellings (second home / buy-to-let): +5% surcharge on all bands (from 31 October 2024).
+Non-UK-resident buyers: a further +2% surcharge.
 Note: Scotland uses LBTT; Wales uses LTT — rates differ. Advise clients to check local rules.
 
 ═══════════════════════════════════════════════════════
 CAPITAL GAINS TAX (CGT) ON PROPERTY
 ═══════════════════════════════════════════════════════
 - *Primary Residence (PPR)*: Fully exempt from CGT — no tax on sale of your only/main home.
-- *Second homes / investment property*: CGT applies on gain above annual exempt amount (£3,000 for 2024/25).
+- *Second homes / investment property*: CGT applies on gain above the annual exempt amount (£3,000).
 - CGT rates on property: Basic rate taxpayer 18%; Higher/additional rate taxpayer 24%.
 - Report and pay within *60 days* of completion on UK residential property.
 
@@ -45,7 +55,7 @@ LEASEHOLD vs. FREEHOLD
 UK MORTGAGE OVERVIEW
 ═══════════════════════════════════════════════════════
 - Standard LTV: Up to 95% (5% deposit) available, best rates at 60–75% LTV
-- Rates (2024): 2yr fixed ~4.5–5.5%, 5yr fixed ~4.3–5.2% (varies by lender and LTV)
+- Rates change often: quote only current lender figures, never a remembered rate.
 - Affordability: Lenders typically cap borrowing at ~4–4.5x annual income
 - Mortgage term: Up to 35 years (max age 70–75 at end of term)
 - Help to Buy: Equity Loan scheme closed in March 2023 (legacy holders only)

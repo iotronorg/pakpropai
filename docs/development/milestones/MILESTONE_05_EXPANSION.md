@@ -45,6 +45,29 @@ T‑5011 → T‑5012 → T‑5013a → T‑5013b → T‑5014 → T‑5015 → 
 - T‑5013b: Arabic reviewer and paid eval runs approved.
 - Aim: AE **staging readiness**; no launch date; legal review in parallel.
 
+## Global launch backlog (owner decisions 2026‑11‑30, round 6)
+Launch-ready markets: **PK, AE, GB, US, CA**. Order: small fixes that unblock launch first, then the new capabilities, then the market packs.
+
+| ID | P | Deliverable | Decision |
+|---|---|---|---|
+| T‑5101 | P1 | Provider settings from env (KI‑098): Stripe keys/prices defined in settings and `.env.example`; Jumio/Onfido stay off; `check_release` reports them | Stripe; manual KYC |
+| T‑5102 | P1 | Resend failed chat replies for up to 1 hour inside the WhatsApp 24 h window, else drop and log (KI‑114) | 1 hour |
+| T‑5103 | P1 | Remove the static market block from the system prompt; market facts only via cited `get_market_info` (KI‑139) | remove |
+| T‑5014 | P1 | Licence numbers: BRN, ORN, permit required to publish in AE behind a per-market flag | all three |
+| T‑5104 | P1 | ECB daily FX import (scheduled), PKR/AED via USD, marked indicative (KI‑081) | ECB |
+| T‑5105 | P1 | Market-scoped moderator role (KI‑086) | market moderators |
+| T‑5106 | P2 | Consented personalisation from views and searches, 90-day retention, per org (KI‑080) | with consent |
+| T‑5107 | P2 | Payments for paid features through Stripe (AE/GB/US/CA); PK by admin-recorded invoice (T‑5020 base) | Stripe |
+| T‑4070 | P2 | Document OCR with Gemini vision: field extraction with confidence, staff review, encrypted fields; KYC assist | Gemini |
+| T‑4080 | P2 | OSM points of interest per market in PostGIS (scheduled import, ODbL attribution); "near a school/metro" search and facts | OSM |
+| T‑4100 | P2 | FCM push (device tokens, topics per user) and `.ics` invites for viewings | FCM + ics |
+| T‑5108 | P1 | GB, US, CA market packs to launch level: listing schema, fees/taxes calculators with sources and review dates, documents, place seed; per-location time zones (KI‑077); KI‑137 review dates for every pack | 5 markets |
+| T‑5016 | P1 | Staging readiness per market (§7 checklist ×5) | — |
+
+**Session 44: every backlog item above is implemented and tested (ADR‑089).** Next: T‑5109 (owner inputs, then staging deploy per market).
+
+Owner items that stay outside code: legal review per market, a market content owner per pack (KI‑137), Arabic reviewer, Meta-approved WhatsApp templates (KI‑075/078), a Firebase project, Stripe account and prices, Google Maps key for the frontend, local listings/agencies.
+
 ## Owner dependencies
 - **Go-ahead and timing for the UAE launch**, and the local legal review (licensing, advertising permits, data protection, cheque/deposit wording).
 - **Which licence numbers are mandatory** for AE agents, agencies and listings (BRN, ORN, Trakheesi/permit), and whether to check them against a registry (possibly paid).

@@ -118,3 +118,9 @@ class SystemConfigService:
     @classmethod
     def get_active_gateway(cls) -> str:
         return cls.get('active_payment_gateway', 'manual')
+
+
+def stripe_secret_key() -> str:
+    """The Stripe key: Admin → Setup first, then STRIPE_SECRET_KEY from the environment (T-5101)."""
+    return SystemConfigService.get('stripe_secret_key') or ''
+

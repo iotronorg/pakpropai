@@ -67,14 +67,14 @@ def _classes():
     from apps.escrow.views import IsAdmin as EscrowAdmin, IsDashboardUser as EscrowDashboard
     from apps.inventory.views import _IsOrgAdminOrAdmin
     from apps.leads.views import IsDashboardUser as LeadsDashboard
-    from apps.moderation.views import IsModerator
+    from apps.moderation.views import IsGlobalModerator, IsModerator
     from apps.organizations.external_api import HasApiKeyScope
     from apps.verification.views import IsAdmin as VerificationAdmin
     from apps.whatsapp.views import _IsDashboard
     groups['staff'] += [AuditAdmin, ConfigAdmin, EscrowAdmin, VerificationAdmin]
     groups['org_admin'] += [_IsOrgAdminOrAdmin]
     groups['dashboard'] += [EscrowDashboard, LeadsDashboard, _IsDashboard]
-    groups['moderator'] += [IsModerator]
+    groups['moderator'] += [IsModerator, IsGlobalModerator]
     groups['api_key'] += [HasApiKeyScope]
     return groups
 

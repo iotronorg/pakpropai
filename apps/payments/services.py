@@ -18,6 +18,11 @@ from django.conf import settings
 
 from apps.markets.pk import CURRENCY as PK_CURRENCY
 
+
+def _stripe_key() -> str:
+    from apps.config.services import stripe_secret_key   # late: avoids an import cycle at startup
+    return stripe_secret_key()
+
 logger = logging.getLogger(__name__)
 
 
@@ -300,7 +305,7 @@ class StripePaymentGateway:
         Returns: {'checkout_token': session_id, 'checkout_url': session_url}
         """
         import stripe
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+        stripe.api_key = _stripe_key()
         if not stripe.api_key:
             raise ValueError("STRIPE_SECRET_KEY must be set.")
 
@@ -338,7 +343,7 @@ class StripePaymentGateway:
     def verify_webhook(cls, payload_bytes: bytes, signature: str) -> bool:
         """Verify Stripe webhook signature via stripe.Webhook.construct_event."""
         import stripe
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+        stripe.api_key = _stripe_key()
         secret = getattr(settings, 'STRIPE_DEAL_LOCK_WEBHOOK_SECRET', '')
         if not secret:
             logger.error("STRIPE_DEAL_LOCK_WEBHOOK_SECRET not set — rejecting webhook")
@@ -367,7 +372,7 @@ class StripePaymentGateway:
         Deal transitions INITIATED → LOCKED via payment_intent.succeeded webhook.
         """
         import stripe
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+        stripe.api_key = _stripe_key()
         if not stripe.api_key:
             raise ValueError('STRIPE_SECRET_KEY must be set')
 

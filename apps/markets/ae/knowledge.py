@@ -3,6 +3,14 @@ UAE-specific real estate knowledge block.
 Injected into the AI system prompt for AE-country organizations.
 """
 
+KNOWLEDGE_VERSION = 1
+EFFECTIVE_DATE = ''                # unknown (KI-137)
+REVIEW_BY = '2026-12-01'           # overdue on purpose until a content owner checks DLD fees and rules
+REVIEWER = ''                      # empty = engineering draft
+SOURCES = (
+    ('Dubai Land Department', 'https://dubailand.gov.ae'),
+)
+
 MARKET_KNOWLEDGE = """
 ═══════════════════════════════════════════════════════
 UAE MARKET — LISTING & SEARCH

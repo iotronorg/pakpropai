@@ -70,6 +70,21 @@ class DocumentScan(models.Model):
     whatsapp_summary  = EncryptedTextField(blank=True)
     status            = models.CharField(max_length=20, choices=Status.choices,
                                          default=Status.UNREADABLE)
+    # T-4070 (owner 2026-11-30: Gemini vision): the AI reads; a person decides.
+    class Review(models.TextChoices):
+        PENDING   = 'pending',   'Waiting for staff review'
+        CONFIRMED = 'confirmed', 'Confirmed by staff'
+        REJECTED  = 'rejected',  'Rejected by staff'
+
+    field_confidence  = models.JSONField(default=dict, blank=True,
+                                         help_text='Per-field confidence 0-1 from the OCR model')
+    review_status     = models.CharField(max_length=10, choices=Review.choices, default=Review.PENDING,
+                                         db_default='pending', db_index=True)
+    reviewed_fields   = EncryptedJSONField(default=dict, blank=True, help_text='Values as confirmed or corrected by staff')
+    reviewed_by       = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                          related_name='+')
+    reviewed_at       = models.DateTimeField(null=True, blank=True)
+    review_note       = models.CharField(max_length=500, blank=True, default='', db_default='')
     created_at        = models.DateTimeField(auto_now_add=True)
 
     class Meta:

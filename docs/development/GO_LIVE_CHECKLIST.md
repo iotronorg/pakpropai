@@ -614,3 +614,11 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **API (T‑5015, additive):** listing summaries (search results, cards, chat rows) gain `price_display` (e.g. "AED 120,000 per year · 4 cheques") and `rent_terms` (`cheques`, `chiller_free`, `deposit`, or null). Public search accepts `min_cheques`. The frontend should show `price_display` instead of formatting AE rents itself.
 - **Behaviour (T‑5015):** in AE a rent budget with no period counts as yearly, and monthly AE rents are shown per year. PK and other markets are unchanged.
 
+
+## 82. Session-44 changes: global launch backlog (ADR‑089)
+- **Migrations (all additive / data, rolling-safe):** `organizations 0029`, `moderation 0003`, `preferences 0002`, `billing 0003`, `verification 0010`, `geo 0002`, `notifications 0007`, `locations 0005`/`0006` (US/CA place seed), `markets 0006` (US/CA schemas, AE Arabic, **CA inactive → beta**). The staged org contract migration is now `organizations/contract_migrations/0030_drop_admin_user.py`.
+- **New beat tasks:** `resend-buffered-replies` (2 min), `import-ecb-fx-rates` (16:30 UTC), `expire-manual-plans` (03:10 UTC), `import-osm-pois` (Sundays 01:40 UTC).
+- **Settings to set per environment** (see `.env.example`): Stripe key, webhook secret and prices per currency (AE/GB/US/CA), `FCM_PROJECT_ID` + `FCM_SERVICE_ACCOUNT_JSON`, `OSM_POI_AREAS`, `LICENCE_REQUIRED_MARKETS=AE` at the AE launch. Enter a PKR rate with `import_fx_rates` (the ECB has none).
+- **Behaviour:** an OCR reading no longer passes a verification; staff confirm or reject it (`POST /verification/documents/<id>/review/`). The prompt has no static tax/fee facts while `get_market_info` is on. GB stamp duty uses the April 2025 bands.
+- **API (additive):** `lister.licences`, `nearby` on public listing detail, `near` search filter, `/me/preferences/activity/`, `/notifications/devices/`, `push_enabled` preference, `/viewings/<id>/calendar.ics`, invoice terms in the PK checkout answer, `organization.license_number`, review fields on document scans.
+- **Before launch:** `python manage.py seed_staging --market all` on staging, then `check_release --market all --strict`; every `content.market_pack.*` warning needs a named content owner (KI‑137); the Arabic sheet (`docs/reviews/arabic_review_sheet.csv`) back from the reviewer.

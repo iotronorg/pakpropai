@@ -66,6 +66,7 @@ def registry_info(code: str) -> MarketInfo:
     """MarketInfo straight from the code registry (no DB)."""
     cfg = MARKET_REGISTRY[code.upper()]
     languages = [cfg.language] if cfg.language == 'en' else [cfg.language, 'en']
+    languages += [x for x in cfg.extra_languages if x not in languages]
     return MarketInfo(
         code=cfg.country, name=cfg.name or cfg.country,
         status='active' if cfg.country == 'PK' else 'beta',

@@ -60,7 +60,7 @@ class OrganizationDetailSerializer(serializers.ModelSerializer):
             'id', 'name', 'slug', 'org_type', 'plan',
             'admin_user', 'admin_phone', 'admin_name',
             'phone', 'email', 'website', 'logo', 'brand_color',
-            'country', 'language', 'measurement_system', 'city', 'address',
+            'country', 'language', 'measurement_system', 'city', 'address', 'license_number',
             'is_active', 'is_verified',
             'agent_count', 'lead_count', 'property_count',
             'created_at', 'updated_at',
@@ -70,6 +70,17 @@ class OrganizationDetailSerializer(serializers.ModelSerializer):
             'agent_count', 'lead_count', 'property_count',
             'created_at', 'updated_at',
         )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        number = attrs.get('license_number')
+        if number:                                     # T-5014: format per market (AE: ORN digits)
+            from apps.markets.licensing import format_problem
+            country = attrs.get('country') or getattr(self.instance, 'country', '')
+            if (msg := format_problem(country, 'org', number)):
+                raise serializers.ValidationError({'license_number': [msg]})
+            attrs['license_number'] = number.strip()
+        return attrs
 
     def get_agent_count(self, obj) -> int:
         from apps.agents.models import Agent

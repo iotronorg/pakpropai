@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
 _BUFFER_MAX = 500
-_BUFFER_TTL = 86400  # 24 h
+_BUFFER_TTL = 7200   # 2 h: replies older than WA_RESEND_MAX_AGE_SECONDS (1 h) are dropped anyway (KI-114)
 
 _LLM_DEFAULTS: dict[str, str] = {
     'property_search': (
@@ -52,11 +53,11 @@ class MetaLocalBuffer:
     """Best-effort Redis buffer for circuit-open outbound WA messages."""
 
     @staticmethod
-    def buffer_message(org_id: str, phone: str, text: str) -> None:
+    def buffer_message(org_id: str, phone: str, text: str, kind: str = 'text', at: float | None = None) -> None:
         try:
             r = _r()
             key = f'wa_buffer:{org_id}'
-            entry = json.dumps({'phone': phone, 'text': text})
+            entry = json.dumps({'phone': phone, 'text': text, 'kind': kind, 'at': at or time.time()})
             pipe = r.pipeline()
             pipe.rpush(key, entry)
             pipe.ltrim(key, -_BUFFER_MAX, -1)
@@ -78,6 +79,17 @@ class MetaLocalBuffer:
             return [json.loads(item) for item in raw_list]
         except Exception:
             logger.warning('MetaLocalBuffer.flush_buffer failed org=%s', org_id, exc_info=True)
+            return []
+
+
+    @staticmethod
+    def buffered_org_ids() -> list[str]:
+        """Org ids with buffered messages ('None' = the platform's own number)."""
+        try:
+            keys = {k.decode() if isinstance(k, bytes) else k for k in _r().scan_iter('wa_buffer:*')}
+            return sorted(k.split(':', 1)[1] for k in keys)
+        except Exception:
+            logger.warning('MetaLocalBuffer.buffered_org_ids failed', exc_info=True)
             return []
 
 

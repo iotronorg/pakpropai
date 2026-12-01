@@ -29,9 +29,36 @@ class ModerationError(Exception):
         self.code = code
 
 
-def is_moderator(user) -> bool:
+def is_global_moderator(user) -> bool:
     return bool(user and user.is_authenticated and user.is_active and user.role == 'admin'
                 and user.platform_role in MODERATOR_ROLES)
+
+
+def moderated_markets(user) -> list[str] | None:
+    """None = every market (global moderator); else the market codes (KI-086 / T-5105)."""
+    if is_global_moderator(user):
+        return None
+    if not (user and user.is_authenticated and user.is_active):
+        return []
+    from .models import MarketModerator
+    return sorted(MarketModerator.objects.filter(user=user).values_list('market_id', flat=True))
+
+
+def is_moderator(user) -> bool:
+    """May open the listing queue (global or for at least one market)."""
+    markets = moderated_markets(user)
+    return markets is None or bool(markets)
+
+
+def can_moderate(user, listing) -> bool:
+    markets = moderated_markets(user)
+    return markets is None or (listing.market_id or '') in markets
+
+
+def scope_items(qs, user):
+    """Moderation items limited to the user's markets."""
+    markets = moderated_markets(user)
+    return qs if markets is None else qs.filter(listing__market_id__in=markets)
 
 
 # ── Is a review needed? ───────────────────────────────────────────────────────
@@ -139,8 +166,9 @@ def decide(item_id, moderator, decision: str, *, seen: str, reason_code: str = '
         if (p.owner_id == moderator.pk or (p.listed_by_agent_id and p.listed_by_agent.user_id == moderator.pk)
                 or org_admin_of(moderator, p)):       # KI-136: an agency admin never reviews its own listings
             raise ModerationError('You cannot decide on your own listing.', 'own_listing')
-        if not is_staff(moderator):                   # can_manage now also admits org admins (KI-136)
-            raise ModerationError('Only moderators can decide.', 'forbidden')
+        # Staff as before; others only in their markets (T-5105). Org admins can manage, not decide (KI-136).
+        if not (is_staff(moderator) or can_moderate(moderator, p)):
+            raise ModerationError('Only moderators of this market can decide.', 'forbidden')
         if seen != digest(p):
             raise ModerationError('The listing was changed. Read it again.', 'changed')
         if decision == 'approve':
@@ -160,7 +188,8 @@ def decide(item_id, moderator, decision: str, *, seen: str, reason_code: str = '
         if to is not None:
             try:
                 transition(p, to, actor=moderator, reason=(f'{reason_code}: {note}' if reason_code else note)[:500],
-                           source=ListingTransition.Source.API)
+                           source=ListingTransition.Source.API,
+                           system=not is_staff(moderator))     # a market moderator acts with the queue's authority
             except TransitionError as exc:
                 raise ModerationError(str(exc), 'transition') from exc
         if to is not None or item.reason == R.APPEAL:
@@ -251,5 +280,7 @@ def notify_overdue() -> int:
 
 
 def erase_user(user) -> int:
+    from .models import MarketModerator
+    MarketModerator.objects.filter(user=user).delete()            # T-5105: an erased person moderates nothing
     ModerationItem.objects.filter(listing__owner=user).exclude(appeal_text='').update(appeal_text='[REDACTED]')
     return UserReport.objects.filter(reporter=user).update(text='[REDACTED]', reporter=None)

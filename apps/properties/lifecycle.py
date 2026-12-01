@@ -158,6 +158,8 @@ def publish_problems(prop) -> dict:
         out['city'] = 'Required to publish.'
     if not (prop.location or '').strip() and not prop.location_ref_id:
         out['location'] = 'Required to publish.'
+    from apps.markets.licensing import problems as licence_problems   # T-5014 (per-market flag)
+    out.update(licence_problems(prop))
     return out
 
 

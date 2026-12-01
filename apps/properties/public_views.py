@@ -44,10 +44,29 @@ class PublicAmenitySerializer(serializers.Serializer):
     labels = serializers.JSONField()
 
 
+class LicencesSerializer(serializers.Serializer):
+    permit = serializers.CharField(allow_null=True, help_text='AE: RERA / Trakheesi permit number')
+    agent_brn = serializers.CharField(allow_null=True, help_text="AE: the agent's Broker Registration Number")
+    agency_orn = serializers.CharField(allow_null=True, help_text="AE: the agency's Office Registration Number")
+
+
+class NearbyItemSerializer(serializers.Serializer):
+    kind = serializers.CharField()
+    name = serializers.CharField(allow_null=True)
+    about_km = serializers.FloatField()
+
+
+class NearbySerializer(serializers.Serializer):
+    items = NearbyItemSerializer(many=True)
+    approximate = serializers.BooleanField()
+    attribution = serializers.CharField(help_text='Show it wherever these facts are shown (ODbL)')
+
+
 class ListerSerializer(serializers.Serializer):
     type = serializers.CharField()
     name = serializers.CharField(allow_null=True)
     slug = serializers.CharField(allow_null=True)
+    licences = LicencesSerializer(allow_null=True, help_text='Licence numbers in markets that require them (T-5014)')
 
 
 class PublicListingSerializer(PublicCardSerializer):
@@ -78,6 +97,7 @@ class PublicListingSerializer(PublicCardSerializer):
     lister = ListerSerializer()
     published_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
+    nearby = NearbySerializer(allow_null=True, help_text='Nearest OSM points within 3 km (T-4080)')
 
 
 class PublicHitSerializer(serializers.Serializer):

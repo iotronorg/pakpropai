@@ -171,6 +171,7 @@ class RealTronAgent:
                 raw_ocr=raw_ocr,
                 whatsapp_summary=summary,
                 status='suspicious' if result.get('flags') else 'clean',
+                field_confidence=result.get('field_confidence', {}),   # T-4070; review_status starts pending
             )
         except Exception as exc:
             logger.error(f"DocumentScan save failed: {exc}")

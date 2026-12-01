@@ -309,7 +309,8 @@ def _private_listings(user):
 
 
 def _notifications(user):
-    from apps.notifications.models import Notification
+    from apps.notifications.models import Notification, PushDevice
+    PushDevice.objects.filter(user=user).delete()                       # T-4100
     return Notification.objects.filter(user=user).delete()[0]
 
 

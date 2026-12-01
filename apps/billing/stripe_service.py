@@ -3,6 +3,11 @@ import logging
 import stripe
 from django.conf import settings
 
+
+def _stripe_key() -> str:
+    from apps.config.services import stripe_secret_key   # late: avoids an import cycle at startup
+    return stripe_secret_key()
+
 logger = logging.getLogger(__name__)
 
 
@@ -18,7 +23,7 @@ _PLAN_PRICE_KEY = {
 
 
 def _api_key() -> str:
-    return getattr(settings, 'STRIPE_SECRET_KEY', '')
+    return _stripe_key()
 
 
 def _price_id(plan: str) -> str:

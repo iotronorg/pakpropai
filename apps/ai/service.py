@@ -121,7 +121,8 @@ def _build_non_pk_cities() -> frozenset:
     from apps.markets.ae.cities import CITY_MAP as _AE
     from apps.markets.gb.cities import CITY_MAP as _GB
     from apps.markets.us.cities import CITY_MAP as _US
-    return frozenset({*_AE, *_GB, *_US})
+    from apps.markets.ca.cities import CITY_MAP as _CA
+    return frozenset({*_AE, *_GB, *_US, *_CA})
 
 _NON_PK_CITIES: frozenset = _build_non_pk_cities()
 

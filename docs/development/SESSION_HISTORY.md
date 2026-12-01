@@ -794,3 +794,10 @@
 3. Owner: UAE go-ahead, legal review, licence rules (T‑5014), Arabic reviewer (T‑5013); checklist §81 and earlier items.
 4. Local leftovers: unchanged from session 42 (see that handoff for the cleanup command).
 
+## 2026-12-01 — Session 44: global launch backlog
+- **Objective:** implement the global-launch backlog from the owner's round-6 decisions (5 markets).
+- **Completed:** T‑5101, T‑5102, T‑5103, T‑5014, T‑5104, T‑5105, T‑5106, T‑5107, T‑4070, T‑4080, T‑4100, T‑5108, T‑5016; T‑5013b review sheet (ADR‑089).
+- **Resolved:** KI‑077, KI‑080, KI‑081, KI‑098, KI‑114, KI‑139. KI‑086 is partly resolved (images open). KI‑137 code is done; it needs content owners.
+- **Tests:** full run 2985 passed, 1 skipped, 2 failed. Both were outdated "US has no schema" asserts, now updated and re-run green. bandit is clean (medium/high); there is no migration drift.
+- **Next:** T‑5109 owner inputs, then staging per market.
+

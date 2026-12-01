@@ -1,3 +1,5 @@
+from drf_spectacular.utils import extend_schema
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -61,3 +63,35 @@ class MarkReadView(APIView):
             qs = qs.filter(id__in=ids)
         updated = qs.update(is_read=True)
         return Response({'marked_read': updated})
+
+
+class PushDeviceSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=512)
+    platform = serializers.ChoiceField(choices=['android', 'ios', 'web'], required=False, default='android')
+
+
+class PushDeviceView(APIView):
+    """POST: register this app install for push (T-4100). DELETE: unregister it (e.g. on sign-out)."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=PushDeviceSerializer, responses={204: None})
+    def post(self, request):
+        from .models import PushDevice
+        s = PushDeviceSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        # A token belongs to one install: after a sign-in by someone else it moves to them.
+        PushDevice.objects.update_or_create(token=d['token'], defaults={
+            'user': request.user, 'platform': d['platform'], 'is_active': True})
+        if PushDevice.objects.filter(user=request.user, is_active=True).count() > 20:
+            old = PushDevice.objects.filter(user=request.user, is_active=True).order_by('last_seen_at')[:5]
+            PushDevice.objects.filter(pk__in=list(old.values_list('pk', flat=True))).update(is_active=False)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(request=PushDeviceSerializer, responses={204: None})
+    def delete(self, request):
+        from .models import PushDevice
+        token = (request.data or {}).get('token') or request.query_params.get('token', '')
+        PushDevice.objects.filter(user=request.user, token=token).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+

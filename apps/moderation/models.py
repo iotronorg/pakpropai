@@ -85,3 +85,23 @@ class UserReport(models.Model):
 
     def __str__(self):
         return f'{self.category} {self.listing_id}'
+
+
+class MarketModerator(models.Model):
+    """KI-086 / T-5105 (owner 2026-11-30): a user who moderates listings of the given market only.
+
+    Global moderators (admin with a MODERATOR_ROLES platform role) see every market and do not need
+    a row. A market moderator is not platform staff: thread reports and duplicates stay global.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='moderated_markets')
+    market = models.ForeignKey('markets.Market', on_delete=models.CASCADE, related_name='moderators')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'moderation_market_moderators'
+        constraints = [models.UniqueConstraint(fields=['user', 'market'], name='market_moderator_once')]
+
+    def __str__(self):
+        return f'{self.user_id} moderates {self.market_id}'
+

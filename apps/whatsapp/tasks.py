@@ -662,3 +662,11 @@ def prune_copilot_recommendations():
     cutoff = timezone.now() - timedelta(hours=24)
     deleted, _ = CopilotRecommendation.objects.filter(created_at__lt=cutoff).delete()
     logger.info('prune_copilot_recommendations: deleted %d rows', deleted)
+
+
+@shared_task(ignore_result=True)
+def resend_buffered_replies():
+    """KI-114 / T-5102: resend failed replies for up to an hour (apps.whatsapp.resend)."""
+    from .resend import resend_buffered
+    return resend_buffered()
+

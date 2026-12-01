@@ -384,3 +384,33 @@ class ToolTest(Base):
         set_context(self.person, self.person.phone.lstrip('+'))
         self.assertTrue(tools.submit_listing()['confirmation_required'])
         self.assertEqual(self.status(p), 'draft')
+
+
+class MarketModeratorTest(Base):
+    """KI-086 / T-5105 (owner 2026-11-30): market moderators see and decide only their markets."""
+
+    def setUp(self):
+        super().setUp()
+        from apps.moderation.models import MarketModerator
+        self.local = make_client()
+        MarketModerator.objects.create(user=self.local, market_id='PK')
+
+    def test_scope(self):
+        pk = self.waiting()
+        ae = self.waiting(country='AE', city='Dubai', location='Marina', currency='AED')
+        Property.objects.filter(pk=ae.pk).update(market_id='AE')
+        c = client(self.local)
+        ids = [str(r['listing']) for r in c.get(f'{MOD}items/').data['results']]
+        self.assertEqual(ids, [str(pk.pk)])
+        self.assertEqual(c.get(f'{MOD}queues/').data['markets'], ['PK'])
+        self.assertEqual(c.get(f'{MOD}items/{self.item(ae).pk}/').status_code, 404)
+        with self.assertRaises(M.ModerationError):
+            self.decide(ae, 'approve', by=self.local)
+        self.decide(pk, 'approve', by=self.local)
+        self.assertEqual(self.status(pk), S.PUBLISHED)
+        self.assertEqual(c.get(f'{MOD}threads/').status_code, 403)      # threads stay global
+        self.assertEqual(len(client(self.mod).get(f'{MOD}items/').data['results']), 1)   # the AE one remains
+
+    def test_no_assignment_no_queue(self):
+        self.assertFalse(M.is_moderator(self.other))
+        self.assertEqual(client(self.other).get(f'{MOD}items/').status_code, 403)

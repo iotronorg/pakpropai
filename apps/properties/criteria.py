@@ -79,6 +79,13 @@ class Soft(_M):
     notes: str = Field('', max_length=300)
 
 
+class Near(_M):
+    """Within ``within_m`` of an OpenStreetMap point of this kind (T-4080; about 1 km precision)."""
+    kind: Literal['school', 'hospital', 'metro', 'train_station', 'bus_stop', 'mosque', 'park', 'mall',
+                  'supermarket', 'airport']
+    within_m: int = Field(1500, ge=1000, le=5000)
+
+
 class Unsupported(_M):
     text: str = Field(max_length=100)
     reason: Literal['subjective_or_protected', 'no_data']
@@ -103,6 +110,7 @@ class SearchCriteria(_M):
     pets_allowed: Optional[bool] = None
     installments: Optional[bool] = None
     rent_cheques_min: Optional[int] = Field(None, ge=1, le=12)   # AE: landlord accepts at least N cheques (T-5015)
+    near: list[Near] = Field(default_factory=list, max_length=3)    # T-4080, OSM data where imported
     verified_only: bool = False
     listed_within_days: Optional[int] = Field(None, ge=1, le=365)
     keywords: str = Field('', max_length=150)
@@ -303,6 +311,27 @@ def resolve_place(market: str, text: str):
 _PERIOD = {'sale': 'total', 'rent_long': 'month', 'rent_short': 'month', 'lease_commercial': 'month'}
 
 
+def _proximity_to_near(c: SearchCriteria, found: list) -> list:
+    """T-4080: "near a school" becomes a ``near`` filter where the market has that data; else it stays
+    an unsupported request (no_data). A stated ``near`` kind without data becomes one too."""
+    from apps.geo.poi import has_data, kind_in
+    kept, out = [], []
+    for n in c.near:
+        if has_data(c.market, n.kind):
+            kept.append(n)
+        else:
+            out.append(Unsupported(text=f'near {n.kind.replace("_", " ")}', reason='no_data'))
+    for u in found:
+        kind = kind_in(u.text) if u.reason == 'no_data' else None
+        if kind and has_data(c.market, kind):
+            if all(n.kind != kind for n in kept) and len(kept) < 3:
+                kept.append(Near(kind=kind))
+        else:
+            out.append(u)
+    c.near = kept
+    return out
+
+
 def rent_period(market: str) -> str:
     """'year' where rents are quoted per year (AE), else 'month' (T-5015)."""
     from apps.markets.registry import MARKET_REGISTRY
@@ -362,6 +391,7 @@ def prepare(c: SearchCriteria, *, default_market: str = '') -> tuple[SearchCrite
 
     # Subjective or protected wording never reaches a filter or the ranking.
     found = unsupported(c.keywords, c.location.free_text, c.soft_preferences.notes, *c.soft_preferences.style)
+    found = _proximity_to_near(c, found)
     c.unsupported_requests = list({u.text.lower(): u for u in [*c.unsupported_requests, *found]}.values())[:10]
     c.keywords = _strip_policy(c.keywords)
     c.location.free_text = _strip_policy(c.location.free_text)

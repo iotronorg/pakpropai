@@ -63,3 +63,22 @@ def send_whatsapp_async(notification_id: str):
         return None
     msg = enqueue_notification(n)
     return outbox.dispatch(msg.pk)
+
+
+@shared_task(bind=True, max_retries=2, default_retry_delay=60, ignore_result=True)
+def send_push(self, notification_id: str, path: str = ''):
+    """T-4100: one inbox notification as an FCM push to the user's devices."""
+    from .models import Notification
+    from .push import send_to_user
+    n = Notification.objects.filter(pk=notification_id).first()
+    if n is None:
+        return None
+    try:
+        out = send_to_user(n.user_id, n.title or 'RealTron', n.message,
+                           {'notification_id': n.pk, 'event': n.event, 'path': path})
+    except Exception as exc:  # noqa: BLE001 - e.g. the token endpoint is down
+        raise self.retry(exc=exc)
+    if out.get('sent'):
+        from apps.core.metrics import observe_delivery
+        observe_delivery(n.event, 'push', n.created_at)
+    return out

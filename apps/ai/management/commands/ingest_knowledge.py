@@ -17,7 +17,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from apps.ai import knowledge_store as K
 
-PACKS = {'PK': 'Pakistan', 'AE': 'UAE', 'GB': 'UK', 'US': 'US'}
+PACKS = {'PK': 'Pakistan', 'AE': 'UAE', 'GB': 'UK', 'US': 'US', 'CA': 'Canada'}
 # Pack sections that instruct the assistant (language, listing intake) are prompt text, not facts to cite.
 INSTRUCTION_SECTIONS = re.compile(r'(LANGUAGE & PERSONALITY|LISTING & SEARCH)\s*$')
 
@@ -69,8 +69,9 @@ class Command(BaseCommand):
                 stats = K.ingest(source=f'market.{cc}.knowledge', title=f'RealTron {name} property guide',
                                  text=mod.MARKET_KNOWLEDGE, market=cc, language='en',
                                  version=getattr(mod, 'KNOWLEDGE_VERSION', 1),
-                                 effective_date=effective, review_by=review_by,
-                                 skip_sections=INSTRUCTION_SECTIONS)
+                                 effective_date=effective or _date(getattr(mod, 'EFFECTIVE_DATE', '') or None),
+                                 review_by=review_by or _date(getattr(mod, 'REVIEW_BY', '') or None),
+                                 skip_sections=INSTRUCTION_SECTIONS)   # KI-137: the pack's own dates by default
                 self._report(cc, stats)
             return
         path = Path(o['file'])

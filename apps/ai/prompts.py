@@ -103,7 +103,7 @@ def market_vars(country: str | None = None) -> dict:
             'tax_system': info.tax_system or ''}
 
 
-_MARKET_PACKS = ('PK', 'AE', 'GB', 'US')
+_MARKET_PACKS = ('PK', 'AE', 'GB', 'US', 'CA')
 _fragments_loaded = False
 
 

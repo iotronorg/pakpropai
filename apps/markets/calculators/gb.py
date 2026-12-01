@@ -1,22 +1,27 @@
 from __future__ import annotations
 from .base import MarketCalculator, TaxResult, LoanResult
 
-# SDLT bands — England & N. Ireland, standard residential (2024 rates)
+# SDLT — England & Northern Ireland, residential, completions from 1 April 2025 (T-5108).
+RULES_AS_OF = '2025-04-01'
+REVIEW_BY = '2027-04-01'
 _SDLT_BANDS = [
-    (250_000,       0.00),
+    (125_000,       0.00),
+    (250_000,       0.02),
     (925_000,       0.05),
     (1_500_000,     0.10),
     (float('inf'), 0.12),
 ]
-_SDLT_FIRST_TIME_THRESHOLD = 425_000
+_SDLT_FIRST_TIME_THRESHOLD = 300_000
+_SDLT_FIRST_TIME_MAX_PRICE = 500_000
 _SDLT_FIRST_TIME_RATE_ABOVE = 0.05
+_SDLT_ADDITIONAL_SURCHARGE = 0.05          # from 31 October 2024
 
 
 def _calc_sdlt(price: int, buyer_type: str) -> int:
-    if buyer_type == 'first_time' and price <= 625_000:
+    if buyer_type == 'first_time' and price <= _SDLT_FIRST_TIME_MAX_PRICE:
         taxable = max(0, price - _SDLT_FIRST_TIME_THRESHOLD)
         return int(taxable * _SDLT_FIRST_TIME_RATE_ABOVE)
-    surcharge = int(price * 0.03) if buyer_type == 'additional' else 0
+    surcharge = int(price * _SDLT_ADDITIONAL_SURCHARGE) if buyer_type == 'additional' else 0
     tax = 0
     prev = 0
     for band, rate in _SDLT_BANDS:
@@ -40,7 +45,7 @@ class UKCalculator(MarketCalculator):
             'Annual Council Tax payable by occupier — set by local authority.',
         ]
         if buyer_type == 'additional':
-            notes.insert(0, 'Additional 3% SDLT surcharge applies for second/buy-to-let properties.')
+            notes.insert(0, 'Additional 5% SDLT surcharge applies for second/buy-to-let properties.')
         return TaxResult(
             country='GB', supported=True,
             transfer_tax=sdlt,

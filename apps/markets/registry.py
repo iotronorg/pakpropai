@@ -14,6 +14,7 @@ class MarketConfig:
     price_fmt:     str    # how locals express prices
     extra:         dict   = field(default_factory=dict)
     timezone:      str    = 'UTC'   # IANA; per-market local time (ADR-019)
+    extra_languages: tuple = ()     # further languages served (AE: Arabic, T-5016)
     name:          str    = ''
     rent_period:   str    = 'month'   # how rents are quoted to consumers: 'month' | 'year' (T-5015)
 
@@ -30,7 +31,7 @@ MARKET_REGISTRY: dict[str, MarketConfig] = {
     'AE': MarketConfig(
         country='AE', currency='AED', currency_sym='د.إ', rent_period='year',
         size_unit='sqft', sqft_per_unit=1.0,
-        language='en',
+        language='en', extra_languages=('ar',),
         tax_system='UAE — no income tax; 4% DLD Transfer Fee on purchase',
         price_fmt='million / thousand AED',
         timezone='Asia/Dubai', name='United Arab Emirates',
@@ -80,7 +81,8 @@ def get_doc_keywords(country: str = 'PK') -> dict[str, str]:
     from apps.markets.ae.document_types import DOC_KEYWORDS as _AE
     from apps.markets.gb.document_types import DOC_KEYWORDS as _GB
     from apps.markets.us.document_types import DOC_KEYWORDS as _US
-    return {'PK': _PK, 'AE': _AE, 'GB': _GB, 'US': _US}.get(country.upper(), _PK)
+    from apps.markets.ca.document_types import DOC_KEYWORDS as _CA
+    return {'PK': _PK, 'AE': _AE, 'GB': _GB, 'US': _US, 'CA': _CA}.get(country.upper(), _PK)
 
 
 def get_doc_type_labels(country: str = 'PK') -> dict[str, str]:
@@ -89,7 +91,8 @@ def get_doc_type_labels(country: str = 'PK') -> dict[str, str]:
     from apps.markets.ae.document_types import DOC_TYPE_LABELS as _AE
     from apps.markets.gb.document_types import DOC_TYPE_LABELS as _GB
     from apps.markets.us.document_types import DOC_TYPE_LABELS as _US
-    return {'PK': _PK, 'AE': _AE, 'GB': _GB, 'US': _US}.get(country.upper(), _PK)
+    from apps.markets.ca.document_types import DOC_TYPE_LABELS as _CA
+    return {'PK': _PK, 'AE': _AE, 'GB': _GB, 'US': _US, 'CA': _CA}.get(country.upper(), _PK)
 
 
 def get_financing_calculator(country: str):
@@ -110,6 +113,9 @@ def get_financing_calculator(country: str):
     if country == 'US':
         from apps.markets.us.financing import USCalculator
         return USCalculator
+    if country == 'CA':
+        from apps.markets.ca.financing import CACalculator
+        return CACalculator
     return None
 
 
@@ -171,8 +177,9 @@ def get_city_map(country: str | None = None) -> dict[str, str]:
     from apps.markets.ae.cities import CITY_MAP as _AE
     from apps.markets.gb.cities import CITY_MAP as _GB
     from apps.markets.us.cities import CITY_MAP as _US
+    from apps.markets.ca.cities import CITY_MAP as _CA
 
-    _all: dict[str, str] = {**_PK, **_AE, **_GB, **_US}
+    _all: dict[str, str] = {**_PK, **_AE, **_GB, **_US, **_CA}
     if country is None:
         return _all
-    return {'PK': _PK, 'AE': _AE, 'GB': _GB, 'US': _US}.get(country.upper(), {})
+    return {'PK': _PK, 'AE': _AE, 'GB': _GB, 'US': _US, 'CA': _CA}.get(country.upper(), {})

@@ -272,7 +272,7 @@ class IngestCommandTest(RagTestCase):
     def test_market_packs_skip_assistant_instructions_and_rerun_is_unchanged(self):
         out = StringIO()
         call_command('ingest_knowledge', '--market-packs', stdout=out)
-        self.assertEqual(set(KnowledgeChunk.objects.values_list('market', flat=True)), {'PK', 'AE', 'GB', 'US'})
+        self.assertEqual(set(KnowledgeChunk.objects.values_list('market', flat=True)), {'PK', 'AE', 'GB', 'US', 'CA'})
         sections = set(KnowledgeChunk.objects.values_list('section', flat=True))
         self.assertFalse([s for s in sections if 'LANGUAGE & PERSONALITY' in s or 'LISTING & SEARCH' in s])
         self.assertIn('CAPITAL GAINS TAX (CGT) — On Property Sale', sections)

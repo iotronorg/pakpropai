@@ -497,3 +497,66 @@ class ToolTest(Base):
         ConsentRecord.objects.update(is_active=False)
         self.ctx()
         self.assertTrue(tools.search_listings(purpose='buy')['needs_clarification'])
+
+
+class ActivitySignalTest(Base):
+    """KI-080 / T-5106 (owner 2026-11-30): views and searches personalise, with consent, for 90 days."""
+    URL = '/api/v1/me/preferences/activity/'
+
+    def consent(self, on):
+        return self.api.put(ME + 'preferences/consent/', {'consent': on}, format='json')
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+
+    def view(self, p):
+        cache.delete(f'pref:reinfer:{self.user.pk}')
+        return self.api.post(self.URL, {'listing_id': str(p.pk)}, format='json')
+
+    def test_nothing_is_kept_without_consent(self):
+        from apps.preferences.models import ActivitySignal
+        self.assertEqual(self.view(self.make()).status_code, 204)
+        self.assertFalse(ActivitySignal.objects.exists())
+
+    def test_viewed_listings_are_inferred_and_forgotten(self):
+        from apps.preferences.models import ActivitySignal
+        self.consent(True)
+        for i in range(3):
+            self.view(self.make(f'V{i}', bedrooms=2, price=5_000_000 + i))
+        self.assertEqual(ActivitySignal.objects.filter(user=self.user).count(), 3)
+        got = {i.key: i.value for i in PreferenceItem.objects.filter(source='inferred')}
+        self.assertEqual((got['purpose'], got['bedrooms']), ('sale', {'min': 2, 'max': 2}))
+        self.consent(False)                                            # withdrawing deletes the signals too
+        self.assertFalse(ActivitySignal.objects.exists())
+
+    def test_repeat_views_count_once_and_signals_expire(self):
+        from apps.preferences.models import ActivitySignal
+        self.consent(True)
+        p = self.make()
+        self.view(p)
+        self.view(p)
+        self.assertEqual(ActivitySignal.objects.count(), 1)
+        ActivitySignal.objects.update(created_at=timezone.now() - timedelta(days=91))
+        S.purge()
+        self.assertFalse(ActivitySignal.objects.exists())
+
+    def test_searches_keep_structured_fields_only(self):
+        from apps.preferences.models import ActivitySignal
+        from apps.properties import criteria as C
+        self.consent(True)
+        for _ in range(3):
+            cache.delete(f'pref:reinfer:{self.user.pk}')
+            crit, _ = C.prepare(C.parse({'market': 'PK', 'purpose': 'rent_long', 'keywords': 'my secret note',
+                                         'bedrooms': {'min': 2}}))
+            S.note_search(self.user, crit)
+        sig = ActivitySignal.objects.filter(kind='search').first()
+        self.assertNotIn('keywords', sig.criteria)
+        self.assertEqual(sig.criteria['purpose'], 'rent_long')
+        self.assertEqual(PreferenceItem.objects.get(source='inferred', key='purpose').value, 'rent_long')
+
+    def test_hidden_listings_are_ignored(self):
+        from apps.preferences.models import ActivitySignal
+        self.consent(True)
+        self.view(self.make(is_active=False))
+        self.assertFalse(ActivitySignal.objects.exists())

@@ -171,6 +171,10 @@ def filtered(c: SearchCriteria, viewer_org=None, *, skip: frozenset = frozenset(
         g = place.geo
         qs = (within_radius(qs, g.lat, g.lng, g.radius_m / 1000.0) if g.type == 'radius'
               else within_bbox(qs, g.min_lng, g.min_lat, g.max_lng, g.max_lat))
+    if c.near and 'near' not in skip:                      # T-4080: OSM points of interest
+        from apps.geo.poi import near_q
+        for n in c.near:
+            qs = qs.filter(near_q(c.market, n.kind, n.within_m))
     p = c.price
     if (p.min is not None or p.max is not None) and 'price' not in skip:
         qs = qs.filter(_price_q(p))
@@ -545,7 +549,7 @@ def narrows(c: SearchCriteria) -> bool:
         p.min is not None, p.max is not None,
         *(getattr(r, b) is not None for r in (c.bedrooms, c.bathrooms, c.size) for b in ('min', 'max')),
         c.amenities_required, c.amenities_preferred, c.accessibility, c.furnishing, c.completion,
-        c.pets_allowed is not None, c.installments, c.rent_cheques_min, c.verified_only, c.listed_within_days,
+        c.pets_allowed is not None, c.installments, c.rent_cheques_min, bool(c.near), c.verified_only, c.listed_within_days,
         c.keywords,
         c.soft_preferences.style,
     ))

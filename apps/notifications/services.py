@@ -69,6 +69,12 @@ def notify_user(
                 from .delivery import enqueue_notification
                 enqueue_notification(n)
 
+        if prefs.push_enabled and event_allowed:            # T-4100: FCM, after the row commits
+            from .push import configured
+            if configured():
+                from .tasks import send_push
+                transaction.on_commit(lambda: send_push.delay(str(n.pk), path))
+
         if send_email and prefs.email_enabled and event_allowed:
             from .delivery import enqueue_email
             enqueue_email(user, title, message, key=f'email:{n.pk}', event_type=event_type, path=path,

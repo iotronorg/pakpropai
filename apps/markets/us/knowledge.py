@@ -2,6 +2,15 @@
 US-specific real estate knowledge block.
 Injected into the AI system prompt for US-country organizations.
 """
+KNOWLEDGE_VERSION = 2
+EFFECTIVE_DATE = '2026-01-01'      # FHFA 2026 conforming limit (T-5108)
+REVIEW_BY = '2026-12-31'           # FHFA publishes the next limits each November
+REVIEWER = ''                      # empty = engineering draft (KI-137)
+SOURCES = (
+    ('FHFA conforming loan limits', 'https://www.fhfa.gov/data/conforming-loan-limit'),
+    ('IRS Publication 523: Selling Your Home', 'https://www.irs.gov/publications/p523'),
+    ('Consumer Financial Protection Bureau: buying a house', 'https://www.consumerfinance.gov/owning-a-home/'),
+)
 
 MARKET_KNOWLEDGE = """
 ═══════════════════════════════════════════════════════
@@ -28,11 +37,11 @@ Key taxes:
 ═══════════════════════════════════════════════════════
 US MORTGAGE OVERVIEW
 ═══════════════════════════════════════════════════════
-- Standard: 30-year or 15-year fixed rate. 2024 rates ~6.5–7.5% (30yr fixed).
+- Standard: 30-year or 15-year fixed rate. Rates change often: quote only current lender figures.
 - Conventional: 20% down avoids PMI (Private Mortgage Insurance). As low as 3% down with PMI.
 - FHA Loan: 3.5% down minimum, government-backed, credit score ≥ 580.
 - VA Loan: 0% down for eligible veterans/active military.
-- Jumbo Loan: For loans above conforming limits (~$766,550 in most areas). Stricter requirements.
+- Jumbo Loan: For loans above the FHFA conforming limit (baseline $832,750 for 2026; higher in high-cost areas). Stricter requirements.
 - Affordability rule of thumb: Monthly housing costs (PITI) should not exceed 28% of gross monthly income.
 
 ═══════════════════════════════════════════════════════

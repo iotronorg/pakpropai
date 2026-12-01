@@ -153,8 +153,9 @@ def run_verification_task(self, verification_id: str, image_bytes: bytes = None,
         flags = ocr_data.get('tamper_flags', []) if isinstance(ocr_data, dict) else []
         v.ocr_data    = ocr_data if isinstance(ocr_data, dict) else {'raw': raw}
         v.fraud_flags = flags
-        v.status      = Verification.Status.FAILED if flags else Verification.Status.PASSED
-        v.verified_at = timezone.now()
+        # T-4070: the model only suggests. A staff member passes or fails the verification
+        # (VerificationReviewView); flags put it at the front of the queue.
+        v.status      = Verification.Status.PENDING
         v.save()
 
         from .services import VerificationSignalService

@@ -144,6 +144,8 @@ def generate_data_export(request_id: str):
         data['saved_searches'] = list(user.saved_searches.values(
             'name', 'criteria', 'frequency', 'channel', 'is_active', 'consented_at', 'consent_via'))
         data['preferences'] = list(user.preference_items.values('market', 'key', 'value', 'source', 'updated_at'))
+        data['activity_signals'] = list(user.activity_signals.values('market', 'kind', 'listing', 'criteria',
+                                                                    'created_at'))       # T-5106
         data['listing_reports'] = list(user.listing_reports.values('listing__ref_no', 'category', 'text', 'created_at'))
         from apps.conversations.models import Message
         data['assistant_messages'] = [

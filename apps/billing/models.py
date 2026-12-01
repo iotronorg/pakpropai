@@ -53,3 +53,38 @@ class WebhookEvent(models.Model):
 
     def __str__(self):
         return f"{self.gateway}:{self.event_id}"
+
+
+class ManualInvoice(models.Model):
+    """A plan payment received outside Stripe, recorded by staff (T-5107; owner: PK by invoice).
+
+    Saving a paid invoice activates the plan until ``period_end`` (see billing.manual).
+    """
+    id           = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.PROTECT,
+                                     related_name='manual_invoices')
+    plan         = models.CharField(max_length=30)
+    amount       = models.DecimalField(max_digits=14, decimal_places=2)
+    currency     = models.CharField(max_length=3)
+    reference    = models.CharField(max_length=100, help_text='Bank transfer / receipt reference')
+    period_start = models.DateField()
+    period_end   = models.DateField()
+    paid_at      = models.DateTimeField(default=timezone.now)
+    recorded_by  = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+')
+    note         = models.CharField(max_length=500, blank=True, default='')
+    created_at   = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'billing_manual_invoices'
+        ordering = ['-paid_at']
+        constraints = [
+            models.UniqueConstraint(fields=['reference'], name='manual_invoice_reference_once'),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name='manual_invoice_positive'),
+            models.CheckConstraint(condition=models.Q(period_end__gt=models.F('period_start')),
+                                   name='manual_invoice_period'),
+        ]
+
+    def __str__(self):
+        return f'{self.reference} {self.plan} {self.amount} {self.currency}'
+

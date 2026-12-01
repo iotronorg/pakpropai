@@ -12,6 +12,7 @@ Coverage:
   - AI circuit breaker open → canned fallback reply returned
 """
 import time
+from unittest import mock
 from unittest.mock import MagicMock, patch
 
 from django.core.cache import cache
@@ -437,17 +438,28 @@ class MarketKnowledgeRoutingTest(TestCase):
         # Empty string falls back to PK (safe default) — not empty
         self.assertIn('FBR', get_market_knowledge(''))
 
-    def test_dynamic_context_injects_pk_knowledge_for_pk_org(self):
-        """DynamicContextBuilder._market_block() must include PK knowledge for PK country."""
+    def test_market_facts_come_from_the_tool_not_the_prompt(self):
+        """KI-139 / T-5103: with get_market_info on, the prompt has conventions and a citing rule only."""
         from apps.ai.context import DynamicContextBuilder
         block = DynamicContextBuilder._market_block('PK')
+        self.assertIn('PKR', block)
+        self.assertIn('get_market_info', block)
+        self.assertNotIn('SECTION 7E', block)
+        self.assertNotIn('DLD', DynamicContextBuilder._market_block('AE'))
+
+    def test_dynamic_context_injects_pk_knowledge_for_pk_org(self):
+        """With the tool off, the static pack is the only source, so it stays in the prompt."""
+        from apps.ai.context import DynamicContextBuilder
+        with mock.patch('apps.ai.context._market_tool_enabled', return_value=False):
+            block = DynamicContextBuilder._market_block('PK')
         self.assertIn('SECTION 7E', block)   # heading is uppercase in pk/knowledge.py
         self.assertIn('PKR', block)
 
     def test_dynamic_context_injects_ae_knowledge_for_ae_org(self):
-        """DynamicContextBuilder._market_block() must include AE knowledge for AE country."""
+        """With the tool off, AE gets the AE pack."""
         from apps.ai.context import DynamicContextBuilder
-        block = DynamicContextBuilder._market_block('AE')
+        with mock.patch('apps.ai.context._market_tool_enabled', return_value=False):
+            block = DynamicContextBuilder._market_block('AE')
         self.assertIn('DLD', block)
         self.assertIn('AED', block)
         self.assertNotIn('Section 7E', block)

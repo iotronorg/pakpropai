@@ -47,6 +47,12 @@ class SystemConfig(models.Model):
         'stripe_price_basic_usd':         'STRIPE_PRICE_BASIC_USD',
         'stripe_price_professional_usd':  'STRIPE_PRICE_PROFESSIONAL_USD',
         'stripe_price_enterprise_usd':    'STRIPE_PRICE_ENTERPRISE_USD',
+        'stripe_price_basic_gbp':         'STRIPE_PRICE_BASIC_GBP',
+        'stripe_price_professional_gbp':  'STRIPE_PRICE_PROFESSIONAL_GBP',
+        'stripe_price_enterprise_gbp':    'STRIPE_PRICE_ENTERPRISE_GBP',
+        'stripe_price_basic_cad':         'STRIPE_PRICE_BASIC_CAD',
+        'stripe_price_professional_cad':  'STRIPE_PRICE_PROFESSIONAL_CAD',
+        'stripe_price_enterprise_cad':    'STRIPE_PRICE_ENTERPRISE_CAD',
     }
 
     DEFAULTS = {

@@ -13,11 +13,18 @@ from rest_framework.views import APIView
 
 from . import openapi as API
 from .models import Verification, DocumentScan, FraudBlacklist
-from .serializers import VerificationSerializer, DocumentScanSerializer
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+
+from .serializers import REVIEWABLE_FIELDS, DocumentReviewSerializer, DocumentScanSerializer, VerificationSerializer
 from .services import FraudCheckService, VerificationSignalService
 from .tasks import notify_verification_status_change
 from apps.core.errors import ApiError
 from apps.core.throttles import FraudCheckThrottle, BulkOperationThrottle
+
+
+def _stripe_key() -> str:
+    from apps.config.services import stripe_secret_key   # late: avoids an import cycle at startup
+    return stripe_secret_key()
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +171,8 @@ class DocumentScanListView(APIView):
             qs = qs.filter(document_type=doc_type)
         if scan_status := request.query_params.get('status'):
             qs = qs.filter(status=scan_status)
+        if review := request.query_params.get('review_status'):          # T-4070 review queue
+            qs = qs.filter(review_status=review)
 
         serializer = DocumentScanSerializer(qs, many=True)
         return Response({'count': qs.count(), 'results': serializer.data})
@@ -677,6 +686,42 @@ class IDVerificationSessionView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+class DocumentScanReviewView(APIView):
+    """POST /verification/documents/<id>/review/ — staff confirm (with corrections) or reject an OCR reading (T-4070)."""
+    permission_classes = [IsAdmin]
+
+    @extend_schema(request=DocumentReviewSerializer, responses={200: DocumentScanSerializer,
+                                                                409: OpenApiResponse(description='Already reviewed')})
+    def post(self, request, pk):
+        from django.db import transaction
+        s = DocumentReviewSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        with transaction.atomic():
+            scan = DocumentScan.objects.select_for_update().filter(pk=pk).first()
+            if scan is None:
+                raise ApiError('Not found.', 'verification.not_found', 404)
+            if scan.review_status != DocumentScan.Review.PENDING:
+                raise ApiError('This reading was already reviewed.', 'verification.already_reviewed', 409)
+            if scan.user_id == request.user.pk:
+                raise ApiError('You cannot review your own document.', 'verification.own_document', 403)
+            confirmed = d['decision'] == 'confirm'
+            if confirmed:
+                final = {f: getattr(scan, f) for f in REVIEWABLE_FIELDS}
+                final.update(d['fields'])
+                for f, v in d['fields'].items():
+                    setattr(scan, f, v)
+                scan.reviewed_fields = {**final, 'corrected': sorted(d['fields'])}
+            scan.review_status = DocumentScan.Review.CONFIRMED if confirmed else DocumentScan.Review.REJECTED
+            scan.reviewed_by, scan.reviewed_at, scan.review_note = request.user, timezone.now(), d['note']
+            scan.save()
+            from apps.core.models import AuditLog
+            AuditLog.objects.create(actor=request.user, action=AuditLog.Action.UPDATE, target_model='DocumentScan',
+                                    target_id=str(scan.pk),
+                                    detail=f"{d['decision']}; corrected: {', '.join(sorted(d['fields'])) or 'none'}")
+        return Response(DocumentScanSerializer(scan).data)
+
+
 def _apply_verification_result(session_id: str, result) -> bool:
     """Find DocumentScan by session_id and update its status. Returns True if found."""
     scan = DocumentScan.objects.filter(registration_number=session_id).first()
@@ -771,7 +816,7 @@ class StripeIdentityWebhookView(APIView):
         sig = request.headers.get('Stripe-Signature', '')
 
         try:
-            stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+            stripe.api_key = _stripe_key()
             secret = getattr(settings, 'STRIPE_IDENTITY_WEBHOOK_SECRET', '')
             event  = stripe.Webhook.construct_event(raw, sig, secret)
         except stripe.error.SignatureVerificationError:

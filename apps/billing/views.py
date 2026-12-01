@@ -108,8 +108,9 @@ class BillingCheckoutView(APIView):
             return Response({'detail': 'Payment provider error. Please try again.'}, status=502)
 
         if checkout_url is None:
-            # manual gateway — admin upgrades plan offline
-            return Response({'checkout_url': None, 'manual': True})
+            # Paid by invoice (T-5107): staff record the payment, which starts the plan.
+            from .manual import invoice_terms
+            return Response(invoice_terms(org, plan))
 
         return Response({'checkout_url': checkout_url})
 

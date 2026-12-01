@@ -10,6 +10,11 @@ from django.conf import settings
 
 from .base import VerificationProvider, VerificationResult, VerificationSession
 
+
+def _stripe_key() -> str:
+    from apps.config.services import stripe_secret_key   # late: avoids an import cycle at startup
+    return stripe_secret_key()
+
 logger = logging.getLogger(__name__)
 
 
@@ -18,7 +23,9 @@ class StripeIdentityProvider(VerificationProvider):
     supported = True
 
     def is_configured(self) -> bool:
-        return bool(getattr(settings, 'STRIPE_SECRET_KEY', ''))
+        # KYC is manual review (owner 2026-11-30): a Stripe key for billing must not turn this on.
+        return bool(getattr(settings, 'STRIPE_IDENTITY_ENABLED', False)
+                    and _stripe_key())
 
     def create_session(
         self,
@@ -34,7 +41,7 @@ class StripeIdentityProvider(VerificationProvider):
             raise ValueError('STRIPE_SECRET_KEY must be set')
 
         import stripe
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+        stripe.api_key = _stripe_key()
 
         frontend = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         session  = stripe.identity.VerificationSession.create(
@@ -60,7 +67,7 @@ class StripeIdentityProvider(VerificationProvider):
     def verify_webhook_signature(self, payload_bytes: bytes, signature: str) -> bool:
         """Verify Stripe Identity webhook signature (separate secret from deal-lock webhook)."""
         import stripe
-        stripe.api_key = getattr(settings, 'STRIPE_SECRET_KEY', '')
+        stripe.api_key = _stripe_key()
         secret = getattr(settings, 'STRIPE_IDENTITY_WEBHOOK_SECRET', '')
         if not secret:
             logger.error('STRIPE_IDENTITY_WEBHOOK_SECRET not set — rejecting webhook')

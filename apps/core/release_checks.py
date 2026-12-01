@@ -203,6 +203,50 @@ def check_settings(environment: str) -> list[Finding]:
         # KI-058 / ADR-076: the compose file sets it; an empty value in .env turns scanning off.
         out.append(Finding(WARN, 'settings.CLAMAV_HOST',
                            'CLAMAV_HOST is empty: uploaded documents are not scanned for malware.'))
+    # KI-137 / T-5108: every market pack needs a content owner's review and a review date not passed.
+    import datetime as _dt
+    import importlib as _il
+    from django.utils import timezone as _tz
+    for cc in ('PK', 'AE', 'GB', 'US', 'CA'):
+        try:
+            mod = _il.import_module(f'apps.markets.{cc.lower()}.knowledge')
+            due = getattr(mod, 'REVIEW_BY', '')
+            overdue = not due or _dt.date.fromisoformat(due) < _tz.localdate()
+        except (ImportError, ValueError):
+            continue
+        if overdue or not getattr(mod, 'REVIEWER', ''):
+            out.append(Finding(WARN, f'content.market_pack.{cc}',
+                               f'{cc} market pack: ' + ('review date passed or missing' if overdue else
+                                                         'not reviewed by a content owner yet')
+                               + ' (KI-137). Answers cite it as possibly outdated.'))
+    # T-5104 (KI-081): every launch currency needs a recent rate for converted prices.
+    try:
+        from apps.markets.fx import rates as _fx_rates
+        from apps.markets.registry import MARKET_REGISTRY
+        codes = sorted({m.currency for m in MARKET_REGISTRY.values()} - {'USD'})
+        stale = [c for c in codes if c not in _fx_rates(codes).per_usd]
+        if stale:
+            out.append(Finding(WARN, 'settings.FX_RATES', f'No FX rate within FX_MAX_AGE_DAYS for {", ".join(stale)}: '
+                               'prices in these currencies are not converted. The ECB import covers most; '
+                               'enter PKR with import_fx_rates.'))
+    except Exception:  # noqa: BLE001 - a database problem is reported by the migration check
+        pass
+    # T-5101 (KI-098): paid features in the Stripe markets.
+    from apps.config.services import SystemConfigService as _cfg
+    try:
+        stripe_key, stripe_hook = _cfg.get('stripe_secret_key'), _cfg.get('stripe_webhook_secret')
+    except Exception:  # noqa: BLE001 - e.g. a bad FIELD_ENCRYPTION_KEYS, reported by its own check
+        stripe_key = stripe_hook = None
+    if stripe_key is None:
+        out.append(Finding(WARN, 'settings.STRIPE', 'Stripe settings could not be read (see the encryption key check).'))
+    elif not stripe_key:
+        out.append(Finding(WARN, 'settings.STRIPE', 'Stripe is not configured: paid features are unavailable in '
+                           f'{", ".join(getattr(s, "STRIPE_MARKETS", []) or ["no market"])}.'))
+    else:
+        need(bool(stripe_hook), 'settings.STRIPE_WEBHOOK_SECRET',
+             'STRIPE_SECRET_KEY is set without STRIPE_WEBHOOK_SECRET: payments would never be confirmed.')
+        need(not (environment == 'production' and stripe_key.startswith('sk_test_')), 'settings.STRIPE_LIVE_KEY',
+             'A Stripe test key is set in production.')
     if (getattr(s, 'APP_VERSION', '') or 'dev') == 'dev':
         out.append(Finding(WARN, 'settings.APP_VERSION', 'APP_VERSION is "dev": /health/ cannot report the build.'))
     return out

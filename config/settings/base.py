@@ -287,6 +287,8 @@ FX_MAX_AGE_DAYS = env.int('FX_MAX_AGE_DAYS', default=7)
 
 # T-2040: preference items not confirmed for this long are deleted
 PREFERENCE_RETENTION_DAYS = env.int('PREFERENCE_RETENTION_DAYS', default=180)
+# KI-080 / T-5106 (owner 2026-11-30): consented view/search signals are kept this long.
+PERSONALISATION_SIGNAL_DAYS = env.int('PERSONALISATION_SIGNAL_DAYS', default=90)
 
 # ── Email (T-2050) ────────────────────────────────────────────────────────────
 # Any SMTP provider. Without EMAIL_HOST no email is queued.
@@ -394,6 +396,11 @@ ORG_INVITE_TTL_DAYS = env.int('ORG_INVITE_TTL_DAYS', default=7)
 # radius search uses an indexed bounding box + haversine in plain SQL.
 GEO_POSTGIS_ENABLED = env.bool('GEO_POSTGIS_ENABLED', default=False)
 GEO_MAX_RADIUS_KM   = env.float('GEO_MAX_RADIUS_KM', default=100.0)
+# T-4080 (owner 2026-11-30): OpenStreetMap points of interest. Areas per market as south,west,north,east boxes,
+# e.g. OSM_POI_AREAS={"AE": ["24.9,54.9,25.4,55.6"]}. Empty = no import (the "near" filter reports no data).
+OSM_POI_AREAS = env.json('OSM_POI_AREAS', default={})
+OSM_OVERPASS_URL = env('OSM_OVERPASS_URL', default='https://overpass-api.de/api/interpreter')
+OSM_POI_STALE_DAYS = env.int('OSM_POI_STALE_DAYS', default=30)
 
 # ── Geocoding of location centroids (T-1060c). Off until the owner sets the
 # key and enables it; paid per request, so a daily request budget applies.
@@ -405,6 +412,33 @@ IMAGE_THUMB_SIDE = env.int('IMAGE_THUMB_SIDE', default=480)
 # KI-058 / ADR-076: ClamAV daemon (clamd) for document uploads. Empty host = scanning off (dev, tests).
 # When set, a document is refused if clamd finds malware or cannot answer (fail closed).
 CLAMAV_HOST    = env('CLAMAV_HOST', default='')
+
+# ── Payment and identity providers (T-5101, KI-098; owner 2026-11-30: Stripe, manual KYC) ──────────
+# SystemConfigService reads these as the env fallback after the database (Admin → Setup).
+STRIPE_SECRET_KEY               = env('STRIPE_SECRET_KEY', default='')
+STRIPE_WEBHOOK_SECRET           = env('STRIPE_WEBHOOK_SECRET', default='')
+STRIPE_DEAL_LOCK_WEBHOOK_SECRET = env('STRIPE_DEAL_LOCK_WEBHOOK_SECRET', default='')
+STRIPE_IDENTITY_WEBHOOK_SECRET  = env('STRIPE_IDENTITY_WEBHOOK_SECRET', default='')
+for _plan in ('BASIC', 'PROFESSIONAL', 'ENTERPRISE'):
+    for _cur in ('', '_AED', '_USD', '_GBP', '_CAD'):
+        globals()[f'STRIPE_PRICE_{_plan}{_cur}'] = env(f'STRIPE_PRICE_{_plan}{_cur}', default='')
+# Markets where paid features go through Stripe; elsewhere (PK) staff record invoices and transfers.
+STRIPE_MARKETS = env.list('STRIPE_MARKETS', default=['AE', 'GB', 'US', 'CA'])
+# T-5014 (owner 2026-11-30): markets where publishing needs the licence numbers (AE: permit, BRN, ORN).
+# Empty until launch; set LICENCE_REQUIRED_MARKETS=AE on the AE launch.
+LICENCE_REQUIRED_MARKETS = env.list('LICENCE_REQUIRED_MARKETS', default=[])
+# T-4100 (owner 2026-11-30): FCM push. Both empty = push off (inbox, WhatsApp and email still work).
+FCM_PROJECT_ID = env('FCM_PROJECT_ID', default='')
+FCM_SERVICE_ACCOUNT_JSON = env('FCM_SERVICE_ACCOUNT_JSON', default='')   # the JSON, or a path to it
+# T-5107: an invoice-paid plan returns to trial this many days after its paid period ends.
+MANUAL_PLAN_GRACE_DAYS = env.int('MANUAL_PLAN_GRACE_DAYS', default=7)
+# KI-114 / T-5102 (owner 2026-11-30): failed WhatsApp replies are resent for up to an hour.
+WA_RESEND_MAX_AGE_SECONDS = env.int('WA_RESEND_MAX_AGE_SECONDS', default=3600)
+STRIPE_IDENTITY_ENABLED = env.bool('STRIPE_IDENTITY_ENABLED', default=False)
+# Automated identity vendors are off: KYC is manual review (documents scanned, OCR-assisted, staff decide).
+JUMIO_API_TOKEN = JUMIO_API_SECRET = JUMIO_CALLBACK_URL = ''
+ONFIDO_API_TOKEN = ONFIDO_WEBHOOK_TOKEN = ''
+
 CLAMAV_PORT    = env.int('CLAMAV_PORT', default=3310)
 CLAMAV_TIMEOUT = env.float('CLAMAV_TIMEOUT', default=15.0)
 MAX_IMAGES_PER_LISTING = env.int('MAX_IMAGES_PER_LISTING', default=20)
@@ -526,6 +560,22 @@ CELERY_BEAT_SCHEDULE = {
     'moderation-overdue': {
         'task':     'apps.moderation.tasks.notify_overdue_moderation',
         'schedule': 3600,
+    },
+    'import-osm-pois': {
+        'task':     'apps.geo.tasks.import_osm_pois',
+        'schedule': crontab(hour=1, minute=40, day_of_week=0),   # weekly (T-4080)
+    },
+    'expire-manual-plans': {
+        'task':     'apps.billing.tasks.expire_manual_plans',
+        'schedule': crontab(hour=3, minute=10),   # daily (T-5107)
+    },
+    'import-ecb-fx-rates': {
+        'task':     'apps.markets.tasks.import_ecb_fx_rates',
+        'schedule': crontab(hour=16, minute=30),   # UTC; the ECB publishes around 14:00-15:00 UTC (T-5104)
+    },
+    'resend-buffered-replies': {
+        'task':     'apps.whatsapp.tasks.resend_buffered_replies',
+        'schedule': 120,    # KI-114 / T-5102: failed replies resent for up to an hour
     },
     'saved-search-alerts': {
         'task':     'apps.preferences.tasks.send_saved_search_alerts',

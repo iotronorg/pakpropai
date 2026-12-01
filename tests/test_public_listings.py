@@ -48,7 +48,7 @@ class DetailTest(Base):
             'country', 'size_m2', 'plot_size_m2', 'floor', 'total_floors', 'year_built', 'parking_spaces',
             'pets_allowed', 'furnishing', 'completion', 'installments', 'price_on_request', 'price_negotiable',
             'deposit', 'service_charge', 'amenities', 'attributes', 'images', 'latitude', 'longitude',
-            'location_precision', 'location_path', 'lister', 'published_at', 'updated_at'}
+            'location_precision', 'location_path', 'lister', 'published_at', 'updated_at', 'nearby'}
 
     def test_exact_field_list(self):
         self.assertEqual(set(self.get(self.make()).data), self.KEYS)
@@ -105,13 +105,14 @@ class DetailTest(Base):
         d = self.get(p).data
         self.assertEqual(d['description'],
                          'Price 25,000,000 or 25000000. Call [contact hidden] or [contact hidden], built 2015.')
-        self.assertEqual((d['latitude'], d['lister']), (31.51, {'type': 'client', 'name': None, 'slug': None}))
+        self.assertEqual((d['latitude'], d['lister']), (31.51, {'type': 'client', 'name': None, 'slug': None, 'licences': None}))
         self.assertNotIn('5556677', d['slug'])
 
     def test_organization_lister_without_contacts_or_staff(self):
         p = self.make(description='Office 042-111-222-333')
         d = self.get(p)
-        self.assertEqual(d.data['lister'], {'type': 'organization', 'name': 'Prime Homes', 'slug': self.org.slug})
+        self.assertEqual(d.data['lister'], {'type': 'organization', 'name': 'Prime Homes', 'slug': self.org.slug,
+                                              'licences': None})
         self.assertIn('042-111-222-333', d.data['description'])
         for private in ('boss@prime', '+923001110000', 'raw_docs', 'ai_analysis', 'ai_score', 'risk_level'):
             self.assertNotIn(private, d.content.decode())

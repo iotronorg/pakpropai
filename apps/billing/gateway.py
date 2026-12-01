@@ -43,7 +43,8 @@ class BillingGatewayDispatcher:
         Returns redirect URL, or None for manual gateway (admin handles offline).
         Raises ValueError for missing configuration.
         """
-        gateway = cls.active_gateway()
+        from .manual import gateway_for
+        gateway = gateway_for(org, cls.active_gateway())      # T-5107: by the organization's market
 
         if gateway == 'stripe':
             return cls._stripe_checkout(org, plan, success_url, cancel_url)
@@ -64,12 +65,13 @@ class BillingGatewayDispatcher:
         if not secret_key:
             raise ValueError("Stripe secret key is not configured. Set it in Admin → Setup.")
 
-        price_key = f'stripe_price_{plan}'
-        price_id  = _cfg(price_key)
+        from .manual import price_key as _price_keys
+        keys = _price_keys(org, plan)                         # T-5107: the market's currency
+        price_id = next((v for v in (_cfg(k) for k in keys) if v), '')
         if not price_id:
             raise ValueError(
                 f"Stripe price ID for '{plan}' plan is not configured. "
-                f"Set '{price_key}' in Admin → Setup."
+                f"Set '{keys[0]}' in Admin → Setup."
             )
 
         _stripe.api_key = secret_key

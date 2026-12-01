@@ -882,3 +882,19 @@
 - **Owner decisions round 5** recorded (ADR‑088, memory `owner-decisions-2026-11-30-e`).
 - **T‑5015 (ADR‑088):** `MarketConfig.rent_period`; `criteria.rent_period`, `rent_cheques_min`, AE yearly default period; `listing_search.shown_price/rent_terms/price_text`, `summary` `price_display`/`rent_terms`, cheque filter; `grounding._period_amounts`; AI tools `min_cheques`, `clear=cheques`; public `min_cheques`. `tests/test_ae_rent.py` (7 tests); `test_search_empty` table.
 
+## 2026-12-01 — Session 44: global launch backlog (ADR‑089)
+- **T‑5101** `config/settings/base.py` (Stripe/price/identity settings), `apps/config/services.stripe_secret_key`, five Stripe call sites, `release_checks` Stripe findings; `tests/test_provider_settings.py`.
+- **T‑5102** `apps/whatsapp/resend.py`, `resilience/fallbacks.py` (time/kind, `buffered_org_ids`), `whatsapp/tasks.resend_buffered_replies`, metric, beat; `tests/test_whatsapp_resend.py`.
+- **T‑5103** `apps/ai/context.py` (`_market_tool_enabled`; no static pack or tax line while the tool is on); tests in `test_ai_workflow_integration.py`.
+- **T‑5014** `apps/markets/licensing.py`, `Organization.license_number` (`organizations 0029`; staged drop renumbered to 0030), `lifecycle.publish_problems`, org serializer ORN check, `lister.licences`; `tests/test_licences.py`.
+- **T‑5104** `apps/markets/fx_ecb.py`, `import_fx_rates --ecb`, `markets/tasks.import_ecb_fx_rates`, FX release warning; `tests/test_fx_ecb.py`.
+- **T‑5105** `moderation.MarketModerator` (`moderation 0003`), scoped queue/detail/decision, `IsGlobalModerator` for threads and duplicates, admin; `MarketModeratorTest`.
+- **T‑5106** `preferences.ActivitySignal` (`preferences 0002`), `note_view`/`note_search`, `POST /me/preferences/activity/`, AI tool hooks, purge/erase/export; `ActivitySignalTest`.
+- **T‑5107** `apps/billing/manual.py`, `ManualInvoice` (`billing 0003`) + admin, gateway routing and per-currency price, invoice terms, `billing.tasks.expire_manual_plans`; `tests/test_billing_markets.py`.
+- **T‑4070** `verification.ai` (per-field confidence), `DocumentScan` review fields (`verification 0010`), `DocumentScanReviewView`, no auto-pass; `tests/test_document_review.py`.
+- **T‑4080** `geo.PointOfInterest` (`geo 0002`), `apps/geo/poi.py`, `import_osm_pois` command and weekly task, `criteria.Near` + free-text mapping, `listing_search` filter, `nearby` facts (public detail, AI details), tool `near`; `tests/test_poi.py`.
+- **T‑4100** `notifications.PushDevice` + `push_enabled` (`notifications 0007`), `notifications/push.py`, `send_push` task, devices endpoint, `viewings/ics.py` + `calendar.ics`; `tests/test_push_calendar.py`.
+- **T‑5108** CA pack (`apps/markets/ca/*`, `calculators/ca.py`), GB SDLT 2025, pack metadata (all five), ingest defaults, pack release warnings, `Location.timezone` (`locations 0005`), US/CA place seed (`locations 0006`), `viewings.services.listing_timezone`; `tests/test_market_packs.py`.
+- **T‑5016** `apps/markets/readiness.py`, `check_release --market`, `seed_staging`, `markets 0006` (US/CA schemas, AE Arabic, CA beta); `tests/test_staging_readiness.py`.
+- **T‑5013b** `arabic_review_sheet` command → `docs/reviews/arabic_review_sheet.csv` (59 rows).
+

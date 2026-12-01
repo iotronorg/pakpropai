@@ -13,8 +13,10 @@ class DocumentScanSerializer(serializers.ModelSerializer):
             'cnic_number', 'property_address', 'area', 'authority',
             'confidence', 'status', 'red_flag_count', 'red_flags',
             'whatsapp_summary', 'verification', 'created_at',
+            'field_confidence', 'review_status', 'reviewed_fields', 'reviewed_at', 'review_note',
         )
-        read_only_fields = ('id', 'created_at')
+        read_only_fields = ('id', 'created_at', 'field_confidence', 'review_status', 'reviewed_fields',
+                            'reviewed_at', 'review_note')
 
     def get_red_flag_count(self, obj) -> int:
         return len(obj.red_flags) if obj.red_flags else 0
@@ -54,3 +56,26 @@ class VerificationSerializer(serializers.ModelSerializer):
 
     def get_document_types(self, obj) -> list[str]:
         return list(obj.document_scans.values_list('document_type', flat=True).distinct())
+
+
+REVIEWABLE_FIELDS = ('owner_name', 'cnic_number', 'property_address', 'area', 'registration_number', 'issue_date',
+                     'authority')
+
+
+class DocumentReviewSerializer(serializers.Serializer):
+    """T-4070: a staff member confirms (optionally correcting fields) or rejects an OCR reading."""
+    decision = serializers.ChoiceField(choices=['confirm', 'reject'])
+    fields = serializers.DictField(child=serializers.CharField(max_length=300, allow_blank=True), required=False,
+                                   default=dict)
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
+    def validate_fields(self, value):
+        if bad := sorted(set(value) - set(REVIEWABLE_FIELDS)):
+            raise serializers.ValidationError(f'Unknown fields: {", ".join(bad)}.')
+        return value
+
+    def validate(self, d):
+        if d['decision'] == 'reject' and not d['note'].strip():
+            raise serializers.ValidationError({'note': ['Say why it is rejected.']})
+        return d
+

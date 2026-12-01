@@ -44,6 +44,8 @@ class Location(models.Model):
                                    help_text='Other spellings; matched like the name')
     latitude    = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude   = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    timezone    = models.CharField(max_length=64, blank=True, default='', db_default='',
+                                   help_text='IANA zone where it differs from the market (KI-077); inherited by children')
     # Geocoding (T-1060c). Google terms: coordinates may be cached at most 30
     # days (re-geocoded after GEOCODING_REFRESH_DAYS); the place id may be kept.
     class GeocodeStatus(models.TextChoices):
@@ -88,6 +90,12 @@ class Location(models.Model):
                 errors['market'] = 'Must match the parent location market.'
         if not isinstance(self.aliases, list) or not all(isinstance(a, str) for a in self.aliases):
             errors['aliases'] = 'A list of names.'
+        if self.timezone:                                       # KI-077
+            from zoneinfo import ZoneInfo
+            try:
+                ZoneInfo(self.timezone)
+            except (ValueError, KeyError):
+                errors['timezone'] = 'Unknown IANA time zone.'
         if errors:
             raise ValidationError(errors)
 

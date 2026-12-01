@@ -37,7 +37,7 @@ PROD = dict(
     WA_VERIFY_TOKEN='verify-value', GEOCODING_ENABLED=False, OPENAPI_SCHEMA_PUBLIC=False,
     EMAIL_HOST='smtp.example.com', SENTRY_DSN='https://k@sentry.example.com/1',
     CLOUDINARY_STORAGE={'CLOUD_NAME': 'c', 'API_KEY': 'k', 'API_SECRET': 's'}, APP_VERSION='0123456789ab',
-    CLAMAV_HOST='clamav',
+    CLAMAV_HOST='clamav', STRIPE_SECRET_KEY='sk_live_value', STRIPE_WEBHOOK_SECRET='whsec_value',
 )
 
 
@@ -48,6 +48,21 @@ def codes(findings, level=None):
 @override_settings(**PROD)
 @mock.patch.dict(os.environ, {'DJANGO_SETTINGS_MODULE': 'config.settings.prod'})
 class ReleaseCheckTest(TestCase):
+    def setUp(self):
+        from django.utils import timezone
+
+        from apps.markets.models import FxRate
+        for code in ('PKR', 'AED', 'GBP', 'CAD', 'EUR'):          # T-5104: a configured server has rates
+            FxRate.objects.create(currency=code, per_usd=1, as_of=timezone.now().date(), source='test')
+        import importlib
+        from unittest import mock
+        for cc in ('pk', 'ae', 'gb', 'us', 'ca'):                   # KI-137: packs reviewed by a content owner
+            mod = importlib.import_module(f'apps.markets.{cc}.knowledge')
+            for name, value in (('REVIEWER', 'Content owner'), ('REVIEW_BY', '2999-01-01')):
+                patcher = mock.patch.object(mod, name, value)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+
     def run_cmd(self, *args):
         out = StringIO()
         call_command('check_release', *args, stdout=out)
@@ -132,11 +147,13 @@ class ReleaseCheckTest(TestCase):
 
     def test_optional_settings_only_warn(self):
         with self.settings(EMAIL_HOST='', SENTRY_DSN='', APP_VERSION='dev', OPENAPI_SCHEMA_PUBLIC=True,
-                           CLAMAV_HOST='', CLOUDINARY_STORAGE={'CLOUD_NAME': '', 'API_KEY': '', 'API_SECRET': ''}):
+                           CLAMAV_HOST='', CLOUDINARY_STORAGE={'CLOUD_NAME': '', 'API_KEY': '', 'API_SECRET': ''},
+                           STRIPE_SECRET_KEY=''):
             findings = rc.check_settings('production')
             self.assertEqual(codes(findings, rc.FAIL), set())
             self.assertEqual({'settings.EMAIL_HOST', 'settings.SENTRY_DSN', 'settings.APP_VERSION',
-                              'settings.OPENAPI_SCHEMA_PUBLIC', 'settings.CLOUDINARY', 'settings.CLAMAV_HOST'},
+                              'settings.OPENAPI_SCHEMA_PUBLIC', 'settings.CLOUDINARY', 'settings.CLAMAV_HOST',
+                              'settings.STRIPE'},
                              codes(findings, rc.WARN))
             self.assertNotIn('settings.OPENAPI_SCHEMA_PUBLIC', codes(rc.check_settings('staging')))
 

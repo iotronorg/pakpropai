@@ -9,5 +9,6 @@ urlpatterns = [
     path('saved-searches/<uuid:pk>/', V.SavedSearchDetailView.as_view(), name='saved-search-detail'),
     path('preferences/', V.ProfileView.as_view(), name='preferences'),
     path('preferences/consent/', V.MemoryConsentView.as_view(), name='preferences-consent'),
+    path('preferences/activity/', V.ActivityView.as_view(), name='preferences-activity'),     # T-5106
     path('preferences/<uuid:pk>/', V.ProfileItemView.as_view(), name='preference-item'),
 ]

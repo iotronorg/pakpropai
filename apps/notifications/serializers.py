@@ -13,7 +13,7 @@ class NotificationPreferenceSerializer(serializers.ModelSerializer):
     class Meta:
         model  = UserNotificationPreference
         fields = (
-            'whatsapp_enabled', 'sms_enabled', 'email_enabled',
+            'whatsapp_enabled', 'sms_enabled', 'email_enabled', 'push_enabled',
             'lead_updates', 'appointment_reminders', 'deal_updates',
             'report_ready', 'saved_searches', 'marketing', 'updated_at',
         )

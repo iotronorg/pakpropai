@@ -10,7 +10,7 @@ from apps.compliance.models import ConsentRecord
 from apps.properties import criteria as C
 from apps.properties.models import Property
 
-from .models import Favourite, PreferenceItem
+from .models import ActivitySignal, Favourite, PreferenceItem
 
 MAX_FAVOURITES = 500
 MEMORY_TEXT = ('RealTron will remember these preferences and use them in later searches. '
@@ -19,6 +19,7 @@ MEMORY_TEXT = ('RealTron will remember these preferences and use them in later s
 KEYS = ('purpose', 'category', 'subtypes', 'location', 'price', 'bedrooms', 'bathrooms', 'size',
         'amenities_preferred', 'furnishing', 'completion', 'pets_allowed')
 INFER_FROM, INFER_MIN, INFER_SHARE = 20, 3, 0.6
+INFER_EVERY = 3600          # seconds between re-inferences triggered by activity (T-5106)
 _MEMORY = ConsentRecord.Purpose.AI_MEMORY
 
 
@@ -78,6 +79,7 @@ def set_memory(user, on: bool) -> None:
             infer(user)
         else:
             PreferenceItem.objects.filter(user=user).delete()
+            ActivitySignal.objects.filter(user=user).delete()
 
 
 # ── Profile ───────────────────────────────────────────────────────────────────
@@ -128,9 +130,20 @@ def infer(user) -> None:
         return
     PreferenceItem.objects.filter(user=user, source=PreferenceItem.Source.INFERRED).delete()
     by_market: dict = {}
+    seen: set = set()
     for f in (Favourite.objects.filter(user=user, kind=Favourite.Kind.SAVED, listing__market__isnull=False)
               .select_related('listing').order_by('-updated_at')[:INFER_FROM]):
         by_market.setdefault(f.listing.market_id, []).append(f.listing)
+        seen.add(f.listing_id)
+    # T-5106: listings opened in the last 90 days (each once), after the saved ones.
+    for sig in (ActivitySignal.objects.filter(user=user, kind=ActivitySignal.Kind.VIEW, created_at__gte=_signal_cutoff(),
+                                              listing__isnull=False)
+                .select_related('listing').order_by('-created_at')[:INFER_FROM * 3]):
+        if sig.listing_id in seen or sig.listing.market_id is None:
+            continue
+        seen.add(sig.listing_id)
+        if len(by_market.setdefault(sig.listing.market_id, [])) < INFER_FROM * 2:
+            by_market[sig.listing.market_id].append(sig.listing)
     rows = []
     for market, listings in by_market.items():
         if len(listings) < INFER_MIN:
@@ -154,7 +167,74 @@ def infer(user) -> None:
             if period and count / n >= INFER_SHARE:
                 top = max(v for c, t, v in prices if (c, t) == (currency, kind))
                 add('price', {'max': top, 'currency': currency, 'period': period}, count)
+    # T-5106: the purpose most searched in a market, when no listing signal decided it.
+    decided = {(r.market_id, r.key) for r in rows}
+    searched: dict = {}
+    for market, crit in ActivitySignal.objects.filter(user=user, kind=ActivitySignal.Kind.SEARCH,
+                                                      created_at__gte=_signal_cutoff()).values_list('market_id',
+                                                                                                    'criteria')[:200]:
+        if (purpose := (crit or {}).get('purpose')):
+            searched.setdefault(market, []).append(purpose)
+    for market, purposes in searched.items():
+        value, count = Counter(purposes).most_common(1)[0]
+        if (market, 'purpose') not in decided and len(purposes) >= INFER_MIN and count / len(purposes) >= INFER_SHARE:
+            rows.append(PreferenceItem(user=user, market_id=market, key='purpose', value=value,
+                                       source=PreferenceItem.Source.INFERRED, confidence=round(count / len(purposes), 2)))
     PreferenceItem.objects.bulk_create(rows)
+
+
+# ── Activity signals (KI-080 / T-5106) ───────────────────────────────────────
+
+def _signal_cutoff():
+    from datetime import timedelta
+
+    from django.conf import settings
+    return timezone.now() - timedelta(days=settings.PERSONALISATION_SIGNAL_DAYS)
+
+
+def _signed_in(user) -> bool:
+    return bool(user is not None and getattr(user, 'is_authenticated', False))
+
+
+def _reinfer_soon(user) -> None:
+    from django.core.cache import cache
+    if cache.add(f'pref:reinfer:{user.pk}', 1, INFER_EVERY):
+        infer(user)
+
+
+def note_view(user, listing) -> None:
+    """Remember that a consenting person opened a public listing. Never raises."""
+    try:
+        if not _signed_in(user) or not listing.market_id or not remembers(user):
+            return
+        from datetime import timedelta
+        if ActivitySignal.objects.filter(user=user, listing=listing,                # one per listing per 10 minutes
+                                         created_at__gte=timezone.now() - timedelta(minutes=10)).exists():
+            return
+        ActivitySignal.objects.create(user=user, market_id=listing.market_id, kind=ActivitySignal.Kind.VIEW,
+                                      listing=listing)
+        _reinfer_soon(user)
+    except Exception:  # noqa: BLE001 - personalisation must never break browsing
+        import logging
+        logging.getLogger(__name__).warning('preferences.note_view failed', exc_info=True)
+
+
+def note_search(user, crit) -> None:
+    """Remember the structured part of a consenting person's search (never free text). Never raises."""
+    try:
+        if not _signed_in(user) or not getattr(crit, 'market', None) or not remembers(user):
+            return
+        dumped = crit.model_dump(mode='json', exclude_defaults=True)
+        kept = {k: dumped[k] for k in KEYS if dumped.get(k) not in (None, {}, [])}
+        if 'location' in kept:
+            kept['location'] = {k: v for k, v in kept['location'].items() if k == 'location_ids'}
+        if not kept:
+            return
+        ActivitySignal.objects.create(user=user, market_id=crit.market, kind=ActivitySignal.Kind.SEARCH, criteria=kept)
+        _reinfer_soon(user)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning('preferences.note_search failed', exc_info=True)
 
 
 def purge() -> int:
@@ -164,13 +244,14 @@ def purge() -> int:
     from django.conf import settings
     n, _ = PreferenceItem.objects.filter(
         updated_at__lt=timezone.now() - timedelta(days=settings.PREFERENCE_RETENTION_DAYS)).delete()
+    n += ActivitySignal.objects.filter(created_at__lt=_signal_cutoff()).delete()[0]     # T-5106: 90 days
     return n
 
 
 def erase_user(user) -> int:
     from .models import SavedSearch
     n = 0
-    for model in (SavedSearch, Favourite, PreferenceItem):
+    for model in (SavedSearch, Favourite, PreferenceItem, ActivitySignal):
         n += model.objects.filter(user=user).delete()[0]
     ConsentRecord.objects.filter(user=user, purpose=_MEMORY).update(is_active=False, revoked_at=timezone.now())
     return n

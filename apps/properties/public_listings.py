@@ -85,7 +85,9 @@ def _attributes(p: Property) -> dict:
 
 def _lister(p: Property) -> dict:
     org = p.organization if p.listing_owner_type == Property.ListingOwnerType.ORGANIZATION else None
-    return {'type': p.listing_owner_type, 'name': org.name if org else None, 'slug': org.slug if org else None}
+    from apps.markets.licensing import public as licences          # T-5014: shown where a market has rules
+    return {'type': p.listing_owner_type, 'name': org.name if org else None, 'slug': org.slug if org else None,
+            'licences': licences(p)}
 
 
 def detail(p: Property, request) -> dict:
@@ -109,4 +111,13 @@ def detail(p: Property, request) -> dict:
         'location_precision': p.location_precision,
         'location_path': p.location_ref.path if p.location_ref and p.location_ref.is_active else None,
         'lister': _lister(p), 'published_at': p.published_at or p.created_at, 'updated_at': p.updated_at,
+        'nearby': _nearby(p),
     }
+
+
+def _nearby(p):
+    from apps.geo.poi import nearby                  # T-4080: OSM facts, approximate, with attribution
+    try:
+        return nearby(p)
+    except Exception:  # noqa: BLE001 - a fact panel never breaks the listing page
+        return None

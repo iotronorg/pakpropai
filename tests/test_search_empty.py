@@ -25,6 +25,7 @@ NARROWING = {
     'bathrooms.min': 1, 'bathrooms.max': 3, 'size.min': 1, 'size.max': 20,
     'amenities_required': ['gym'], 'amenities_preferred': ['gym'], 'accessibility': ['lift'],
     'furnishing': 'furnished', 'completion': 'ready', 'pets_allowed': False, 'installments': True, 'rent_cheques_min': 4,
+    'near': [{'kind': 'school'}],
     'verified_only': True, 'listed_within_days': 7, 'keywords': 'corner', 'soft_preferences.style': ['modern'],
 }
 NEUTRAL = {'market', 'any_purpose', 'price.currency', 'price.period', 'size.unit', 'soft_preferences.notes',

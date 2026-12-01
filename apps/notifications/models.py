@@ -57,6 +57,7 @@ class UserNotificationPreference(models.Model):
     whatsapp_enabled = models.BooleanField(default=True)
     sms_enabled      = models.BooleanField(default=True)
     email_enabled    = models.BooleanField(default=True)
+    push_enabled     = models.BooleanField(default=True, db_default=True)    # T-4100 (FCM)
 
     # Event type opt-outs
     lead_updates          = models.BooleanField(default=True, help_text='Lead status and assignment changes')
@@ -73,3 +74,27 @@ class UserNotificationPreference(models.Model):
 
     def __str__(self):
         return f"NotificationPrefs for {self.user.phone}"
+
+
+class PushDevice(models.Model):
+    """An app install that receives FCM push messages (T-4100; owner 2026-11-30: FCM)."""
+    class Platform(models.TextChoices):
+        ANDROID = 'android', 'Android'
+        IOS     = 'ios',     'iOS'
+        WEB     = 'web',     'Web'
+
+    id           = models.BigAutoField(primary_key=True)
+    user         = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='push_devices')
+    token        = models.CharField(max_length=512, unique=True)
+    platform     = models.CharField(max_length=10, choices=Platform.choices)
+    is_active    = models.BooleanField(default=True)
+    created_at   = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'notification_push_devices'
+        indexes = [models.Index(fields=['user', 'is_active'], name='push_device_user_idx')]
+
+    def __str__(self):
+        return f'{self.platform} device of {self.user_id}'
+

@@ -18,8 +18,15 @@ from .models import ModerationItem, UserReport
 
 
 class IsModerator(BasePermission):
+    """The listing queue: global moderators, and market moderators for their markets (T-5105)."""
     def has_permission(self, request, view):
         return M.is_moderator(request.user)
+
+
+class IsGlobalModerator(BasePermission):
+    """Thread reports and duplicate clusters span markets and private messages: global moderators only."""
+    def has_permission(self, request, view):
+        return M.is_global_moderator(request.user)
 
 
 class ModerationRefused(exceptions.APIException):
@@ -90,12 +97,14 @@ class QueueSummaryView(APIView):
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        qs = ModerationItem.objects.filter(status=ModerationItem.Status.OPEN)
+        qs = M.scope_items(ModerationItem.objects.filter(status=ModerationItem.Status.OPEN), request.user)
+        global_mod = M.is_global_moderator(request.user)
         return Response({
             **{r: 0 for r in ModerationItem.Reason.values},
             **dict(qs.order_by().values_list('reason').annotate(n=Count('pk'))),
             'overdue': qs.filter(due_at__lt=timezone.now()).count(),
-            'threads': ThreadReport.objects.filter(status=ThreadReport.Status.OPEN).count()})
+            'threads': ThreadReport.objects.filter(status=ThreadReport.Status.OPEN).count() if global_mod else 0,
+            'markets': M.moderated_markets(request.user)})
 
 
 class ItemListView(ListAPIView):
@@ -116,7 +125,7 @@ class ItemListView(ListAPIView):
                 filters &= Q(**{name: value})
         if market := q.get('market', ''):
             filters &= Q(listing__market_id=market.upper()[:2])
-        return _items().filter(filters)
+        return M.scope_items(_items().filter(filters), self.request.user)
 
     @extend_schema(parameters=[OpenApiParameter(n, str) for n in ('status', 'reason', 'market')])
     def get(self, request, *args, **kwargs):
@@ -128,7 +137,7 @@ class ItemDetailView(APIView):
 
     @extend_schema(responses=ModerationDetailSerializer)
     def get(self, request, pk):
-        return Response(ModerationDetailSerializer(get_object_or_404(_items(), pk=pk)).data)
+        return Response(ModerationDetailSerializer(get_object_or_404(M.scope_items(_items(), request.user), pk=pk)).data)
 
 
 class DecisionSerializer(serializers.Serializer):
@@ -151,7 +160,7 @@ class DecisionView(APIView):
         200: ModerationDetailSerializer, 403: OpenApiResponse(description='Own listing'),
         409: OpenApiResponse(description='Already decided, or the listing changed')})
     def post(self, request, pk):
-        get_object_or_404(ModerationItem, pk=pk)
+        get_object_or_404(M.scope_items(ModerationItem.objects.all(), request.user), pk=pk)
         s = DecisionSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         _call(lambda: M.decide(pk, request.user, **s.validated_data))

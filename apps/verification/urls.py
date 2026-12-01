@@ -6,6 +6,7 @@ from .views import (
     BulkRejectVerificationsView,
     DocumentScanListView,
     DocumentScanDetailView,
+    DocumentScanReviewView,
     LinkDocumentToVerificationView,
     FraudStatsView,
     FraudAlertsView,
@@ -27,6 +28,7 @@ urlpatterns = [
     path('bulk-reject/',                                          BulkRejectVerificationsView.as_view(), name='verification-bulk-reject'),
     path('documents/',                                            DocumentScanListView.as_view(),           name='document-scan-list'),
     path('documents/<int:pk>/',                                   DocumentScanDetailView.as_view(),          name='document-scan-detail'),
+    path('documents/<int:pk>/review/',                            DocumentScanReviewView.as_view(),          name='document-scan-review'),
     path('documents/<int:scan_id>/link/<uuid:verification_id>/',  LinkDocumentToVerificationView.as_view(), name='link-document'),
     # ID verification (Jumio / Onfido / Stripe Identity)
     path('id-verify/',                         IDVerificationSessionView.as_view(),  name='id-verify'),

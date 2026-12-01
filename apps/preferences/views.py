@@ -296,3 +296,28 @@ class MemoryConsentView(ProfileView):
         s.is_valid(raise_exception=True)
         S.set_memory(request.user, s.validated_data['consent'])
         return self.answer(request.user)
+
+
+class ActivitySerializer(serializers.Serializer):
+    listing_id = serializers.UUIDField()
+
+
+class ActivityView(APIView):
+    """A signed-in app reports that the person opened a public listing (KI-080 / T-5106).
+
+    Kept only while preference memory (``ai_memory``) is on, for 90 days; otherwise ignored.
+    Always 204, so the answer does not reveal the consent state to other code on the device.
+    """
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ThreadMessageThrottle]
+
+    @extend_schema(request=ActivitySerializer, responses={204: None})
+    def post(self, request):
+        s = ActivitySerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        from apps.properties.models import Property
+        listing = Property.objects.visible_to(None).filter(pk=s.validated_data['listing_id']).first()
+        if listing is not None:
+            S.note_view(request.user, listing)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+

@@ -80,14 +80,15 @@ class ValueValidationTest(TestCase):
 
 class SeedTest(TestCase):
     def test_seeded_markets(self):
-        for code in ('PK', 'AE', 'GB'):
+        for code in ('PK', 'AE', 'GB', 'US', 'CA'):                 # US/CA since T-5108 (markets 0006)
             schema = Market.objects.get(code=code).listing_schema
             self.assertEqual(schema_errors(schema), [], code)
             self.assertEqual(schema['additional'], 'reject')
         self.assertIn('possession', Market.objects.get(code='PK').listing_schema['fields'])
         self.assertIn('rera_permit_number', Market.objects.get(code='AE').listing_schema['fields'])
         self.assertIn('epc_rating', Market.objects.get(code='GB').listing_schema['fields'])
-        self.assertEqual(Market.objects.get(code='US').listing_schema, {})
+        self.assertIn('hoa_fee_monthly', Market.objects.get(code='US').listing_schema['fields'])
+        self.assertIn('condo_fee_monthly', Market.objects.get(code='CA').listing_schema['fields'])
 
 
 class ApiTest(TestCase):
@@ -109,7 +110,9 @@ class ApiTest(TestCase):
         r = self._create(country='GB', currency='GBP', attributes={'epc_rating': 'B', 'tenure': 'freehold'})
         self.assertEqual(r.status_code, 201, r.data)
         r = self._create(country='US', currency='USD', attributes={'anything': 'goes'})
-        self.assertEqual(r.status_code, 201, r.data)            # US: no schema
+        self.assertEqual(r.status_code, 400)                    # US has a schema since T-5108
+        r = self._create(country='US', currency='USD', attributes={'hoa_fee_monthly': 300})
+        self.assertEqual(r.status_code, 201, r.data)
 
     def test_update_rules(self):
         p = make_property(org=self.org, owner=self.dev, attributes={'legacy_key': 1})

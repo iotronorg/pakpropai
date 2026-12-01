@@ -12,7 +12,7 @@ from rest_framework.pagination import PageNumberPagination
 from apps.properties import duplicates as D
 from apps.properties.models import DuplicateCluster
 
-from .views import IsModerator
+from .views import IsGlobalModerator as IsModerator  # T-5105: not market-scoped
 
 
 class DuplicateClusterListView(APIView):

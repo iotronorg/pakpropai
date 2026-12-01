@@ -64,7 +64,34 @@ def parse_slot_id(value: str) -> tuple[uuid.UUID, datetime]:
 
 
 def listing_timezone(p: Property | None) -> ZoneInfo:
-    return market_timezone((p.market_id or p.country) if p else None)
+    """The listing's local zone: its location (or an ancestor), else its city in a multi-zone market,
+    else the market's (KI-077, T-5108)."""
+    if p is None:
+        return market_timezone(None)
+    node, hops = getattr(p, 'location_ref', None), 0
+    while node is not None and hops < 8:
+        if node.timezone:
+            try:
+                return ZoneInfo(node.timezone)
+            except (ValueError, KeyError):
+                break
+        node, hops = node.parent, hops + 1
+    zone = city_timezone(p.market_id or p.country, p.city)
+    return ZoneInfo(zone) if zone else market_timezone(p.market_id or p.country)
+
+
+def city_timezone(market: str | None, city: str | None) -> str:
+    """US/CA cities known to the market pack; '' elsewhere."""
+    market, city = (market or '').upper(), (city or '').strip().lower()
+    if not city:
+        return ''
+    if market == 'US':
+        from apps.markets.us.cities import CITY_MAP, CITY_TZ
+        return CITY_TZ.get(CITY_MAP.get(city, ''), '')
+    if market == 'CA':
+        from apps.markets.ca.cities import CITY_INFO, CITY_MAP
+        return CITY_INFO.get(CITY_MAP.get(city, ''), ('', ''))[1]
+    return ''
 
 
 def local_text(start: datetime, tz: ZoneInfo) -> str:

@@ -32,3 +32,17 @@ CITY_MAP: dict[str, str] = {
     'nashville':     'Nashville',
     'memphis':       'Memphis',
 }
+
+# Display name → IANA time zone, for local viewing times (KI-077, T-5108). Portland = Oregon.
+CITY_TZ: dict[str, str] = {
+    'New York': 'America/New_York', 'Philadelphia': 'America/New_York', 'Jacksonville': 'America/New_York',
+    'Columbus': 'America/New_York', 'Charlotte': 'America/New_York', 'Indianapolis': 'America/Indiana/Indianapolis',
+    'Miami': 'America/New_York', 'Atlanta': 'America/New_York', 'Boston': 'America/New_York',
+    'Chicago': 'America/Chicago', 'Houston': 'America/Chicago', 'San Antonio': 'America/Chicago',
+    'Dallas': 'America/Chicago', 'Austin': 'America/Chicago', 'Fort Worth': 'America/Chicago',
+    'Nashville': 'America/Chicago', 'Memphis': 'America/Chicago',
+    'Denver': 'America/Denver', 'Phoenix': 'America/Phoenix',
+    'Los Angeles': 'America/Los_Angeles', 'San Diego': 'America/Los_Angeles', 'San Jose': 'America/Los_Angeles',
+    'San Francisco': 'America/Los_Angeles', 'Seattle': 'America/Los_Angeles', 'Las Vegas': 'America/Los_Angeles',
+    'Portland': 'America/Los_Angeles',
+}

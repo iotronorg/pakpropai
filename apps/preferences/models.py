@@ -81,7 +81,7 @@ class PreferenceItem(models.Model):
     """Kept only while the person's ``ai_memory`` consent is active."""
     class Source(models.TextChoices):
         STATED   = 'stated',   'Stated'
-        INFERRED = 'inferred', 'Inferred from saved listings'
+        INFERRED = 'inferred', 'Inferred from saved and viewed listings and searches'
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user       = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='preference_items')
@@ -99,3 +99,32 @@ class PreferenceItem(models.Model):
 
     def __str__(self):
         return f'{self.key} ({self.source})'
+
+
+class ActivitySignal(models.Model):
+    """A listing the person opened or a search they ran (KI-080 / T-5106, owner 2026-11-30).
+
+    Recorded only while the ``ai_memory`` consent is active; deleted when it is withdrawn and
+    after ``PERSONALISATION_SIGNAL_DAYS`` (90). Free text is never kept: a search keeps only the
+    structured fields that may be remembered.
+    """
+    class Kind(models.TextChoices):
+        VIEW   = 'view',   'Listing viewed'
+        SEARCH = 'search', 'Search run'
+
+    id         = models.BigAutoField(primary_key=True)
+    user       = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='activity_signals')
+    market     = models.ForeignKey('markets.Market', on_delete=models.CASCADE, related_name='+')
+    kind       = models.CharField(max_length=10, choices=Kind.choices)
+    listing    = models.ForeignKey('properties.Property', on_delete=models.CASCADE, null=True, blank=True,
+                                   related_name='+')
+    criteria   = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'preference_activity_signals'
+        indexes = [models.Index(fields=['user', '-created_at'], name='pref_signal_user_idx')]
+
+    def __str__(self):
+        return f'{self.kind} {self.user_id} {self.created_at:%Y-%m-%d}'
+

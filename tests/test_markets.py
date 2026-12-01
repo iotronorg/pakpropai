@@ -114,7 +114,8 @@ class GetMarketTest(TestCase):
 
     def test_registry_fallback_when_row_missing(self):
         from apps.locations.models import Location
-        Location.objects.filter(market_id='CA').delete()   # seeded country node (T-1060a)
+        for level in ('locality', 'city', 'region', 'country'):   # seeded nodes, deepest first (PROTECT)
+            Location.objects.filter(market_id='CA', level=level).delete()
         Market.objects.filter(code='CA').delete()          # now unreferenced
         info = get_market('CA')
         self.assertFalse(info.from_db)

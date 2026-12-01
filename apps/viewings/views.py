@@ -284,6 +284,25 @@ class ViewingDetailView(ViewingView):
         return self.answer(self.viewing(request, pk).pk)
 
 
+class ViewingCalendarView(APIView):
+    """GET /viewings/<id>/calendar.ics — the viewing as a calendar invite, for the visitor or the agent (T-4100)."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, 'text/calendar'): OpenApiResponse(description='iCalendar file')})
+    def get(self, request, pk):
+        from django.db.models import Q
+        from django.http import HttpResponse
+
+        from .ics import viewing_ics
+        appt = _base().filter(Q(lead__user=request.user) | Q(agent__user=request.user), pk=pk).first()
+        if appt is None:
+            raise exceptions.NotFound('Viewing not found.')
+        resp = HttpResponse(viewing_ics(appt), content_type='text/calendar; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="viewing-{appt.pk}.ics"'
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
+
+
 class ViewingCancelView(ViewingView):
     @extend_schema(request=None, responses={200: ViewingSerializer, 409: OpenApiResponse(description='Past or closed')})
     def post(self, request, pk):

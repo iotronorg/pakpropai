@@ -47,7 +47,7 @@ UPDATE organizations o SET admin_user_id = first_owned.user_id
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('organizations', '0028_owner_projection_help'),
+        ('organizations', '0029_organization_license_number'),
         ('agents', '0016_encrypt_more_fields'),
     ]
 

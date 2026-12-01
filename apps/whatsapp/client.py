@@ -256,7 +256,7 @@ class WhatsAppClient:
             return r.json()
 
         def _buffer():
-            MetaLocalBuffer.buffer_message(_org_id, _phone, f'[DOC] {filename}: {caption}')
+            MetaLocalBuffer.buffer_message(_org_id, _phone, f'[DOC] {filename}: {caption}', kind='document')
             return {}
 
         return meta_cloud_api_circuit.call(_do_post, fallback_fn=_buffer)
