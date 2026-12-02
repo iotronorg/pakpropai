@@ -67,11 +67,14 @@ class ThreadSerializer(serializers.ModelSerializer):
     sharing = serializers.SerializerMethodField(help_text='The caller shares their contact details')
     contacts_shared = serializers.BooleanField(read_only=True, help_text='Both sides share')
     blocked = serializers.SerializerMethodField(help_text="The caller's side blocked the other")
+    organization_id = serializers.UUIDField(read_only=True, allow_null=True,
+                                            help_text='The responding organization (FBG-041); null for private sellers')
 
     class Meta:
         model = Enquiry
         fields = ['id', 'side', 'kind', 'status', 'listing', 'subject', 'requirement', 'preferred_channel',
-                  'counterpart', 'unread', 'sharing', 'contacts_shared', 'blocked', 'created_at', 'last_message_at']
+                  'counterpart', 'unread', 'sharing', 'contacts_shared', 'blocked', 'created_at', 'last_message_at',
+                  'organization_id']
         read_only_fields = fields
 
     def _side(self, e):

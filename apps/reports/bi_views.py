@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import openapi as API
+from apps.core.scope import IsOrgReportReader
 from apps.core.permissions import IsAdminOrOrgAdmin, get_user_org
 from .analytics_engine import (
     compute_funnel,
@@ -41,7 +42,8 @@ def _org_or_403(request):
                 status=drf_status.HTTP_404_NOT_FOUND,
             )
 
-    org = get_user_org(request.user)
+    from apps.core.scope import report_org
+    org = report_org(request.user)                     # FBG-009: report readers of the active org
     if org is None:
         return None, Response(
             {'detail': 'No organization found for this user.'},
@@ -52,7 +54,7 @@ def _org_or_403(request):
 
 class FunnelAnalyticsView(APIView):
     """GET /reports/funnel/ — 6-stage sales funnel conversion rates."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]
 
     @API.funnel
     def get(self, request):
@@ -64,7 +66,7 @@ class FunnelAnalyticsView(APIView):
 
 class WaTokenUsageView(APIView):
     """GET /reports/wa-tokens/ — rolling 6-month WhatsApp AI token usage."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]
 
     @API.wa_tokens
     def get(self, request):
@@ -76,7 +78,7 @@ class WaTokenUsageView(APIView):
 
 class AgentSpeedLeaderboardView(APIView):
     """GET /reports/leaderboard/ — top agents ranked by response speed."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]
 
     @API.speed_leaderboard
     def get(self, request):

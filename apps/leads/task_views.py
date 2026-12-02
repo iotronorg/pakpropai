@@ -2,6 +2,7 @@
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import exceptions, mixins, serializers, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -17,16 +18,23 @@ class TaskSerializer(serializers.ModelSerializer):
     assignee = serializers.PrimaryKeyRelatedField(queryset=Agent.objects.all(), required=False, allow_null=True)
     assignee_name = serializers.SerializerMethodField()
     overdue = serializers.SerializerMethodField()
+    lead_name = serializers.SerializerMethodField(help_text="The person's name (FBG-056); never the phone")
+    organization_id = serializers.UUIDField(read_only=True, help_text='FBG-041')
 
     class Meta:
         model = LeadTask
         fields = ['id', 'lead', 'kind', 'title', 'notes', 'due_at', 'remind_at', 'assignee', 'assignee_name',
-                  'status', 'overdue', 'completed_at', 'reminded_at', 'created_at', 'updated_at']
+                  'status', 'overdue', 'completed_at', 'reminded_at', 'created_at', 'updated_at',
+                  'lead_name', 'organization_id']
         read_only_fields = ['id', 'completed_at', 'reminded_at', 'created_at', 'updated_at']
         extra_kwargs = {'remind_at': {'required': False}, 'notes': {'max_length': 2000}}
 
     def get_assignee_name(self, t) -> str | None:
         return t.assignee.display_name if t.assignee else None
+
+    def get_lead_name(self, t) -> str | None:
+        user = getattr(t.lead, 'user', None) if t.lead_id else None
+        return (getattr(user, 'name', None) or None) if user is not None else None
 
     def get_overdue(self, t) -> bool:
         return t.status == LeadTask.Status.OPEN and t.due_at < timezone.now()
@@ -97,6 +105,22 @@ class LeadTaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
         except F.TaskError as exc:
             raise _refused(exc) from None
         return Response(TaskSerializer(task).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(responses=serializers.ListSerializer(child=serializers.DictField()),
+                   description='Agents a task (or lead) can be given to: the active organization\'s active agents '
+                               'and freelance collaborators. Every staff role (FBG-056).')
+    @action(detail=False, methods=['get'], url_path='assignees')
+    def assignees(self, request):
+        from apps.core.scope import STAFF, membership_context
+        org, role, _ = membership_context(request.user)
+        if request.user.role != 'admin' and (org is None or role not in STAFF):
+            raise exceptions.PermissionDenied("Only the organization's staff assign work.")
+        if org is None:
+            raise exceptions.ValidationError({'organization': 'Send X-Organization-ID.'})
+        from .assignment import org_agents
+        rows = org_agents(org).filter(user__is_active=True).select_related('user').order_by('name')
+        return Response([{'id': a.pk, 'name': a.display_name, 'user_id': str(a.user_id) if a.user_id else None,
+                          'employment_type': a.employment_type} for a in rows])
 
     def update(self, request, *args, **kwargs):
         if not kwargs.get('partial'):

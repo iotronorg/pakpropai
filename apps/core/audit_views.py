@@ -8,6 +8,7 @@ Platform admins see every event. The owner and admins of an organization see
 that organization's events, without security events and without addresses or
 browser strings.
 """
+from apps.core.permissions import PlatformAudit
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_tz
 
@@ -87,7 +88,7 @@ class AuditEventListView(APIView):
 
 
 class AuditChainVerifyView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformAudit]
 
     @extend_schema(responses={200: OpenApiResponse(description='ok, rows checked, head, first broken row')})
     def get(self, request):

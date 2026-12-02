@@ -90,9 +90,41 @@ class AvailabilitySerializer(serializers.Serializer):
         return d
 
 
+class _OwnOrManagedAgent(IsAgentUser):
+    """Own hours (agents), or ``?agent=<id>`` for owners, org admins and team managers (FBG-034)."""
+    def has_permission(self, request, view):
+        if request.query_params.get('agent'):
+            return bool(request.user and request.user.is_authenticated)
+        return super().has_permission(request, view)
+
+
 class AvailabilityView(APIView):
-    """The agent's own hours. PUT replaces them all; booked viewings are not affected."""
-    permission_classes = [IsAuthenticated, IsAgentUser]
+    """
+    The agent's own hours. PUT replaces them all; booked viewings are not affected.
+    FBG-034: ``?agent=<id>`` reads/replaces the hours of an agent of the active organization, for its
+    owners, org admins and team managers (audited).
+    """
+    permission_classes = [IsAuthenticated, _OwnOrManagedAgent]
+
+    def _agent(self, request):
+        raw = request.query_params.get('agent')
+        if not raw:
+            return request.user.agent_profile
+        from apps.core.query_params import int_param
+        from apps.core.scope import MANAGERS, membership_context
+        from apps.leads.assignment import org_agents
+        agent_id = int_param(request.query_params, 'agent', min_value=1)
+        org, role, _ = membership_context(request.user)
+        if request.user.role == 'admin':
+            from apps.agents.models import Agent
+            agent = Agent.objects.filter(pk=agent_id).first()
+        elif org is None or role not in MANAGERS:
+            raise exceptions.PermissionDenied("Only the organization's owners, admins and team managers set an agent's hours.")
+        else:
+            agent = org_agents(org, active_only=False).filter(pk=agent_id).first()
+        if agent is None:
+            raise exceptions.NotFound('Agent not found.')
+        return agent
 
     def _answer(self, agent):
         return Response(AvailabilitySerializer({
@@ -100,16 +132,23 @@ class AvailabilityView(APIView):
             'exceptions': agent.availability_exceptions.filter(date__gte=timezone.now().date() - timedelta(days=1)),
         }).data)
 
-    @extend_schema(responses=AvailabilitySerializer)
+    @extend_schema(parameters=[OpenApiParameter('agent', int, description='Managers: an agent of the organization')],
+                   responses=AvailabilitySerializer)
     def get(self, request):
-        return self._answer(request.user.agent_profile)
+        return self._answer(self._agent(request))
 
-    @extend_schema(request=AvailabilitySerializer, responses=AvailabilitySerializer)
+    @extend_schema(parameters=[OpenApiParameter('agent', int, description='Managers: an agent of the organization')],
+                   request=AvailabilitySerializer, responses=AvailabilitySerializer)
     def put(self, request):
         from apps.markets.services import user_timezone
         s = AvailabilitySerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        agent, tz = request.user.agent_profile, user_timezone(request.user).key
+        agent = self._agent(request)
+        tz = user_timezone(agent.user if agent.user_id and agent.user_id != request.user.pk else request.user).key
+        if agent.user_id != request.user.pk:
+            from apps.core.models import AuditLog
+            AuditLog.log(actor=request.user, action=AuditLog.Action.UPDATE, target=agent,
+                         detail="Agent's viewing hours replaced by a manager", request=request)
         with transaction.atomic():
             V.lock_agent(agent.pk)
             agent.availability_rules.all().delete()

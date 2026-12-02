@@ -78,6 +78,8 @@ def assign_agent_to_lead(lead, agent, actor=None, auto: bool = False, reason: di
                     f"🎯 Intent: {lead.get_intent_display() if lead.intent else 'Not specified'}\n\n"
                     "Check your dashboard for full details."
                 ),
+                event='lead.assigned', path=f'/leads/{lead.pk}', entity=('lead', lead.pk),
+                organization=lead.organization,
             )
     except Exception as exc:
         logger.warning(f"Failed to notify agent {agent.id} of assignment: {exc}")

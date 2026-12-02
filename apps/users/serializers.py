@@ -47,8 +47,9 @@ class UserListSerializer(serializers.ModelSerializer):
     class Meta:
         model  = User
         fields = ('id', 'phone', 'name', 'email', 'role', 'is_active',
-                  'date_joined', 'last_active', 'ntn', 'cnic', 'is_filer')
-        read_only_fields = ('id', 'phone', 'date_joined', 'last_active')
+                  'date_joined', 'last_active', 'ntn', 'cnic', 'is_filer', 'platform_role', 'mfa_enabled')
+        # FBG-021: platform_role changes only through PATCH auth/users/{id}/platform-role/ (super admin, audited)
+        read_only_fields = ('id', 'phone', 'date_joined', 'last_active', 'platform_role', 'mfa_enabled')
 
 
 class UserCreateSerializer(serializers.ModelSerializer):

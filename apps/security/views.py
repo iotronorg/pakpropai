@@ -2,7 +2,7 @@ from rest_framework.generics import ListAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.permissions import IsAdminUser
+from apps.core.permissions import PlatformAudit
 from . import openapi as API
 from apps.security.models import ApiSecurityEvent
 from apps.security.serializers import ApiSecurityEventSerializer
@@ -10,7 +10,7 @@ from apps.security.serializers import ApiSecurityEventSerializer
 
 class SecurityEventListView(ListAPIView):
     serializer_class   = ApiSecurityEventSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformAudit]
 
     def get_queryset(self):
         qs         = ApiSecurityEvent.objects.all()
@@ -27,7 +27,7 @@ class SecurityEventListView(ListAPIView):
 
 
 class ChainVerifyView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformAudit]
 
     @API.chain_verify
     def get(self, request):

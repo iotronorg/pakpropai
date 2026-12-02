@@ -56,6 +56,10 @@ PUBLIC: dict[tuple[str, str], str] = {
     ('/api/v1/search/', 'POST'): _PUBLIC_READ + ' (search v2, T-2030)',
     ('/api/v1/saved-search-stop/', 'POST'): 'one-click unsubscribe from an alert email: needs the signed stop token',
     ('/api/v1/theme/', 'GET'): 'white-label colours and logo for the login page, no private data',
+    ('/api/v1/auth/link-token/exchange/', 'POST'): 'needs a signed, single-use message link token (FBG-014); anon throttle',
+    ('/api/v1/billing/plans/', 'GET'): 'plan catalogue: names, limits, prices; no private data (FBG-010)',
+    ('/api/v1/markets/', 'GET'): 'market configuration for forms and formatting, no private data (FBG-004)',
+    ('/api/v1/markets/{code}/', 'GET'): 'market configuration for forms and formatting, no private data (FBG-004)',
 }
 
 # audience → the test users that must be refused.

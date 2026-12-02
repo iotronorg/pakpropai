@@ -123,6 +123,9 @@ class Lead(SandboxFollowsOrg, models.Model):
             models.Index(fields=['priority']),
             models.Index(fields=['user']),
             models.Index(fields=['user', '-created_at']),
+            # FBG-015: the leads table (organization by stage, agent's own list)
+            models.Index(fields=['organization', 'stage', '-created_at'], name='lead_org_stage_created_idx'),
+            models.Index(fields=['assigned_agent', '-created_at'], name='lead_agent_created_idx'),
         ]
 
     # ADR-002 / T-1040: ``is_sandbox`` is derived by ``SandboxFollowsOrg.save`` (on
@@ -289,6 +292,14 @@ class ConversationMessage(models.Model):
         IMAGE    = 'image',    'Image'
         DOCUMENT = 'document', 'Document'
         TEMPLATE = 'template', 'Template'
+        INTERACTIVE = 'interactive', 'Interactive'           # FBG-012
+
+    class DeliveryStatus(models.TextChoices):                # FBG-018
+        QUEUED    = 'queued',    'Queued'
+        SENT      = 'sent',      'Sent'
+        DELIVERED = 'delivered', 'Delivered'
+        READ      = 'read',      'Read'
+        FAILED    = 'failed',    'Failed'
 
     class Direction(models.TextChoices):
         INBOUND  = 'inbound',  'Inbound (from client)'
@@ -323,6 +334,12 @@ class ConversationMessage(models.Model):
     media_id   = models.CharField(max_length=100, blank=True, default='')
     media_url  = models.URLField(blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
+    # FBG-018 / FBG-060: outbound delivery (Meta status webhooks) and send idempotency
+    delivery_status = models.CharField(max_length=10, choices=DeliveryStatus.choices, blank=True, default='',
+                                       db_default='')
+    status_at       = models.DateTimeField(null=True, blank=True)
+    error_code      = models.CharField(max_length=40, blank=True, default='', db_default='')
+    idempotency_key = models.CharField(max_length=100, blank=True, default='', db_default='')
 
     class Meta:
         db_table = 'conversation_messages'
@@ -330,6 +347,8 @@ class ConversationMessage(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['session', 'wa_message_id'], condition=~models.Q(wa_message_id=''),
                                     name='conv_msg_session_wa_id_unique'),
+            models.UniqueConstraint(fields=['sender', 'idempotency_key'], condition=~models.Q(idempotency_key=''),
+                                    name='conv_msg_sender_idem_unique'),
         ]
 
     def __str__(self):

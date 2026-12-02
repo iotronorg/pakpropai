@@ -221,6 +221,8 @@ class CampaignOrchestrator:
         qs = contactable(Lead.objects.filter(
             organization=campaign.organization,
         )).select_related('user').exclude(user__phone='')
+        from apps.whatsapp.optout import opted_out_users
+        qs = qs.exclude(user_id__in=opted_out_users())           # FBG-043: sent STOP
 
         af = campaign.audience_filter
         if af in self._STATUS_FILTERS:

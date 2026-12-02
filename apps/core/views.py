@@ -6,7 +6,7 @@ from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseForbidden
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from . import openapi as API
-from .permissions import IsAdminUser
+from .permissions import PlatformAudit
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -129,7 +129,7 @@ class AuditLogView(APIView):
       limit=<n>            — page size (default 50, max 200)
       offset=<n>           — offset for pagination
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformAudit]
 
     @API.audit_log
     def get(self, request):

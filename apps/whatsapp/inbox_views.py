@@ -1,0 +1,52 @@
+"""Unified inbox endpoints (FBG-005, FBG-026). See ``apps.whatsapp.inbox``."""
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from . import inbox
+
+
+class _IsInboxUser(IsAuthenticated):
+    def has_permission(self, request, view):
+        from apps.core.scope import is_dashboard_user
+        return super().has_permission(request, view) and is_dashboard_user(request.user)
+
+
+def _session(request, pk):
+    from rest_framework.exceptions import NotFound
+    from .control import visible_sessions
+    s = visible_sessions(request.user).filter(pk=pk).first()
+    if s is None:
+        raise NotFound('Conversation not found.')
+    return s
+
+
+class InboxView(APIView):
+    permission_classes = [_IsInboxUser]
+
+    @extend_schema(parameters=[
+        OpenApiParameter('filter', str, enum=list(inbox.FILTERS)), OpenApiParameter('q', str),
+        OpenApiParameter('cursor', str), OpenApiParameter('limit', int, description='1–100, default 25')],
+        responses={200: OpenApiResponse(description='{results: [...], next_cursor}')})
+    def get(self, request):
+        return Response(inbox.listing(request.user, request.query_params))
+
+
+class InboxReadView(APIView):
+    permission_classes = [_IsInboxUser]
+
+    @extend_schema(request=None, responses={204: None})
+    def post(self, request, pk):
+        inbox.mark_read(request.user, _session(request, pk))
+        return Response(status=204)
+
+
+class InboxPresenceView(APIView):
+    permission_classes = [_IsInboxUser]
+
+    @extend_schema(responses={200: OpenApiResponse(description='{viewers: [{user_id, name, state}]}')})
+    def get(self, request, pk):
+        from apps.core import presence
+        s = _session(request, pk)
+        return Response({'session_id': str(s.pk), 'viewers': presence.viewers(s.pk)})

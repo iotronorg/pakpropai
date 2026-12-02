@@ -165,14 +165,14 @@ class StagedContractTest(TestCase):
 
         def latest(pkg):
             return max(m.name for m in pkgutil.iter_modules(pkg.__path__) if m.name[:4].isdigit())
-        org_m = _staged('organizations', '0030_drop_admin_user')
+        org_m = _staged('organizations', '0031_drop_admin_user')
         ag_m = _staged('agents', '0016_drop_agent_organization_memberships')
         self.assertIn(('organizations', latest(orgs_real)), org_m.Migration.dependencies)
         self.assertIn(('agents', latest(agents_real)), org_m.Migration.dependencies)
         self.assertEqual(ag_m.Migration.dependencies, [('agents', latest(agents_real))])
 
     def test_gate_refuses_on_drift_and_legacy_rows(self):
-        org_m = _staged('organizations', '0030_drop_admin_user')
+        org_m = _staged('organizations', '0031_drop_admin_user')
         ag_m = _staged('agents', '0016_drop_agent_organization_memberships')
         dev, org = make_developer()
         org_m.gate(None, None)                                     # clean → passes
@@ -189,7 +189,7 @@ class StagedContractTest(TestCase):
             org_m.gate(None, None)
 
     def test_drop_then_restore(self):
-        org_m = _staged('organizations', '0030_drop_admin_user')
+        org_m = _staged('organizations', '0031_drop_admin_user')
         ag_m = _staged('agents', '0016_drop_agent_organization_memberships')
         dev, org = make_developer()
         second = Organization.objects.create(name='Second')

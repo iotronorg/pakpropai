@@ -1,6 +1,7 @@
 from django.urls import path
+from . import admin_views as BA
 from .views import (
-    BillingUsageView,
+    BillingUsageView, BillingPlansView,
     BillingCheckoutView,
     BillingPortalView,
     BillingInvoiceView,
@@ -11,6 +12,11 @@ from .views import (
 )
 
 urlpatterns = [
+    # FBG-040: billing admin
+    path('admin/invoices/', BA.InvoiceListView.as_view(), name='billing-admin-invoices'),
+    path('admin/invoices/<uuid:pk>/', BA.InvoiceDetailView.as_view(), name='billing-admin-invoice'),
+    path('admin/organizations/<uuid:pk>/', BA.OrgBillingStateView.as_view(), name='billing-admin-org'),
+    path('plans/',             BillingPlansView.as_view(),            name='billing-plans'),   # FBG-010
     path('usage/',             BillingUsageView.as_view(),           name='billing-usage'),
     path('checkout/',          BillingCheckoutView.as_view(),         name='billing-checkout'),
     path('portal/',            BillingPortalView.as_view(),           name='billing-portal'),

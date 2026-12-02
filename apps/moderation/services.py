@@ -218,7 +218,8 @@ def _tell_lister(p: Property, item: ModerationItem) -> None:
             I.SUSPENDED: 'was taken down. You can appeal once.', I.DISMISSED: 'stays as it is.'}[item.status]
     why = f' Reason: {item.get_reason_code_display()}.' if item.reason_code else ''
     notify_user(person, title='Listing review', message=f'Your listing {p.ref_no} {what}{why} {item.note}'.strip(),
-                send_email=True, path=f'/listings/{p.pk}')
+                send_email=True, path=f'/listings/{p.pk}', event='listing.moderated', entity=('listing', p.pk),
+                organization=getattr(p, 'organization', None))
 
 
 # ── Reports and appeals ───────────────────────────────────────────────────────

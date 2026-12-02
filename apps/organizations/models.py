@@ -23,6 +23,7 @@ class Organization(models.Model):
         COMMUNITY_DEVELOPMENT = 'community_development', 'Community Development'
         HOUSING_SOCIETY       = 'housing_society',       'Housing Society (deprecated)'
         ENTERPRISE            = 'enterprise',            'Enterprise / Corporate'
+        INDIVIDUAL            = 'individual',            'Individual agent (personal workspace)'   # FBG-011
 
     class Plan(models.TextChoices):
         TRIAL        = 'trial',        'Trial'

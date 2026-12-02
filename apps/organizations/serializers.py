@@ -184,8 +184,10 @@ from .models import OrganizationMembership as _M  # noqa: E402
 
 class OrgMemberSerializer(serializers.Serializer):
     id              = serializers.CharField()
-    user_phone      = serializers.CharField()
+    user_id         = serializers.CharField()
+    user_phone      = serializers.CharField(allow_null=True, help_text='null for staff below org admin (FBG-037)')
     user_name       = serializers.CharField(allow_null=True)
+    agent_id        = serializers.IntegerField(allow_null=True)
     role            = serializers.ChoiceField(choices=_M.Role.choices)
     employment_type = serializers.ChoiceField(choices=_M.EmploymentType.choices)
     is_active       = serializers.BooleanField()

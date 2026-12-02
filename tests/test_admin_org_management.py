@@ -52,9 +52,11 @@ class OrgListTest(_Base):
         self.assertIn(str(self.org.pk), ids)
         self.assertNotIn(str(self.org2.pk), ids)
 
-    def test_agent_cannot_list_orgs(self):
+    def test_agent_lists_only_their_own_orgs(self):
+        # FBG-001 (2026-12-02): every account lists the organizations it is an active member of.
         resp = self._auth(self.agent.user).get(LIST_URL)
-        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual([r['id'] for r in resp.data['results']], [str(self.org.pk)])
 
     def test_search_filter(self):
         resp = self._auth(self.admin).get(LIST_URL + '?search=Alpha')

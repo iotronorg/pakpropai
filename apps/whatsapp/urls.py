@@ -9,6 +9,7 @@ from .views import (
     WaProfileSyncView,
     TakeControlView,
     ReleaseControlView,
+    AgentTemplateListView,
 )
 
 urlpatterns = [
@@ -23,4 +24,5 @@ urlpatterns = [
     # Agent handover
     path('sessions/<uuid:session_id>/take-control/',    TakeControlView.as_view(),    name='wa-take-control'),
     path('sessions/<uuid:session_id>/release-control/', ReleaseControlView.as_view(), name='wa-release-control'),
+    path('templates/', AgentTemplateListView.as_view(), name='wa-agent-templates'),        # FBG-017
 ]

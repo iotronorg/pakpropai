@@ -72,11 +72,10 @@ def _out(stage, count=None):
             **({'count': count} if count is not None else {})}
 
 
-def visible_leads(request):
-    from .views import LeadViewSet
-    view = LeadViewSet()
-    view.request, view.action, view.format_kwarg, view.kwargs = request, 'list', None, {}
-    return view.get_queryset()
+def visible_leads(request, *, aggregates: bool = False):
+    """The caller's leads (FBG-002 membership scope), without the list's filters."""
+    from .scope import scoped_leads
+    return scoped_leads(request.user, aggregates=aggregates)
 
 
 class StageListView(APIView):
@@ -154,13 +153,44 @@ class StageArchiveView(APIView):
 class BoardView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(parameters=[_ORG, OpenApiParameter('per_stage', int, description='1-50, default 20')],
-                   responses={200: OpenApiResponse(description='Stages with count and first leads')})
+    @extend_schema(parameters=[
+        _ORG, OpenApiParameter('per_stage', int, description='1-50, default 20'),
+        OpenApiParameter('offset', int, description='Skip this many leads in each stage (FBG-058)'),
+        OpenApiParameter('stage', str, description='Only this stage (with offset: load more)'),
+        OpenApiParameter('agent', str, description='Agent id, `me` or `none`'),
+        OpenApiParameter('q', str, description='Name or phone prefix'),
+        OpenApiParameter('score_min', int)],
+        responses={200: OpenApiResponse(description='Stages with count, has_more and leads')})
     def get(self, request):
         org = organization(request, write=False)
-        per = int_param(request.query_params, 'per_stage', default=20, min_value=1, max_value=50)
+        q = request.query_params
+        per = int_param(q, 'per_stage', default=20, min_value=1, max_value=50)
+        offset = int_param(q, 'offset', default=0, min_value=0, max_value=100_000)
+        only = q.get('stage') or None
+        if only is not None:
+            try:
+                uuid.UUID(str(only))
+            except ValueError:
+                raise exceptions.ValidationError({'stage': 'A stage id.'}) from None
         return Response({'organization': str(org.pk),
-                         'stages': P.board(visible_leads(request), org, per_stage=per)})
+                         'stages': P.board(_board_filters(request, visible_leads(request)), org,
+                                           per_stage=per, offset=offset, only=only)})
+
+
+def _board_filters(request, qs):
+    """FBG-058: the leads list's agent, search and score filters, applied to the board."""
+    from django.http import QueryDict
+    from . import list_filters
+    keep = QueryDict(mutable=True)
+    for name in ('q', 'score_min'):
+        if request.query_params.get(name):
+            keep[name] = request.query_params[name]
+    if request.query_params.get('agent'):
+        keep['assigned_agent'] = request.query_params['agent']
+
+    class _R:                                     # list_filters.apply reads query_params and user
+        query_params, user = keep, request.user
+    return list_filters.apply(_R, qs, annotate=False)
 
 
 def move_stage(view, request, pk):

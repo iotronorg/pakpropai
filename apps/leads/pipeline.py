@@ -281,15 +281,21 @@ def _audit(action, org, stage, user, meta):
                 target_type='PipelineStage', meta=meta)
 
 
-def board(qs, org, *, per_stage: int = 20) -> list[dict]:
-    """Stages in order with their count and first leads (highest priority, then score)."""
+def board(qs, org, *, per_stage: int = 20, offset: int = 0, only=None) -> list[dict]:
+    """
+    Stages in order with their count and leads (highest priority, then score). FBG-058: ``offset``
+    pages within a stage and ``only`` (a stage id) returns that stage alone, for "load more".
+    """
     out = []
     totals = counts(qs, org)
     for stage in stages(org):
-        leads = (in_stage(qs, org, stage).select_related('user', 'assigned_agent')
-                 .order_by('-priority', '-score', '-created_at')[:per_stage])
-        out.append({**stage_dict(stage), 'position': stage.position, 'count': totals.get(stage.pk, 0),
-                    'leads': [card(lead) for lead in leads]})
+        if only is not None and str(stage.pk) != str(only):
+            continue
+        leads = list(in_stage(qs, org, stage).select_related('user', 'assigned_agent')
+                     .order_by('-priority', '-score', '-created_at', 'pk')[offset:offset + per_stage])
+        total = totals.get(stage.pk, 0)
+        out.append({**stage_dict(stage), 'position': stage.position, 'count': total, 'offset': offset,
+                    'has_more': offset + len(leads) < total, 'leads': [card(lead) for lead in leads]})
     return out
 
 

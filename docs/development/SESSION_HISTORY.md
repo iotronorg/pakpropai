@@ -814,3 +814,15 @@
 1. `git status`: sessions 43–45 are uncommitted. **Do not commit.**
 2. Dev: nothing left that does not need the owner. T‑1032b‑2 / T‑1070g‑2 stay release-gated.
 3. Owner: legal review (packs are AI-reviewed, not legally signed off), Stripe prices, Firebase, Google Maps key, `OSM_POI_AREAS`, PKR rate, `LICENCE_REQUIRED_MARKETS=AE`, encryption key backup, eval API key and paid runs (T‑2072), GitHub push for CI; checklist §83 production commands.
+
+## 2026-12-02 — Session 46: frontend backend gaps (FBG‑001…061)
+- **Objective:** close the backend gaps in the web frontend's gap analysis, per the owner's decisions of 2026‑12‑02 (ADR‑091; skip Future items 003, 019, 029, 031, 032, 033).
+- **Completed:** every in‑scope FBG item (see IMPLEMENTATION_LOG). The frontend docs (`pakpropaiweb/docs/frontend`) were updated: gap register Closed, gap analysis §3–4, API map §15 as built, KI‑FE statuses "backend fixed, FE to adopt", changelog.
+- **Continued after a usage limit:** the first context stopped while the full suite was running and reported it as passing; its output file was empty. The re‑run found **10 failed** (3064 passed): all guard tests tripped by the new code (public allow‑list, staged migration numbering, data‑protection lists, one schema warning, billing usage opened to viewers, PK literals). All fixed; billing usage was put back to owner/org admin only rather than loosening the T‑1031b test.
+- **New KI:** KI‑144 (admins with no platform role keep full access).
+- **Tests:** first full run 3064 passed, 1 skipped, **10 failed** (fixed, above); final full run **3071 passed, 1 skipped, 0 failed** (481 subtests, 734 s). `makemigrations --check` clean; `manage.py check` no issues; bandit `-ll`: one medium finding, the pre-existing B608 in `properties 0053` (session 43), none from session 46. **Not committed.**
+
+### Handoff → session 47
+1. `git status`: session 46 is uncommitted. **Do not commit.** New files are listed in IMPLEMENTATION_LOG; the staged org contract migration shows as deleted `0030_drop_admin_user.py` and untracked `0031_drop_admin_user.py`.
+2. Dev: nothing in the gap register is left except the Future items. The frontend adopts the new contracts (its KI‑FE list).
+3. Owner: GO_LIVE_CHECKLIST §84 (migrations, `create_personal_orgs`, `WHATSAPP_AGENT_TEMPLATES`, `PLAN_PRICES_JSON`, cookie domain/origins, staging schema flag, KI‑144 platform roles); the T‑5109 items from session 45 remain.

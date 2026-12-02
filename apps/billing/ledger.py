@@ -3,7 +3,7 @@ from datetime import datetime
 
 from django.core.cache import cache
 
-from .limits import PLAN_LIMITS, DIMENSION_KEY_MAP
+from .limits import PLAN_LIMITS, DIMENSION_KEY_MAP, limits_for  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ class UsageLedger:
         Fails open if Redis is unavailable.
         """
         try:
-            plan_cfg  = PLAN_LIMITS.get(plan, PLAN_LIMITS['trial'])
+            plan_cfg  = limits_for(plan)
             limit_key = DIMENSION_KEY_MAP.get(dimension)
             if limit_key is None:
                 logger.error('within_limit: unknown dimension %s', dimension)

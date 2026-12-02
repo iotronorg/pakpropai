@@ -9,6 +9,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.scope import IsOrgAdminOrViewer
 from apps.core.permissions import IsAdminOrOrgAdmin, get_admin_org
 from . import openapi as API
 from apps.ai.models import TokenUsageRecord
@@ -119,13 +120,17 @@ class TokenBudgetStatusView(APIView):
     GET /ai/token-budget/
     Org owner/admin: the active org. Platform admin: ?org=<uuid> required.
     """
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgAdminOrViewer]        # FBG-009: viewers read AI usage
 
     @API.token_budget
     def get(self, request):
         from apps.ai.token_governor import SlidingWindowTokenBudget
 
-        org = _scope_org(request, required=True)
+        if request.user.role == 'admin':
+            org = _scope_org(request, required=True)
+        else:
+            from apps.core.scope import ADMINS, VIEWER, org_for_roles
+            org = org_for_roles(request.user, ADMINS + (VIEWER,))
         status = SlidingWindowTokenBudget.check_budget(str(org.id), org)
         return Response({
             'used': status.used,

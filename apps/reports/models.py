@@ -12,6 +12,8 @@ class Report(models.Model):
         TAX_ADVISORY      = 'tax_advisory',      'Tax Advisory'
         LOAN_ELIGIBILITY  = 'loan_eligibility',  'Loan Eligibility'
         FRAUD_CHECK       = 'fraud_check',       'Fraud Check'
+        LEADS_CSV         = 'leads_csv',         'Leads export (CSV)'        # FBG-023
+        LISTINGS_CSV      = 'listings_csv',      'Listings export (CSV)'     # FBG-023
 
     class Status(models.TextChoices):
         PENDING    = 'pending',    'Pending'

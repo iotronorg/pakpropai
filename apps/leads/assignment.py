@@ -188,11 +188,53 @@ def effective_cap(rules: AssignmentRules, routing: AgentRouting | None) -> int |
     return rules.max_open_leads or None
 
 
+PROFILE_FIELDS = ('cities', 'areas', 'languages', 'specializations')     # FBG-061
+SPECIALIZATIONS = ('residential_buy', 'residential_rent', 'commercial', 'plots', 'new_projects', 'luxury',
+                   'industrial')
+
+
+def _text_list(value, field: str, *, choices=None) -> list[str]:
+    if not isinstance(value, list) or len(value) > 50:
+        raise AssignmentError('A list of at most 50 values.', field)
+    out = []
+    for item in value:
+        text = ' '.join(str(item or '').split())
+        if not text or len(text) > 100:
+            raise AssignmentError('Each value: 1 to 100 characters.', field)
+        if choices is not None and text not in choices:
+            raise AssignmentError(f'One of: {", ".join(choices)}.', field)
+        if text.lower() not in {o.lower() for o in out}:
+            out.append(text)
+    return out
+
+
+def update_profile(org, agent, data: dict, *, user=None) -> None:
+    """
+    FBG-061 (owner 2026-12-02): an organization's managers set an agent's routing profile
+    (cities, areas, languages, specializations). The profile is the agent's own and other
+    organizations read it too, so only the organization's internal agents qualify.
+    """
+    fields = {k: data[k] for k in PROFILE_FIELDS if k in data}
+    if not fields:
+        return
+    if agent.organization_id != org.pk:
+        raise AssignmentError('A freelance agent sets their own areas and languages.', 'detail')
+    before = {k: list(getattr(agent, k) or []) for k in fields}
+    for name, value in fields.items():
+        setattr(agent, name, _text_list(value, name, choices=SPECIALIZATIONS if name == 'specializations' else None))
+    agent.save(update_fields=list(fields))
+    after = {k: getattr(agent, k) for k in fields}
+    if before != after:
+        _audit('assignment.agent_profile_changed', org, agent, user,
+               {'agent_id': str(agent.pk), 'before': before, 'after': after})
+
+
 @transaction.atomic
 def update_routing(org, agent, data: dict, *, user=None) -> AgentRouting:
-    unknown = set(data) - {'accepts_leads', 'max_open_leads', 'organization'}
+    unknown = set(data) - {'accepts_leads', 'max_open_leads', 'organization', *PROFILE_FIELDS}
     if unknown:
         raise AssignmentError(f'Unknown field(s): {", ".join(sorted(unknown))}.')
+    update_profile(org, agent, data, user=user)
     routing, _ = AgentRouting.objects.select_for_update().get_or_create(organization=org, agent=agent)
     before = (routing.accepts_leads, routing.max_open_leads)
     if 'accepts_leads' in data:

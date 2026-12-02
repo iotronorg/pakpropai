@@ -238,7 +238,11 @@ class AgentApproveView(APIView):
             agent.user.save(update_fields=['is_active'])
             self._notify_agent(agent, approved=True)
 
-        return Response({'detail': 'Agent approved successfully.'})
+        from apps.organizations.personal import ensure_personal_org      # FBG-011
+        personal = ensure_personal_org(agent, by=request.user)
+
+        return Response({'detail': 'Agent approved successfully.',
+                         'personal_organization_id': str(personal.pk) if personal else None})
 
     def _get_approvable_agent(self, request, pk):
         try:

@@ -70,14 +70,15 @@ class WriterTest(TestCase):
             async_to_sync(consumer._send_whatsapp)(str(self.s.pk), 'again')
         api = APIClient()
         api.force_authenticate(self.owner)
+        record(self.s, direction='inbound', body='hello', wa_message_id='in1')   # FBG-060: window open
         with patch('apps.whatsapp.client.get_wa_client', return_value=sent('wamid.D1')):
             r = api.post(f'/api/v1/leads/{self.lead.pk}/send-message/', {'body': 'from the dashboard'})
         self.assertEqual(r.status_code, 201, r.data)
-        log = {m.body: m for m in session_log(self.s)}
+        log = {m.body: m for m in session_log(self.s) if m.direction == 'outbound'}
         self.assertEqual(set(log), {'from the agent', 'again', 'from the dashboard'})
         self.assertEqual({m.sender_id for m in log.values()}, {self.owner.pk})
         r = api.get(f'/api/v1/leads/{self.lead.pk}/messages/')
-        self.assertEqual({m['author'] for m in r.data['results']}, {'team'})
+        self.assertEqual({m['author'] for m in r.data['results'] if m['direction'] == 'outbound'}, {'team'})
 
     def test_window_check_sees_both_logs(self):
         from apps.whatsapp.client import is_within_24h_window

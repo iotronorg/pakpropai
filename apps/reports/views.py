@@ -13,10 +13,13 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 
 from apps.core.throttles import ReportGenerateThrottle
-from apps.core.permissions import IsAdminUser, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org
+from apps.core.permissions import PlatformReports, PlatformBilling, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org
+from apps.core.scope import IsOrgReportReader, report_org
 from apps.markets.services import user_timezone
 from . import openapi as API
 from .models import Report, MonthlyReport
+
+CSV_TYPES = ('leads_csv', 'listings_csv')
 
 
 def _get_trend(qs, created_field='created_at', period='weekly', tz=None):
@@ -81,6 +84,10 @@ class ReportGenerateView(APIView):
             if prop is None or not _may_report_on(request.user, prop):
                 return Response({'detail': 'Property not found.'},
                                 status=status.HTTP_404_NOT_FOUND)
+
+        if report_type in CSV_TYPES:                    # FBG-023: organization data export
+            from .exports import start_export
+            return start_export(request, report_type)
 
         if report_type == 'property_analysis' and not prop:
             return Response({'detail': 'property_id is required for property_analysis.'},
@@ -152,6 +159,10 @@ class ReportDownloadView(APIView):
                 {'detail': f"Report is not ready yet (status: {report.status})."},
                 status=status.HTTP_409_CONFLICT,
             )
+
+        if report.report_type in CSV_TYPES:            # FBG-023: built now, streamed, never stored
+            from .exports import stream_export
+            return stream_export(request, report)
 
         if not report.file_url:
             return Response({'detail': 'File URL not available.'},
@@ -229,15 +240,15 @@ class AgentPersonalReportView(APIView):
 
 class LeadReportView(APIView):
     """GET /reports/leads/ — lead funnel and conversion analytics."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]          # FBG-009
 
     @API.leads
     def get(self, request):
         from apps.leads.models import Lead
 
         qs = Lead.objects.all()
-        if request.user.role == 'developer':
-            org = get_user_org(request.user)
+        if request.user.role != 'admin':                  # FBG-009 (was: developer accounts only)
+            org = report_org(request.user)
             qs = qs.filter(organization=org) if org else qs.none()
 
         status_counts = dict(
@@ -268,7 +279,7 @@ class LeadReportView(APIView):
 
 class AgentReportView(APIView):
     """GET /reports/agents/ — agent performance summary. Admin + developer."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]          # FBG-009
 
     @API.agents
     def get(self, request):
@@ -278,9 +289,12 @@ class AgentReportView(APIView):
         from django.db.models import Q
 
         agents_qs = Agent.objects.filter(is_active=True)
-        if request.user.role == 'developer':
-            org = get_user_org(request.user)
+        contact = request.user.role == 'admin'
+        if request.user.role != 'admin':                  # FBG-009 (was: developer accounts only)
+            from apps.core.scope import ADMINS, org_for_roles
+            org = report_org(request.user)
             agents_qs = agents_qs.filter(organization=org) if org else Agent.objects.none()
+            contact = org_for_roles(request.user, ADMINS) is not None
 
         # Single annotated query — eliminates the N+1 of the old implementation
         agents_with_stats = agents_qs.annotate(
@@ -295,7 +309,7 @@ class AgentReportView(APIView):
         data = [{
             'id':           a.id,
             'name':         a.name,
-            'phone':        a.phone,
+            'phone':        a.phone if contact else None,
             'is_verified':  a.is_verified,
             'total_leads':  a.lead_count,
             'closed_leads': a.qualified_count,
@@ -310,15 +324,15 @@ class AgentReportView(APIView):
 
 class PropertyReportView(APIView):
     """GET /reports/properties/ — property inventory stats."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]          # FBG-009
 
     @API.properties
     def get(self, request):
         from apps.properties.models import Property
 
         qs = Property.objects.filter(is_active=True)
-        if request.user.role == 'developer':
-            org = get_user_org(request.user)
+        if request.user.role != 'admin':                  # FBG-009 (was: developer accounts only)
+            org = report_org(request.user)
             qs = qs.filter(organization=org) if org else qs.none()
 
         by_type   = dict(qs.annotate(ptype=property_type_expression()).values_list('ptype').annotate(c=Count('id')).values_list('ptype', 'c'))
@@ -344,7 +358,7 @@ class PropertyReportView(APIView):
 
 class DealReportView(APIView):
     """GET /reports/deals/ — deal lock analytics. Admin + developer."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgReportReader]          # FBG-009
 
     @API.deals
     def get(self, request):
@@ -352,8 +366,8 @@ class DealReportView(APIView):
         from django.db.models import ExpressionWrapper, DurationField, F
 
         qs = EscrowDeal.objects.all()
-        if request.user.role == 'developer':
-            org = get_user_org(request.user)
+        if request.user.role != 'admin':                  # FBG-009 (was: developer accounts only)
+            org = report_org(request.user)
             qs = qs.filter(property__organization=org) if org else qs.none()
 
         status_counts = dict(
@@ -389,7 +403,7 @@ class DealReportView(APIView):
 
 class RevenueReportView(APIView):
     """GET /reports/revenue/ — deal + payment revenue analytics. Admin only."""
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformBilling]
 
     @API.revenue
     def get(self, request):
@@ -454,7 +468,7 @@ class RevenueReportView(APIView):
 
 class BotReportView(APIView):
     """GET /reports/bot/ — WhatsApp bot activity analytics. Admin only."""
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformReports]
 
     @API.bot
     def get(self, request):
@@ -521,11 +535,11 @@ class MonthlyReportListView(APIView):
     def get(self, request):
         role = request.user.role
 
-        if role == 'developer':
-            org = get_user_org(request.user)
-            if org is None:
-                return Response([], status=status.HTTP_200_OK)
-            qs = MonthlyReport.objects.filter(organization=org)
+        if role != 'admin' and report_org(request.user) is not None:     # FBG-009
+            qs = MonthlyReport.objects.filter(organization=report_org(request.user))
+
+        elif role == 'developer' and get_user_org(request.user) is None:
+            return Response([], status=status.HTTP_200_OK)
 
         elif role == 'admin':
             qs = MonthlyReport.objects.all()
@@ -592,7 +606,7 @@ class AgentPerformanceView(APIView):
             manager = True
         else:
             org, role = get_user_org(user), active_org_role(user)
-            manager = role in _SALES_MANAGER_ROLES
+            manager = role in _SALES_MANAGER_ROLES + ('viewer',)      # FBG-009: viewers read team results
             if org is None or not (manager or getattr(user, 'agent_profile', None)):
                 raise exceptions.PermissionDenied('Only the organization\'s managers and agents see this report.')
         agents = P.agents_of(org)
@@ -666,7 +680,7 @@ class ListingPerformanceView(APIView):
                 raise exceptions.ValidationError({'organization': 'Name the organization or the listing.'})
         else:
             org = get_user_org(user)
-            listings = Property.objects.filter(L.scope_q(user, org, active_org_role(user) in _SALES_MANAGER_ROLES))
+            listings = Property.objects.filter(L.scope_q(user, org, active_org_role(user) in _SALES_MANAGER_ROLES + ('viewer',)))
         one = None
         if listing_id:
             one = listings.filter(pk=listing_id).first()

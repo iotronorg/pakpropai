@@ -4,7 +4,8 @@ from datetime import datetime
 from django.db import IntegrityError, transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
-from rest_framework.permissions import IsAuthenticated
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -33,25 +34,89 @@ def _safe_origin(request) -> str | None:
     return origin if origin in allowed else None
 
 
+PLAN_ORDER = ('trial', 'basic', 'professional', 'enterprise')
+
+
+def _currencies() -> list[str]:
+    """Every market's currency (the default market's first) plus USD."""
+    from apps.markets.registry import MARKET_REGISTRY
+    from apps.markets.services import default_currency
+    out = [default_currency()]
+    for cur in [cfg.currency for cfg in MARKET_REGISTRY.values()] + ['USD']:
+        if cur not in out:
+            out.append(cur)
+    return out
+
+
+def plan_catalogue() -> list[dict]:
+    """
+    FBG-010 (owner 2026-12-02): plans from the plan enum, limits from ``limits.limits_for`` (env
+    overrides) and prices from ``PLAN_PRICES_JSON``; ``amount: null`` = price to be announced.
+    ``stripe`` says whether online checkout is configured for that currency (else staff invoice it).
+    """
+    from django.conf import settings
+    from apps.organizations.models import Organization
+    from .limits import limits_for
+    names = dict(Organization.Plan.choices)
+    from apps.markets.services import default_currency
+    prices = getattr(settings, 'PLAN_PRICES', {}) or {}
+    currencies, base = _currencies(), default_currency()
+    out = []
+    for code in PLAN_ORDER:
+        rows = []
+        for cur in currencies:
+            amount = (prices.get(code) or {}).get(cur)
+            suffix = '' if cur == base else f'_{cur}'      # the unsuffixed price is the default currency's
+            price_id = getattr(settings, f'STRIPE_PRICE_{code.upper()}{suffix}', '') if code != 'trial' else ''
+            if amount is not None or price_id:
+                rows.append({'currency': cur, 'amount': amount, 'interval': 'month', 'stripe': bool(price_id)})
+        out.append({'code': code, 'name': names.get(code, code.title()), 'limits': limits_for(code),
+                    'prices': rows, 'upgradeable': code in _UPGRADEABLE_PLANS,
+                    'contact_sales': code == 'enterprise'})
+    return out
+
+
+class BillingPlansView(APIView):
+    """GET /billing/plans/ — the plan catalogue (public, cacheable); ``current_plan`` for an org's admins."""
+    permission_classes = [AllowAny]
+
+    @extend_schema(responses={200: OpenApiResponse(description='{results: [...], current_plan}')})
+    def get(self, request):
+        current = None
+        if request.user and request.user.is_authenticated:
+            org = _billing_org(request.user)
+            current = getattr(org, 'plan', None)
+        resp = Response({'results': plan_catalogue(), 'current_plan': current})
+        resp['Cache-Control'] = 'private, max-age=300' if current else 'public, max-age=300'
+        return resp
+
+
+def _billing_org(user):
+    """FBG-010/002: the organization whose billing the caller reads (owner/org admin or legacy developer)."""
+    from apps.core.scope import ADMINS, org_role
+    org, role = org_role(user)
+    return org if role in ADMINS else None
+
+
 class BillingUsageView(APIView):
     permission_classes = [IsAuthenticated]
 
     @API.usage
     def get(self, request):
         user = request.user
-        if user.role not in ('developer', 'admin'):
-            return Response({'detail': 'Forbidden.'}, status=403)
-
         if user.role == 'admin':
-            return Response({'plan': 'enterprise', 'usage': {}})
-
-        org = _admin_org(user)
+            return Response({'plan': 'enterprise', 'usage': {}, 'limits': {}})
+        from apps.core.scope import ADMINS, org_role
+        org, role = org_role(user)
+        if role not in ADMINS:                            # billing is management, not a report (T-1031b)
+            return Response({'detail': 'Forbidden.'}, status=403)
         if org is None:
             return Response({'detail': 'No organization linked to this account.'}, status=404)
 
+        from .limits import limits_for
         plan = getattr(org, 'plan', 'trial')
         org_id = str(org.id)
-        plan_cfg = PLAN_LIMITS.get(plan, PLAN_LIMITS['trial'])
+        plan_cfg = limits_for(plan)
         period = datetime.utcnow().strftime('%Y-%m')
 
         agents_used    = UsageLedger.get_agent_count(org_id)
@@ -60,13 +125,15 @@ class BillingUsageView(APIView):
 
         def _entry(used: int, limit_key: str, extra: dict | None = None) -> dict:
             limit = plan_cfg.get(limit_key)
-            entry = {'used': used, 'limit': limit}
+            entry = {'used': used, 'limit': limit,
+                     'remaining': None if limit is None else max(limit - used, 0)}
             if extra:
                 entry.update(extra)
             return entry
 
         return Response({
             'plan': plan,
+            'limits': plan_cfg,                               # FBG-010
             'usage': {
                 'agents':    _entry(agents_used,    'max_agents'),
                 'inventory': _entry(inventory_used, 'max_inventory'),

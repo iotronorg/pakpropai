@@ -22,7 +22,7 @@ class UserAdminRoutesTest(TestCase):
 
     def test_detail_updates_deletes_and_refuses_collection_methods(self):
         item = f'{URL}{self.other.pk}/'
-        self.assertEqual(self.api.get(item).status_code, 405)
+        self.assertEqual(self.api.get(item).status_code, 200)              # FBG-039: account detail
         self.assertEqual(self.api.post(item, {}, format='json').status_code, 405)
         r = self.api.patch(item, {'name': 'Renamed'}, format='json')
         self.assertEqual((r.status_code, r.data['name']), (200, 'Renamed'))

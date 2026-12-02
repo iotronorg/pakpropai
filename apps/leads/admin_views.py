@@ -142,8 +142,9 @@ class BulkAssignLeadsView(APIView):
 
     @API.bulk_assign
     def post(self, request):
-        if request.user.role not in ('admin', 'developer'):
-            raise ApiError('Admin or developer access required.', 'leads.admin_required', 403)
+        from apps.core.scope import is_staff_member, org_role
+        if not is_staff_member(request.user):          # FBG-002: STAFF memberships assign
+            raise ApiError('Organization staff access required.', 'leads.admin_required', 403)
 
         data = request.data if isinstance(request.data, dict) else {}
         lead_ids = data.get('lead_ids', [])
@@ -163,11 +164,10 @@ class BulkAssignLeadsView(APIView):
         from .assignment import org_agents
 
         org = None
-        if request.user.role == 'developer':
-            from apps.core.permissions import get_admin_org
-            org = get_admin_org(request.user)
+        if request.user.role != 'admin':
+            org, _ = org_role(request.user)
             if org is None:
-                raise ApiError('Developer org not found.', 'leads.organization_not_found', 403)
+                raise ApiError('Organization not found.', 'leads.organization_not_found', 403)
         agents = org_agents(org) if org is not None else Agent.objects.filter(is_active=True)
         agent = agents.filter(pk=agent_id).first() if str(agent_id).isdigit() else None
         if agent is None:

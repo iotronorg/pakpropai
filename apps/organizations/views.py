@@ -20,7 +20,7 @@ from .serializers import (
     OrgRegistrationSerializer, OrgRegistrationOTPVerifySerializer,
 )
 from apps.core.errors import ApiError
-from apps.core.permissions import IsAdminUser, IsAdminOrOrgAdmin
+from apps.core.permissions import IsAdminOrOrgAdmin, PlatformOrgsWrite
 from drf_spectacular.utils import extend_schema
 from . import openapi as API
 from .services import OrgConfigService
@@ -41,12 +41,10 @@ class OrganizationListView(APIView):
         role = request.user.role
         if role == 'admin':
             qs = Organization.objects.all()
-        elif role == 'developer':
-            # T-1032b: every org the developer owns (owner membership is canonical).
-            from .membership import owned_organization_ids
-            qs = Organization.objects.filter(pk__in=owned_organization_ids(request.user))
         else:
-            return Response(status=status.HTTP_403_FORBIDDEN)
+            # FBG-001: every organization the caller is an active member of, whatever the
+            # account type (T-1032b: owners included through their owner membership).
+            qs = Organization.objects.filter(memberships__user=request.user, memberships__is_active=True).distinct()
 
         search = request.query_params.get('search', '').strip()
         if search:
@@ -292,7 +290,7 @@ class AdminOrgConfigView(APIView):
     DELETE    /api/v1/organizations/{pk}/config/{key}/
     Admin-only: read and override feature flags for any org.
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformOrgsWrite]
     http_method_names = ['get', 'patch', 'head', 'options']      # DELETE lives on AdminOrgConfigKeyView
 
     def _get_org(self, pk):
@@ -367,12 +365,12 @@ class OrgDashboardView(APIView):
 
     @API.dashboard
     def get(self, request):
-        if request.user.role not in ('admin', 'developer'):
-            return Response(status=status.HTTP_403_FORBIDDEN)
-
-        from apps.core.permissions import get_admin_org
-        org = get_admin_org(request.user)
+        # FBG-009: staff and viewers of the active organization read its aggregates.
+        from apps.core.scope import STAFF, VIEWER, membership_context, org_for_roles
+        org = org_for_roles(request.user, STAFF + (VIEWER,))
         if org is None:
+            if membership_context(request.user)[0] is not None:
+                return Response(status=status.HTTP_403_FORBIDDEN)
             return Response({'detail': 'No organization linked.'}, status=status.HTTP_404_NOT_FOUND)
 
         from apps.leads.models import Lead
@@ -438,13 +436,14 @@ class OrgAIStatsView(APIView):
 
     @API.ai_stats
     def get(self, request):
-        if request.user.role not in ('admin', 'developer'):
-            return Response(status=status.HTTP_403_FORBIDDEN)
-
-        from apps.core.permissions import get_admin_org
-        org = get_admin_org(request.user)
+        # FBG-009: owners/org admins, and viewers (aggregates only: no conversation snapshot).
+        from apps.core.scope import ADMINS, VIEWER, membership_context, org_for_roles
+        org = org_for_roles(request.user, ADMINS + (VIEWER,))
         if org is None:
+            if membership_context(request.user)[0] is not None:
+                return Response(status=status.HTTP_403_FORBIDDEN)
             return Response({'detail': 'No organization linked.'}, status=status.HTTP_404_NOT_FOUND)
+        aggregates_only = membership_context(request.user)[1] == VIEWER
 
         from apps.leads.models import Lead, ConversationMessage
 
@@ -487,6 +486,8 @@ class OrgAIStatsView(APIView):
         )
 
         from apps.leads.privacy import phone as lead_phone
+        if aggregates_only:
+            recent_messages = []
         conversations = [
             {
                 'lead_id':    str(m.lead_id),
@@ -518,7 +519,7 @@ class OrgAIStatsView(APIView):
 
 class OrganizationSuspendView(APIView):
     """POST /api/v1/organizations/{id}/suspend/ — admin only."""
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, PlatformOrgsWrite]
 
     @API.suspend
     def post(self, request, pk):
@@ -541,7 +542,7 @@ class OrganizationSuspendView(APIView):
 
 class OrganizationActivateView(APIView):
     """POST /api/v1/organizations/{id}/activate/ — admin only."""
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [IsAuthenticated, PlatformOrgsWrite]
 
     @API.activate
     def post(self, request, pk):
@@ -660,17 +661,28 @@ class OrgRegistrationOTPVerifyView(APIView):
         return login_response(user, UserSerializer(user).data)
 
 
-def _member_payload(m, user=None):
+def _member_payload(m, user=None, *, contact=True):
     user = user or m.user
+    agent = getattr(user, 'agent_profile', None)
     return {
         'id': str(m.id),
-        'user_phone': user.phone,
+        'user_id': str(user.pk),
+        'user_phone': user.phone if contact else None,
         'user_name': getattr(user, 'name', None),
         'role': m.role,
         'employment_type': m.employment_type,
         'is_active': m.is_active,
         'joined_at': m.joined_at.isoformat(),
+        'agent_id': getattr(agent, 'pk', None),
     }
+
+
+class _IsOrgStaff(IsAdminOrOrgAdmin):
+    """Platform admin, or a STAFF role in the active organization (FBG-037)."""
+    def has_permission(self, request, view):
+        from apps.core.scope import STAFF, membership_context
+        user = request.user
+        return user.is_authenticated and (user.role == 'admin' or membership_context(user)[1] in STAFF)
 
 
 class _OrgMembersBase(APIView):
@@ -699,13 +711,23 @@ class OrgMembershipView(_OrgMembersBase):
     POST /api/v1/organizations/me/members/ — invite an existing user into the org
     """
 
-    @extend_schema(responses=OrgMemberSerializer(many=True))
+    def get_permissions(self):
+        # FBG-037: every staff member reads the roster; only owners/org admins change it.
+        if self.request.method == 'GET':
+            return [IsAuthenticated(), _IsOrgStaff()]
+        return super().get_permissions()
+
+    @extend_schema(responses=OrgMemberSerializer(many=True),
+                   description='Owners/org admins see phone numbers; other staff see names, roles and '
+                               '`agent_id` only (FBG-037).')
     def get(self, request):
+        from apps.core.scope import ADMINS, org_role
         org = self._get_org(request.user)
         members = OrganizationMembership.objects.filter(
             organization=org, is_active=True
-        ).select_related('user').order_by('joined_at')
-        return Response([_member_payload(m) for m in members])
+        ).select_related('user', 'user__agent_profile').order_by('joined_at')
+        manager = request.user.role == 'admin' or org_role(request.user)[1] in ADMINS
+        return Response([_member_payload(m, contact=manager) for m in members])
 
     @extend_schema(request=OrgMemberInviteSerializer, responses={201: OrgInviteSerializer})
     def post(self, request):

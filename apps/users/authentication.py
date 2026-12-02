@@ -18,6 +18,10 @@ class JWTCookieOrHeaderAuthentication(JWTAuthentication):
         if result is None:
             return None
         user, token = result
+        from .link_tokens import path_allowed                # FBG-014: a link token opens one page only
+        if not path_allowed(token, request.path):
+            raise exceptions.AuthenticationFailed('This link only opens one page. Sign in to continue.',
+                                                  code='link_scope')
         from .mfa import token_acceptable
         if not token_acceptable(user, token):
             if not self.mfa_strict:

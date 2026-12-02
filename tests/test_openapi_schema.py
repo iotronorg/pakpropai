@@ -74,7 +74,7 @@ class SchemaGenerationTest(TestCase):
             self.assertIn(path, paths)
         self.assertNotIn('/api/v1/verification/webhook/jumio/', paths)           # provider callbacks stay out
         self.assertEqual(set(paths['/api/v1/auth/users/']) - {'parameters'}, {'get', 'post'})
-        self.assertEqual(set(paths['/api/v1/auth/users/{id}/']) - {'parameters'}, {'patch', 'delete'})
+        self.assertEqual(set(paths['/api/v1/auth/users/{id}/']) - {'parameters'}, {'get', 'patch', 'delete'})
 
     def test_t1091_batch2_endpoints_are_documented(self):
         paths = self.schema['paths']

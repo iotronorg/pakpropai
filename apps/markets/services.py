@@ -195,7 +195,14 @@ def org_timezone(org):
 
 
 def user_timezone(user):
-    """Zone for a request user: the active org's market (default market when none)."""
+    """Zone for a request user: their own ``time_zone`` (FBG-035), else the active org's market."""
+    own = getattr(user, 'time_zone', '') if user is not None else ''
+    if own:
+        try:
+            from zoneinfo import ZoneInfo
+            return ZoneInfo(own)
+        except Exception:
+            pass
     org = None
     if user is not None and getattr(user, 'is_authenticated', False) and getattr(user, 'role', '') != 'admin':
         from apps.core.permissions import get_user_org

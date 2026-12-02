@@ -120,8 +120,9 @@ class AgentPerformanceTest(TestCase):
         self.assertEqual(mine['totals']['enquiries']['received'], 0)
         viewer = make_user(role='developer')
         make_membership(viewer, self.org, role=OrganizationMembership.Role.VIEWER)
-        for user in (viewer, make_client()):
-            self.assertEqual(self.get(user).status_code, 403)
+        # FBG-009 (2026-12-02): viewers read the team's results
+        self.assertEqual({r['agent_id'] for r in self.get(viewer).data['agents']}, everyone)
+        self.assertEqual(self.get(make_client()).status_code, 403)
         _, foreign = make_agent(org=make_org(name='Other'), name='Agent X', is_active=True)
         self.assertNotIn(foreign.pk, {r['agent_id'] for r in self.get(self.owner).data['agents']})
         admin = make_user(role='admin')

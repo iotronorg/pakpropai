@@ -56,8 +56,16 @@ logout = extend_schema(
     request=inline_serializer('LogoutRequest', {'refresh': serializers.CharField(required=False,
                                                 help_text='Only when the refresh token is not in a cookie')}),
     responses={200: message('LoggedOut')})
-me = extend_schema(responses=UserSerializer)
-me_update = extend_schema(request=UserSerializer, responses={200: UserSerializer, 400: ERROR})
+def _session():
+    from .session import SessionSerializer
+    return SessionSerializer
+
+
+me = extend_schema(responses=_session(), description='The signed-in user with memberships, active organization, '
+                   'platform role, MFA state, moderated markets and feature flags (FBG-001).')
+me_update = extend_schema(request=_session(), responses={200: _session(), 400: ERROR},
+                          description='Writable: name, email, is_filer, ntn, cnic, locale (en/ur/ar), '
+                                      'time_zone (IANA; empty = follow the organization) (FBG-035).')
 csrf = extend_schema(responses={200: inline_serializer('CsrfToken', {'csrfToken': serializers.CharField()})})
 registration_verify = extend_schema(request=RegistrationOTPVerifySerializer,
                                     responses={200: message('RegistrationVerified'), 400: ERROR})
@@ -77,6 +85,12 @@ users_list = extend_schema(
 users_create = extend_schema(request=UserCreateSerializer, responses={201: UserListSerializer, 400: ERROR, 403: ERROR})
 user_update = extend_schema(request=UserListSerializer,
                             responses={200: UserListSerializer, 400: ERROR, 403: ERROR, 404: ERROR})
+def _admin_detail():
+    from .admin_views import UserAdminDetailSerializer
+    return UserAdminDetailSerializer
+
+
+user_detail = extend_schema(operation_id='auth_users_retrieve', responses={200: _admin_detail(), 403: ERROR, 404: ERROR})
 user_delete = extend_schema(responses={204: None, 400: ERROR, 403: ERROR, 404: ERROR})
 
 

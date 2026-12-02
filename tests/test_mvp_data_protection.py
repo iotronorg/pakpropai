@@ -54,6 +54,7 @@ PLAIN = {
     'notifications.PushDevice.token': 'FCM registration id: unique lookup; useless without our server key (T-4100)',
     'escrow.EscrowDeal.seller_token_hash': 'keyed hash (KI-104)',
     'core.OutboxMessage.idempotency_key': 'internal id',
+    'leads.ConversationMessage.idempotency_key': 'client-chosen request id for team sends (FBG-060)',
     'ai.PendingAction.conversation_key': 'conversation id',
     'locations.Location.match_key': 'normalised place name',
     'sessions.Session.session_key': 'Django session id (admin only, expires)',
@@ -192,6 +193,7 @@ RELATIONS = {
     'marketplace.SyndicationLeadSubmission.reviewed_by': KEPT, 'marketplace.CommissionLedgerEntry.broker_agent': KEPT,
     'leads.LeadScoreHistory.lead': KEPT, 'campaigns.ReferralLink.lead': KEPT,
     'marketplace.SyndicationLeadSubmission.lead': KEPT,
+    'whatsapp.WhatsAppSession.controlled_by': KEPT, 'whatsapp.InboxReadMarker.user': KEPT,   # team member (FBG-016/005)
 }
 
 

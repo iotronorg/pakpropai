@@ -4,7 +4,7 @@ import re
 from django.db import transaction
 from django.db.models import Avg, BooleanField, Case, Q, When
 from django.utils import timezone
-from rest_framework import viewsets, permissions, status
+from rest_framework import exceptions, viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -14,7 +14,8 @@ from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
 from apps.core.permissions import get_user_org
 from apps.viewings.views import FeedbackSerializer, ViewingRefused, save_feedback
 from .models import Lead, LeadActivity, LeadScoreHistory, Appointment, ConversationMessage
-from .serializers import (AppointmentSerializer, ConversationMessageSerializer,
+from .serializers import (AppointmentSerializer, ConversationMessageSerializer, LeadNoteSerializer,
+                          LeadSendListingSerializer, LeadSendMessageSerializer, LeadSendTemplateSerializer,
                           LeadSerializer, LeadActivitySerializer, LeadScoreHistorySerializer)
 
 logger = logging.getLogger(__name__)
@@ -27,8 +28,10 @@ def _lead_log(lead):
 
 
 class IsDashboardUser(permissions.BasePermission):
+    """Legacy dashboard accounts, or any active membership role (FBG-002)."""
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role in ('admin', 'agent', 'developer')
+        from apps.core.scope import is_dashboard_user
+        return is_dashboard_user(request.user)
 
 
 class LeadViewSet(viewsets.ModelViewSet):
@@ -44,32 +47,48 @@ class LeadViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):     # schema generation (T-1091)
             return Lead.objects.none()
-        from .privacy import withheld_q
-        qs = Lead.objects.select_related('user', 'assigned_agent', 'stage', 'organization').annotate(
-            contact_withheld=Case(When(withheld_q(), then=True), default=False, output_field=BooleanField()))
-        role = self.request.user.role
+        from .scope import scoped_leads                    # FBG-002: membership first
+        return self._filter(scoped_leads(self.request.user))
 
-        if role == 'admin':
-            return qs.all()
+    def _filter(self, qs):
+        """FBG-015: filters, search and ordering on the list (detail routes are only annotated)."""
+        from . import list_filters
+        if getattr(self, 'action', None) == 'list':
+            return list_filters.apply(self.request, qs)
+        return list_filters.annotate_activity(qs)
 
-        if role == 'agent':
-            try:
-                return qs.filter(assigned_agent=self.request.user.agent_profile)
-            except Exception:
-                return qs.none()
+    @property
+    def paginator(self):
+        if not hasattr(self, '_paginator'):
+            from . import list_filters
+            if getattr(self, 'request', None) is not None and list_filters.wants_cursor(self.request):
+                self._paginator = list_filters.LeadCursorPagination()
+            else:
+                self._paginator = super().paginator
+        return self._paginator
 
-        if role == 'developer':
-            org = get_user_org(self.request.user)
-            if not org:
-                return qs.none()
-            return qs.filter(organization=org)
-
-        return qs.none()
+    @extend_schema(parameters=[
+        OpenApiParameter('stage', str, many=True, description='Stage ids (repeat or comma separated)'),
+        OpenApiParameter('status', str), OpenApiParameter('intent', str), OpenApiParameter('source', str),
+        OpenApiParameter('routing_state', str),
+        OpenApiParameter('assigned_agent', str, description='Agent id, `me` or `none`'),
+        OpenApiParameter('score_min', int), OpenApiParameter('score_max', int),
+        OpenApiParameter('created_after', str), OpenApiParameter('created_before', str),
+        OpenApiParameter('last_activity_after', str), OpenApiParameter('needs_reply', bool),
+        OpenApiParameter('q', str, description='Name or phone prefix'),
+        OpenApiParameter('ordering', str, enum=['-created_at', 'created_at', '-score', 'score',
+                                                '-last_activity_at', 'last_activity_at', 'stage']),
+        OpenApiParameter('cursor', str, description='Cursor paging (also `paginate=cursor`); `limit` ≤ 100'),
+        OpenApiParameter('limit', int), OpenApiParameter('paginate', str, enum=['cursor']),
+    ])
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
 
     @action(detail=False, methods=['get'], url_path='stats')
     def stats(self, request):
-        """GET /leads/stats/ — KPI summary scoped to caller's org/role."""
-        qs = self.get_queryset()
+        """GET /leads/stats/ — KPI summary scoped to caller's org/role (viewers: the organization's totals)."""
+        from .scope import scope_leads
+        qs = scope_leads(request.user, Lead.objects.all(), aggregates=True)
         # T-1050c: "today" is the active org's local day (was a UTC date vs PKT buckets)
         from apps.markets.services import local_day_bounds, user_timezone
         day_start, day_end = local_day_bounds(user_timezone(request.user))
@@ -107,8 +126,9 @@ class LeadViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='assign')
     def assign(self, request, pk=None):
         """POST /leads/{id}/assign/ — assign one of the organization's agents to this lead."""
-        if request.user.role not in ('admin', 'developer'):
-            return Response({'detail': 'Admin or developer access required.'},
+        from apps.core.scope import is_staff_member
+        if not is_staff_member(request.user):                 # FBG-002: STAFF memberships assign
+            return Response({'detail': 'Organization staff access required.'},
                             status=status.HTTP_403_FORBIDDEN)
         lead = self.get_object()
         agent_id = request.data.get('agent_id')
@@ -136,8 +156,9 @@ class LeadViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='auto-assign')
     def auto_assign(self, request, pk=None):
         """POST /leads/{id}/auto-assign/ — the organization's assignment rules pick the agent (T-3040)."""
-        if request.user.role not in ('admin', 'developer'):
-            return Response({'detail': 'Admin or developer access required.'},
+        from apps.core.scope import is_staff_member
+        if not is_staff_member(request.user):                 # FBG-002: STAFF memberships assign
+            return Response({'detail': 'Organization staff access required.'},
                             status=status.HTTP_403_FORBIDDEN)
         lead = self.get_object()
         from .assignment import auto_assign
@@ -163,41 +184,80 @@ class LeadViewSet(viewsets.ModelViewSet):
         serializer = ConversationMessageSerializer(msgs, many=True)
         return Response(serializer.data)
 
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx['with_conversation'] = getattr(self, 'action', None) == 'retrieve'       # FBG-016
+        return ctx
+
+    @extend_schema(request=LeadSendMessageSerializer, parameters=[OpenApiParameter(
+        'Idempotency-Key', str, location=OpenApiParameter.HEADER, required=False)],
+        responses={201: ConversationMessageSerializer, 200: ConversationMessageSerializer,
+                   409: OpenApiResponse(description='whatsapp.window_closed / lead.contact_withheld'),
+                   502: OpenApiResponse(description='whatsapp.send_failed: nothing was sent or recorded')})
     @action(detail=True, methods=['post'], url_path='send-message')
     def send_message(self, request, pk=None):
-        """POST /leads/{id}/send-message/ — agent sends a WhatsApp message to the lead."""
+        """
+        POST /leads/{id}/send-message/ {body, buttons?} — send a WhatsApp message now (FBG-060).
+        Inside the 24 h window only (409 ``whatsapp.window_closed``); when WhatsApp refuses → 502
+        ``whatsapp.send_failed`` and nothing is recorded. ``buttons`` (≤ 3 short labels) sends reply
+        buttons (FBG-012). ``Idempotency-Key`` replays the first message (200).
+        """
+        from . import messaging
         lead = self.get_object()
-        body = (request.data.get('body') or '').strip()
-        if not body:
-            return Response({'detail': 'body is required.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        from .privacy import withheld
-        if withheld(lead):
-            return Response({'detail': 'This person stopped sharing contact details. Answer in the thread.'},
-                            status=status.HTTP_409_CONFLICT)
-        phone = lead.user.phone.lstrip('+')
-        wa_id = ''
-        try:
-            from apps.whatsapp.client import get_wa_client
-            resp  = get_wa_client(lead.organization).send_text(phone, body, skip_window_check=True)
-            wa_id = (resp.get('messages') or [{}])[0].get('id', '')
-        except Exception as exc:
-            logger.warning(f"WhatsApp send failed for lead {lead.id}: {exc}")
-
-        # T-3100b: one row in the message log, in the person's session with the
-        # organization's number when there is one (the chat history and window see it).
-        from apps.whatsapp.history import record
-        from .contacts import sessions
-        session = sessions(lead.user, lead.organization_id).order_by('-last_message_at').first()
-        msg = record(session, direction=ConversationMessage.Direction.OUTBOUND, body=body, sender=request.user,
-                     wa_message_id=wa_id, lead=lead,
-                     organization_id=lead.organization_id)
-
-        lead.last_contacted_at = timezone.now()
-        lead.save(update_fields=['last_contacted_at'])
-
+        body = LeadSendMessageSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        msg, created = messaging.send_text(lead, request.user, body.validated_data['body'],
+                                           key=messaging.idempotency_key(request),
+                                           buttons=body.validated_data.get('buttons'))
         return Response(ConversationMessageSerializer(msg).data,
-                        status=status.HTTP_201_CREATED)
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @extend_schema(request=LeadSendTemplateSerializer, parameters=[OpenApiParameter(
+        'Idempotency-Key', str, location=OpenApiParameter.HEADER, required=True)],
+        responses={201: OpenApiResponse(description='{message_id, status: queued}'),
+                   409: OpenApiResponse(description='whatsapp.template_not_approved / whatsapp.opted_out'),
+                   429: OpenApiResponse(description='whatsapp.rate_limited')})
+    @action(detail=True, methods=['post'], url_path='send-template')
+    def send_template(self, request, pk=None):
+        """POST /leads/{id}/send-template/ — re-open the conversation with an approved template (FBG-017)."""
+        from . import messaging
+        lead = self.get_object()
+        body = LeadSendTemplateSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        d = body.validated_data
+        msg, created = messaging.queue_template(lead, request.user, name=d['template_name'],
+                                                language=d.get('language') or 'en', variables=d.get('variables'),
+                                                key=messaging.idempotency_key(request, required=True))
+        return Response({'message_id': str(msg.pk), 'status': msg.delivery_status or 'queued'},
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @extend_schema(request=LeadSendListingSerializer, responses={201: OpenApiResponse(description='{message_id, status}'),
+                                                             409: OpenApiResponse(description='whatsapp.window_closed')})
+    @action(detail=True, methods=['post'], url_path='send-listing')
+    def send_listing(self, request, pk=None):
+        """
+        POST /leads/{id}/send-listing/ {property_id, note?} — send a listing card (photo, title, price,
+        place, link) into the person's WhatsApp (FBG-025); inside the window only.
+        """
+        from apps.properties.models import Property
+        from . import messaging
+        lead = self.get_object()
+        body = LeadSendListingSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        prop = Property.objects.filter(pk=body.validated_data['property_id'], status__in=('published', 'under_offer')).first()
+        if prop is None:
+            raise exceptions.NotFound('Listing not found or not live.')
+        msg, created = messaging.queue_listing(lead, request.user, prop, note=body.validated_data.get('note', ''),
+                                               key=messaging.idempotency_key(request))
+        return Response({'message_id': str(msg.pk), 'status': msg.delivery_status or 'queued'},
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @extend_schema(responses={200: OpenApiResponse(description='criteria, shortlist, recent results')})
+    @action(detail=True, methods=['get'], url_path='client-context')
+    def client_context(self, request, pk=None):
+        """GET /leads/{id}/client-context/ — what the person was looking for with the AI (FBG-044)."""
+        from .client_context import for_lead
+        return Response(for_lead(self.get_object()))
 
     @action(detail=True, methods=['post'], url_path='summarize')
     def summarize(self, request, pk=None):
@@ -274,12 +334,71 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         return Response({'suggestions': suggestions})
 
-    @action(detail=True, methods=['get'], url_path='activities')
+    def perform_update(self, serializer):
+        """FBG-057: a manual status or notes change leaves a trace in the lead's activity."""
+        lead = serializer.instance
+        before = {'status': lead.status, 'notes': lead.notes}
+        with transaction.atomic():
+            lead = serializer.save()
+            if lead.status != before['status']:
+                LeadActivity.objects.create(lead=lead, actor=self.request.user, action=LeadActivity.ActionType.STATUS,
+                                            meta={'old_status': before['status'], 'new_status': lead.status})
+            if lead.notes != before['notes']:
+                LeadActivity.objects.create(lead=lead, actor=self.request.user, action=LeadActivity.ActionType.NOTE,
+                                            notes=lead.notes[:2000], meta={'field': 'notes', 'edited': True})
+
+    @extend_schema(methods=['POST'], request=LeadNoteSerializer, responses={201: LeadActivitySerializer})
+    @action(detail=True, methods=['get', 'post'], url_path='activities')
     def activities(self, request, pk=None):
-        """GET /leads/{id}/activities/ — chronological activity log for this lead."""
+        """
+        GET /leads/{id}/activities/ — chronological activity log for this lead.
+        POST {action: "note", notes} — append an internal note (FBG-045): append-only, audited, the
+        author and time are recorded. Never sent to the person.
+        """
         lead = self.get_object()
+        if request.method == 'POST':
+            body = LeadNoteSerializer(data=request.data)
+            body.is_valid(raise_exception=True)
+            from apps.core.models import AuditLog
+            with transaction.atomic():
+                row = LeadActivity.objects.create(lead=lead, actor=request.user, action=LeadActivity.ActionType.NOTE,
+                                                  notes=body.validated_data['notes'], meta={'internal': True})
+                AuditLog.log(actor=request.user, action=AuditLog.Action.CREATE, target=lead,
+                             detail='Internal note added', request=request)
+            return Response(LeadActivitySerializer(row).data, status=status.HTTP_201_CREATED)
         qs = LeadActivity.objects.filter(lead=lead).select_related('actor').order_by('-created_at')
         return Response(LeadActivitySerializer(qs, many=True).data)
+
+    @extend_schema(parameters=[OpenApiParameter('scope', str, enum=['org']), OpenApiParameter('action', str),
+                               OpenApiParameter('before', str, description='ISO time: older rows (paging)'),
+                               OpenApiParameter('limit', int, description='1–100, default 50')],
+                   responses=LeadActivitySerializer(many=True))
+    @action(detail=False, methods=['get'], url_path='activities')
+    def org_activities(self, request):
+        """
+        GET /leads/activities/?scope=org — recent activity on every lead the caller sees (FBG-022), newest
+        first; ``before`` pages back. Each row adds ``lead_id`` and ``lead_name``.
+        """
+        from apps.core.query_params import int_param
+        from django.utils.dateparse import parse_datetime
+        from .scope import scoped_leads
+        limit = int_param(request.query_params, 'limit', 50, min_value=1, max_value=100)
+        qs = (LeadActivity.objects.filter(lead__in=scoped_leads(request.user).values('pk'))
+              .select_related('actor', 'lead__user').order_by('-created_at'))
+        if (kind := request.query_params.get('action')) in LeadActivity.ActionType.values:
+            qs = qs.filter(action=kind)
+        if (before := request.query_params.get('before')):
+            when = parse_datetime(before)
+            if when is None:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({'before': 'Use an ISO 8601 date-time.'})
+            qs = qs.filter(created_at__lt=when)
+        rows = list(qs[:limit])
+        data = LeadActivitySerializer(rows, many=True).data
+        for row, a in zip(data, rows):
+            row['lead_id'] = str(a.lead_id)
+            row['lead_name'] = getattr(a.lead.user, 'name', None)
+        return Response({'results': data, 'next': rows[-1].created_at.isoformat() if len(rows) == limit else None})
 
     @action(detail=True, methods=['get'], url_path='score-history')
     def score_history(self, request, pk=None):
@@ -304,31 +423,57 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         qs = Appointment.objects.select_related(
             'lead__user', 'property', 'agent', 'created_by'
         )
-        role = self.request.user.role
-        if role == 'agent':
-            try:
-                qs = qs.filter(agent=self.request.user.agent_profile)
-            except Exception:
-                return qs.none()
-        elif role == 'developer':
-            org = get_user_org(self.request.user)
-            if not org:
-                return qs.none()
-            # By the lead: an agent who moved does not take an organization's visits along (T-2060).
-            qs = qs.filter(Q(lead__organization=org) | Q(lead__organization__isnull=True, agent__organization=org))
-        # admin sees all
+        from .scope import scope_appointments              # FBG-002: membership first
+        qs = scope_appointments(self.request.user, qs)
 
         params = self.request.query_params
         if status_f := params.get('status'):
             qs = qs.filter(status=status_f)
         if lead_id := params.get('lead'):
             qs = qs.filter(lead_id=lead_id)
+        # FBG-008: a calendar range (start inclusive, end exclusive) and one agent's calendar
+        from apps.leads.list_filters import _when
+        if (start := _when(params, 'start')) is not None:
+            qs = qs.filter(scheduled_at__gte=start)
+        if (end := _when(params, 'end')) is not None:
+            qs = qs.filter(scheduled_at__lt=end)
+        agent = (params.get('agent') or '').strip()
+        if agent == 'me':
+            mine = getattr(self.request.user, 'agent_profile', None)
+            qs = qs.filter(agent=mine) if mine is not None else qs.none()
+        elif agent:
+            from apps.core.query_params import int_param
+            qs = qs.filter(agent_id=int_param(params, 'agent', min_value=1))
         if params.get('upcoming') in ('true', '1'):
-            qs = qs.filter(
-                scheduled_at__gte=timezone.now(),
-                status__in=[Appointment.Status.SCHEDULED, Appointment.Status.CONFIRMED],
-            ).order_by('scheduled_at')
+            # FBG-055: every active viewing (rescheduled ones included), soonest first
+            from apps.viewings.services import ACTIVE
+            qs = qs.filter(scheduled_at__gte=timezone.now(), status__in=ACTIVE).order_by('scheduled_at')
+        from apps.core.query_params import choice_param
+        if (ordering := choice_param(params, 'ordering', ('scheduled_at', '-scheduled_at'))):
+            qs = qs.order_by(ordering, 'pk')
         return qs
+
+    @extend_schema(parameters=[
+        OpenApiParameter('status', str), OpenApiParameter('lead', str),
+        OpenApiParameter('upcoming', bool, description='Active viewings (scheduled, confirmed, rescheduled) from now'),
+        OpenApiParameter('start', str, description='ISO date/time: from (inclusive)'),
+        OpenApiParameter('end', str, description='ISO date/time: until (exclusive)'),
+        OpenApiParameter('agent', str, description='Agent id or `me`'),
+        OpenApiParameter('ordering', str, enum=['scheduled_at', '-scheduled_at'])])
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @extend_schema(responses={(200, 'text/calendar'): OpenApiResponse(description='iCalendar file')})
+    @action(detail=True, methods=['get'], url_path='calendar.ics')
+    def calendar_ics(self, request, pk=None):
+        """FBG-008: the appointment as a calendar invite for anyone who sees it (agent, staff)."""
+        from django.http import HttpResponse
+        from apps.viewings.ics import viewing_ics
+        appt = self.get_object()
+        resp = HttpResponse(viewing_ics(appt), content_type='text/calendar; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="appointment-{appt.pk}.ics"'
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
 
     def _save(self, serializer, **extra):
         """Under the agent's calendar lock, so it cannot be double-booked (T-2060)."""
@@ -382,6 +527,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                     title="Appointment Confirmed",
                     message=f"✅ Your appointment for {prop_title} on {scheduled} has been confirmed.",
                     event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
+                    event='viewing.changed', entity=('appointment', appt.pk),
                 )
             elif new_status == 'cancelled':
                 notify_user(
@@ -389,6 +535,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                     title="Appointment Cancelled",
                     message=f"❌ Your appointment for {prop_title} on {scheduled} has been cancelled.",
                     event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
+                    event='viewing.changed', entity=('appointment', appt.pk),
                 )
             elif new_status == 'rescheduled':
                 notify_user(
@@ -396,6 +543,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                     title="Appointment Rescheduled",
                     message=f"🔄 Your appointment for {prop_title} has been rescheduled to {scheduled}.",
                     event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
+                    event='viewing.changed', entity=('appointment', appt.pk),
                 )
         except Exception:
             pass

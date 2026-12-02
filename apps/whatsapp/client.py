@@ -150,6 +150,67 @@ class WhatsAppClient:
         body = f"Your RealTron AI verification code is: *{code}*\n\nExpires in 5 minutes. Do not share."
         return self.send_text(phone, body, skip_window_check=True, buffer_on_failure=buffer_on_failure)
 
+    # ── FBG-012 / FBG-013: images and interactive messages ──────────────────
+    def _send_checked(self, phone: str, payload: dict, *, window: bool = True) -> dict:
+        """
+        POST one message through the circuit breaker; raises :class:`WhatsAppSendFailed` when
+        WhatsApp does not accept it and ``ValueError`` outside the 24 h window.
+        """
+        if window and not is_within_24h_window(phone):
+            raise ValueError(f'Cannot send to {phone}: outside the 24-hour WhatsApp window.')
+        from .inbound_resilience import mark_side_effect
+        mark_side_effect()
+        body = {'messaging_product': 'whatsapp', 'recipient_type': 'individual', 'to': phone.lstrip('+'),
+                **payload}
+        from apps.resilience.resilience_engine import meta_cloud_api_circuit
+
+        def _do_post():
+            return _post_checked(self._phone_url(), self._headers(), body)
+
+        def _fail():
+            raise WhatsAppSendFailed('WhatsApp send failed or circuit open')
+        return meta_cloud_api_circuit.call(_do_post, fallback_fn=_fail)
+
+    def send_image(self, phone: str, *, link: str = '', media_id: str = '', caption: str = '',
+                   window: bool = True) -> dict:
+        """An image by public URL or uploaded media id, with an optional caption (≤ 1024)."""
+        if not (link or media_id):
+            raise ValueError('An image link or media id is required.')
+        image = {'id': media_id} if media_id else {'link': link}
+        if caption:
+            image['caption'] = caption[:1024]
+        return self._send_checked(phone, {'type': 'image', 'image': image}, window=window)
+
+    def send_interactive_buttons(self, phone: str, body: str, buttons: list[tuple[str, str]], *,
+                                 header: str = '', footer: str = '', window: bool = True) -> dict:
+        """Up to 3 reply buttons ``[(id, title≤20)]``; the reply comes back as ``button_reply``."""
+        buttons = list(buttons)[:3]
+        interactive = {'type': 'button', 'body': {'text': body[:1024]},
+                       'action': {'buttons': [{'type': 'reply', 'reply': {'id': str(i)[:256], 'title': str(t)[:20]}}
+                                              for i, t in buttons]}}
+        if header:
+            interactive['header'] = {'type': 'text', 'text': header[:60]}
+        if footer:
+            interactive['footer'] = {'text': footer[:60]}
+        return self._send_checked(phone, {'type': 'interactive', 'interactive': interactive}, window=window)
+
+    def send_interactive_list(self, phone: str, body: str, button: str, rows: list[dict], *,
+                              section_title: str = '', window: bool = True) -> dict:
+        """A list of up to 10 rows ``{id, title≤24, description≤72}``; the reply comes back as ``list_reply``."""
+        items = [{'id': str(r['id'])[:200], 'title': str(r['title'])[:24],
+                  **({'description': str(r['description'])[:72]} if r.get('description') else {})}
+                 for r in list(rows)[:10]]
+        interactive = {'type': 'list', 'body': {'text': body[:4096]},
+                       'action': {'button': button[:20], 'sections': [{'title': (section_title or button)[:24],
+                                                                       'rows': items}]}}
+        return self._send_checked(phone, {'type': 'interactive', 'interactive': interactive}, window=window)
+
+    def send_cta_url(self, phone: str, body: str, label: str, url: str, *, window: bool = True) -> dict:
+        """One call-to-action button that opens ``url``."""
+        interactive = {'type': 'cta_url', 'body': {'text': body[:1024]},
+                       'action': {'name': 'cta_url', 'parameters': {'display_text': label[:20], 'url': url}}}
+        return self._send_checked(phone, {'type': 'interactive', 'interactive': interactive}, window=window)
+
     def send_template(self, phone: str, template_name: str, language: str = 'en_US',
                       components: list = None) -> dict:
         to = phone.lstrip('+')

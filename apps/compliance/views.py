@@ -14,7 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
-from apps.core.permissions import IsAdminUser, IsAdminOrOrgAdmin, get_user_org
+from apps.core.permissions import PlatformCompliance, IsAdminOrOrgAdmin, get_user_org
 
 from . import openapi as API
 from .models import (
@@ -361,7 +361,7 @@ class ComplianceScreeningDetailView(APIView):
 
 class ComplianceSanctionListView(APIView):
     """GET /compliance/sanctions/ — admin only list; POST — admin only create."""
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformCompliance]
 
     @API.sanctions
     def get(self, request):
@@ -401,7 +401,7 @@ class ComplianceSanctionListView(APIView):
 
 class ComplianceSanctionDetailView(APIView):
     """PATCH/DELETE /compliance/sanctions/<id>/ — admin only."""
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformCompliance]
 
     @API.sanction_update
     def patch(self, request, record_id):

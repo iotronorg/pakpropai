@@ -87,7 +87,8 @@ class MessageRouter:
         session_db.user = user
         session_db.message_count += 1
         session_db.last_message_at = timezone.now()
-        update_fields = ['user', 'message_count', 'last_message_at']
+        session_db.last_inbound_at = session_db.last_message_at        # FBG-016: opens the 24 h window
+        update_fields = ['user', 'message_count', 'last_message_at', 'last_inbound_at']
         if org is not None and session_db.organization_id != org.pk:
             session_db.organization = org
             update_fields.append('organization')
@@ -138,6 +139,8 @@ class MessageRouter:
             except Exception:
                 logger.warning("DirectoryEntryHandler failed for phone=%s", phone, exc_info=True)
 
+        from .interactive import as_text
+        message_data = as_text(message_data)        # FBG-012: button/list replies read as text
         msg_type = message_data.get('type', 'text')
         whatsapp_messages_total.labels(message_type=msg_type, direction='inbound').inc()
 
@@ -151,6 +154,17 @@ class MessageRouter:
                 org=org,
             )
             return
+
+        # ── STOP / START (FBG-043) ──────────────────────────────────────────
+        if msg_type == 'text':
+            from . import optout
+            kind = optout.keyword(message_data.get('text', {}).get('body', ''))
+            if kind == 'stop' or (kind == 'start' and session_db.opted_out_at is not None):
+                cls._close_confirmation(phone, org)
+                cls._log_inbound(message_data, session_db, message_data['text']['body'], msg_type)
+                optout.apply(session_db, user, kind)
+                cls._send_and_log(phone, optout.reply(kind, getattr(org, 'country', None)), session_db, org=org)
+                return
 
         # ── AGENT_MANAGED: broadcast to agent room, skip LLM entirely ─────────
         if session_db.conversation_mode == WhatsAppSession.ConversationMode.AGENT_MANAGED:
@@ -288,7 +302,7 @@ class MessageRouter:
             get_agent().clear_history(phone, org=org)
             from apps.ai.confirmation import withdraw
             withdraw(phone, org)
-            cls._send_and_log(phone, cls._greeting(), session_db, org=org)
+            cls._send_and_log(phone, cls._greeting(org, user), session_db, org=org)
             return
 
         # ── LISTING_PHOTOS: intercept text (done/skip) ────────────────────
@@ -533,7 +547,7 @@ class MessageRouter:
     # ─── Utilities ────────────────────────────────────────────────────────────
 
     @classmethod
-    def _greeting(cls) -> str:
+    def _greeting(cls, org=None, user=None) -> str:
         from apps.config.services import SystemConfigService
         features = SystemConfigService.get_features()
         LINES = {
@@ -548,12 +562,16 @@ class MessageRouter:
             'feature_property_audit':        "• 📊 *Property Audit* — detailed risk & investment report",
         }
         lines = '\n'.join(v for k, v in LINES.items() if features.get(k, True))
-        return (
-            "Salam! Welcome to *RealTron AI* 🏠\n\n"
-            "Your AI-powered real estate assistant. I can help with:\n\n"
-            f"{lines}\n\n"
-            "What would you like to do? Just ask in English or Urdu."
-        )
+        # FBG-042: market and language copy with the AI disclosure and the organization's name
+        from apps.markets.greetings import greeting
+        custom = ''
+        if org is not None:
+            cfg = getattr(org, 'whatsapp_config', None) if hasattr(org, 'whatsapp_config') else None
+            custom = getattr(cfg, 'localized_greeting', '') or ''
+        from apps.markets.services import org_country
+        return greeting(org_country(org), getattr(org, 'name', None),
+                        preferred=getattr(user, 'locale', '') or None, custom=custom,
+                        features=f"I can help with:\n{lines}")
 
     @classmethod
     def _broadcast_to_agent_room(cls, message_data: dict, session_db, org, msg_type: str):
@@ -626,10 +644,23 @@ class MessageRouter:
         # organization's lead of the person (no separate WhatsApp log and CRM mirror).
         try:
             from .history import record
-            record(session_db, direction='inbound', body=body, msg_type=msg_type, wa_message_id=wa_message_id,
-                   media_id=media_id, media_url=media_url)
+            row = record(session_db, direction='inbound', body=body, msg_type=msg_type,
+                         wa_message_id=wa_message_id, media_id=media_id, media_url=media_url)
         except Exception:
             logger.exception('whatsapp.log_inbound_failed')
+            return
+        try:                                          # FBG-006: live inbox
+            from apps.core import realtime
+            needs = (session_db.conversation_mode == WhatsAppSession.ConversationMode.AGENT_MANAGED
+                     or session_db.handoff_requested_at is not None)
+            data = {'session_id': str(session_db.pk), 'message_id': str(row.pk),
+                    'preview': (body or '')[:120], 'needs_reply': needs}
+            if row.lead_id:
+                realtime.lead_event(row.lead, 'message.inbound', data)
+            else:
+                realtime.emit(session_db.organization_id, 'message.inbound', {'lead_id': None, **data})
+        except Exception:
+            logger.warning('whatsapp.inbound_event_failed', exc_info=True)
 
     @staticmethod
     def _crm_lead(user, org_id):
@@ -647,8 +678,16 @@ class MessageRouter:
             return
         try:
             from .history import fallback_id, record
-            wa_id = (resp.get('messages') or [{}])[0].get('id', '') or fallback_id('out')
-            record(session_db, direction='outbound', body=body, wa_message_id=wa_id,
-                   organization_id=org.pk if org else session_db.organization_id)
+            real_id = (resp.get('messages') or [{}])[0].get('id', '')
+            row = record(session_db, direction='outbound', body=body, wa_message_id=real_id or fallback_id('out'),
+                         organization_id=org.pk if org else session_db.organization_id)
+            if real_id:                               # FBG-018: ticks follow from status webhooks
+                from apps.leads.models import ConversationMessage as _CM
+                _CM.objects.filter(pk=row.pk).update(delivery_status='sent', status_at=timezone.now())
+            if row.lead_id:
+                from apps.core import realtime
+                realtime.lead_event(row.lead, 'message.outbound', {'session_id': str(session_db.pk),
+                                                                   'message_id': str(row.pk), 'by': 'ai',
+                                                                   'status': 'sent' if real_id else 'queued'})
         except Exception:
             logger.exception('whatsapp.log_outbound_failed')

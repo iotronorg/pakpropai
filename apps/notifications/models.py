@@ -27,6 +27,12 @@ class Notification(models.Model):
     # What caused it, e.g. ``enquiry.new`` — used to measure delivery (ADR-050).
     event      = models.CharField(max_length=40, blank=True, default='', db_default='')
     message    = models.TextField()
+    # FBG-007: what a click opens, and the organization it belongs to
+    path        = models.CharField(max_length=300, blank=True, default='', db_default='')
+    entity_type = models.CharField(max_length=30, blank=True, default='', db_default='')
+    entity_id   = models.CharField(max_length=64, blank=True, default='', db_default='')
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.SET_NULL, null=True,
+                                     blank=True, related_name='+')
     status     = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     is_read    = models.BooleanField(default=False, db_index=True)
     wa_message_id = models.CharField(max_length=100, blank=True)

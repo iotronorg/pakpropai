@@ -28,9 +28,9 @@ SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
 # ── CORS + CSRF: restrict to production frontend only ─────────────────────────
 # Set FRONTEND_URL in .env — e.g. https://app.pakpropai.com
-CORS_ALLOWED_ORIGINS  = [env('FRONTEND_URL')]
+CORS_ALLOWED_ORIGINS  = [env('FRONTEND_URL'), *ALLOWED_FRONTEND_ORIGINS]   # noqa: F405 (FBG-028)
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS  = [env('FRONTEND_URL')]
+CSRF_TRUSTED_ORIGINS  = [env('FRONTEND_URL'), *ALLOWED_FRONTEND_ORIGINS]   # noqa: F405
 
 # Sentry is initialized in base.py with Django/Celery/Redis integrations.
 # Set SENTRY_DSN in the environment to enable it.

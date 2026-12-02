@@ -5,7 +5,7 @@ from django.utils.timezone import now
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.permissions import IsAdminUser
+from apps.core.permissions import PlatformSystem
 from . import openapi as API
 from apps.observability.metrics_collector import MetricsCollector
 
@@ -21,7 +21,7 @@ _ROUTES = [
 
 
 class ObservabilityMetricsView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformSystem]
 
     @API.metrics
     def get(self, request):
@@ -35,7 +35,7 @@ class ObservabilityMetricsView(APIView):
 
 
 class TraceSearchView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformSystem]
 
     @API.traces
     def get(self, request):
@@ -47,7 +47,7 @@ class TraceSearchView(APIView):
 
 
 class OtelHealthView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformSystem]
 
     @API.otel_health
     def get(self, request):

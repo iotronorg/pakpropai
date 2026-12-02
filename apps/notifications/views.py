@@ -18,6 +18,11 @@ def _serialize(n: Notification) -> dict:
         'is_read':    n.is_read,
         'created_at': n.created_at.isoformat(),
         'sent_at':    n.sent_at.isoformat() if n.sent_at else None,
+        # FBG-007: what a click opens
+        'event':      n.event or None,
+        'path':       n.path or None,
+        'entity':     {'type': n.entity_type, 'id': n.entity_id} if n.entity_type and n.entity_id else None,
+        'organization_id': str(n.organization_id) if n.organization_id else None,
     }
 
 

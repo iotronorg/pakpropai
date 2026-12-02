@@ -25,6 +25,7 @@ from apps.organizations.theme_views import ThemeConfigView
 from apps.properties.comparison_views import CompareNarrativeView, CompareView
 from apps.properties.price_context_views import PriceContextView
 from apps.properties.search_views import SearchView
+from apps.core.global_search import GlobalSearchView
 from apps.moderation.views import ReportListingView
 from apps.preferences.views import StopAlertsView
 from apps.viewings.views import AvailabilityView, SlotListView
@@ -49,6 +50,7 @@ urlpatterns = [
         path('viewing-slots/', SlotListView.as_view(), name='viewing-slots'),
         path('availability/', AvailabilityView.as_view(), name='availability'),
         path('threads/',      include('apps.enquiries.thread_urls')),
+        path('inbox/',        include('apps.whatsapp.inbox_urls')),               # FBG-005
         path('agents/',       include('apps.agents.urls')),
         path('deals/',        include('apps.escrow.urls')),
         path('payments/',     include('apps.payments.urls')),
@@ -59,8 +61,10 @@ urlpatterns = [
         path('compare/narrative/', CompareNarrativeView.as_view(), name='listing-compare-narrative'),   # T-4030
         path('investment/',   include('apps.properties.investment_urls')),   # T-4010
         path('price-context/', PriceContextView.as_view(), name='price-context'),   # T-4020
+        path('search/global/', GlobalSearchView.as_view(), name='global-search'),          # FBG-020
         path('search/',       SearchView.as_view(), name='listing-search'),
         path('locations/',    include('apps.locations.urls')),
+        path('markets/',      include('apps.markets.urls')),          # FBG-004
         path('verification/', include('apps.verification.urls')),
         path('audit/',         include('apps.audit.urls')),
         path('reports/',       include('apps.reports.urls')),

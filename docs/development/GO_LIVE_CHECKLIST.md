@@ -632,3 +632,23 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] Behaviour change: cookie-authenticated unsafe requests without a valid CSRF token now get **403** `CSRF Failed` (were 401). Web client must send `X-CSRFToken`.
 - [ ] Pakistan figures now follow the Finance Act 2026 (no 7E annual tax; 236C/236K advance tax; Punjab stamp duty 1%). Confirm the FBR rate card; override any rate with `SystemConfig` keys `fbr_236c_*`, `fbr_236k_*`, `fbr_cgt_new_filer_rate`.
 - [ ] Market packs and the Arabic sheet carry an **AI specialist review** label, not a legal sign-off: the legal review (§ owner items) is still required before launch.
+
+## 84. Session-46 changes: frontend backend gaps FBG‑001…061 (ADR‑091)
+- [ ] **Migrations:** `users 0016`, `leads 0030`, `leads 0031`, `whatsapp 0014`, `notifications 0008`, `organizations 0030`, `reports 0003`. All are additive or choice changes, except `leads 0030`: it builds two lead indexes with `CREATE INDEX CONCURRENTLY` (non‑atomic). Run it **on a direct DB connection** like `properties 0052`; if it fails halfway, drop the invalid index and run it again.
+- [ ] **Staged contract migration renumbered** to `organizations/contract_migrations/0031_drop_admin_user.py` (now depends on `0030_fbg_session46`; still release‑gated, T‑1032b‑2).
+- [ ] **Backfill personal organizations (FBG‑011):** `python manage.py create_personal_orgs --dry-run`, then without `--dry-run`. New approved solo agents get one automatically.
+- [ ] **Settings** (see `.env.example`):
+  - `WHATSAPP_AGENT_TEMPLATES`: the Meta‑approved template names team members may send from a lead. **Empty = every template send is refused** (409 `whatsapp.template_not_approved`).
+  - `PLAN_PRICES_JSON` (and optionally `PLAN_LIMITS_JSON`): until set, `GET billing/plans/` shows every price as "to be announced".
+  - `AUTH_COOKIE_DOMAIN` and `ALLOWED_FRONTEND_ORIGINS` when the web app and the API are on different subdomains (`app.` / `api.`); the WebSocket origin check allows the same origins.
+  - `PUBLIC_API_URL` only when media is served locally (absolute image links in WhatsApp listing cards). `LINK_TOKEN_MAX_AGE` (default 7 days).
+  - `OPENAPI_SCHEMA_PUBLIC=True` on **staging only** (the frontend CI generates its typed client from it); `check_release` warns in production.
+- [ ] **Platform roles (KI‑144):** give every platform admin account a `platform_role`. Accounts without one still have full access until the fallback is removed.
+- **Behaviour changes:**
+  - `POST leads/{id}/send-message/`: a refused WhatsApp send now returns 409 `whatsapp.window_closed` or 502 `whatsapp.send_failed` and records nothing (it used to be stored with an empty `wa_message_id`). `Idempotency-Key` de‑duplicates.
+  - `GET whatsapp/config/`: owner and org admin only, and it no longer creates a config row (`configured: false`).
+  - STOP / START (English, Urdu, Arabic) on WhatsApp pause and resume alerts and marketing; campaigns skip opted‑out people.
+  - Organization viewers and managers can read reports and the dashboard; billing usage stays owner/org admin only.
+  - Lead and listing CSV exports (`leads_csv`, `listings_csv`) are streamed on download and never uploaded; each download is audited.
+- **API (additive):** see the frontend API map §15 and the OpenAPI schema. New public endpoints: `markets/`, `markets/{code}/`, `billing/plans/`, `auth/link-token/exchange/`.
+

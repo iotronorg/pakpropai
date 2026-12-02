@@ -35,12 +35,17 @@ def notify_user(
     send_email: bool = False,
     path: str = '',
     event: str = '',
+    entity: tuple | None = None,
+    organization=None,
 ) -> bool:
     """
     Create a Notification record (the in-app inbox) and deliver it by WhatsApp and/or
     email as the user's preferences allow. ``path`` is the page the email links to.
     ``event`` names the cause (e.g. ``enquiry.new``) so delivery can be measured.
     Never raises; False means it failed (the caller may retry).
+    FBG-007: ``entity`` is ``(type, id)`` of the object a click opens and ``organization``
+    the organization it belongs to; both, with ``path``, are kept on the row, and the new
+    row is pushed to the recipient's open dashboards (``notification.created``).
     """
     try:
         from .models import Notification, UserNotificationPreference
@@ -60,7 +65,15 @@ def notify_user(
                 message=message,
                 event=event[:40],
                 channel=Notification.Channel.WHATSAPP,
+                path=(path or '')[:300],
+                entity_type=str(entity[0])[:30] if entity else '',
+                entity_id=str(entity[1])[:64] if entity else '',
+                organization=organization,
             )
+            from apps.core import realtime
+            realtime.to_user(user, 'notification.created',
+                             {'id': str(n.pk), 'event': n.event, 'title': title, 'path': n.path},
+                             org_id=getattr(organization, 'pk', None))
             # The inbox is the in-app channel: it is delivered when this commits.
             from apps.core.metrics import observe_delivery
             transaction.on_commit(lambda: observe_delivery(n.event, 'in_app', n.created_at))

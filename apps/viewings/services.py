@@ -315,7 +315,9 @@ def notify_agent(appt: Appointment, title: str) -> None:
         what = appt.property.title if appt.property else 'Viewing'
         notify_user(appt.agent.user, title=title,
                     message=f'{title}: {what}, {local_text(appt.scheduled_at, zone(appt))}.',
-                    event_type='appointment_reminders', send_email=True, path=f'/appointments/{appt.pk}')
+                    event_type='appointment_reminders', send_email=True, path=f'/appointments/{appt.pk}',
+                    event='viewing.booked' if 'book' in title.lower() or 'new' in title.lower() else 'viewing.changed',
+                    entity=('appointment', appt.pk), organization=getattr(appt.lead, 'organization', None))
 
 
 def zone(appt: Appointment) -> ZoneInfo:
@@ -415,9 +417,13 @@ def request_feedback() -> int:
         with transaction.atomic():
             if _claim(appt, 'feedback_requested_at'):
                 what = appt.property.title if appt.property else 'the property'
+                from apps.users.link_tokens import link              # FBG-014: opens without an OTP
+                url = link(appt.lead.user, 'viewing_feedback', appt.pk) if appt.lead.user.role == 'client' else ''
                 notify_user(appt.lead.user, title='How was your visit?', message=f'How was your visit to {what}? '
-                            'Your feedback improves your recommendations.', event_type='appointment_reminders',
-                            send_email=True, path=f'/viewings/{appt.pk}/feedback')
+                            'Your feedback improves your recommendations.' + (f' {url}' if url else ''),
+                            event_type='appointment_reminders', send_email=True,
+                            path=f'/viewings/{appt.pk}/feedback', event='viewing.feedback_requested',
+                            entity=('appointment', appt.pk))
                 sent += 1
     return sent
 

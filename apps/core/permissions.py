@@ -244,6 +244,35 @@ class IsSupportAdmin(BasePermission):
         return request.user.is_authenticated and request.user.role == 'admin'
 
 
+def platform_roles(*roles: str, name: str = 'PlatformRoles'):
+    """
+    FBG-038 (role matrix §4.3): a platform admin whose ``platform_role`` is ``super_admin`` or one
+    of ``roles``. An admin account with **no** platform role is a legacy full admin and still
+    passes (assign roles to those accounts, then this fallback can go: owner follow-up).
+    """
+    allowed = frozenset(('super_admin',) + roles)
+
+    class _Roles(BasePermission):
+        def has_permission(self, request, view):
+            user = request.user
+            if not (user and user.is_authenticated and user.role == 'admin'):
+                return False
+            role = getattr(user, 'platform_role', None)
+            return role is None or role in allowed
+    _Roles.__name__ = _Roles.__qualname__ = name
+    return _Roles
+
+
+PlatformAudit = platform_roles('ops_admin', 'compliance_admin', name='PlatformAudit')        # admin.audit
+PlatformSystem = platform_roles('ops_admin', name='PlatformSystem')                           # admin.system
+PlatformOrgsWrite = platform_roles('ops_admin', name='PlatformOrgsWrite')                     # admin.orgs.write
+PlatformCompliance = platform_roles('compliance_admin', name='PlatformCompliance')            # admin.compliance
+PlatformBilling = platform_roles('billing_admin', name='PlatformBilling')                     # admin.billing
+PlatformReports = platform_roles('ops_admin', 'billing_admin', name='PlatformReports')        # admin.reports
+PlatformUsersRead = platform_roles('ops_admin', 'compliance_admin', 'support_admin',
+                                   name='PlatformUsersRead')                                  # admin.users.read
+
+
 # ── Org-level membership permissions ─────────────────────────────────────────
 # These use has_object_permission(request, view, organization_instance).
 # Platform admin always passes all org-level checks.

@@ -1,4 +1,7 @@
+import logging
+
 from django.db.models import Avg, Count, Q, prefetch_related_objects
+from django.utils import timezone
 from django.db.models.functions import TruncMonth, TruncWeek
 
 from apps.compliance.parsers import MaskedMultiPartParser
@@ -19,10 +22,13 @@ from apps.core.throttles import PropertySearchThrottle, ScorePropertyThrottle
 from . import openapi as API
 from .models import Amenity, Property, PropertyImage
 from .taxonomy import property_type_expression
-from .serializers import (AmenitySerializer, ListingTransitionSerializer, PriceHistorySerializer,
+from .serializers import (AmenitySerializer, BulkTransitionSerializer, ListingTransitionSerializer, PriceHistorySerializer,
                           PropertyCreateSerializer, PropertyDetailSerializer,
                           PropertyImageSerializer, PropertyListSerializer,
                           TransitionRequestSerializer)
+
+
+logger = logging.getLogger(__name__)
 
 
 def _transition_api_error(exc):
@@ -57,6 +63,33 @@ def status_param(params) -> list[str] | None:
     return vals
 
 
+
+
+def _admin_ownership(request, serializer) -> dict:
+    """
+    FBG-048: platform staff create a listing for an organization (``organization``), as a
+    platform listing (``listing_owner_type=platform``) or for a client (``owner``).
+    """
+    import uuid as _uuid
+    from rest_framework.exceptions import ValidationError
+    from apps.organizations.models import Organization
+    data = request.data if hasattr(request.data, 'get') else {}
+    raw_org, kind = data.get('organization'), (data.get('listing_owner_type') or '').strip()
+    if raw_org:
+        try:
+            org = Organization.objects.filter(pk=_uuid.UUID(str(raw_org))).first()
+        except ValueError:
+            org = None
+        if org is None:
+            raise ValidationError({'organization': 'Unknown organization.'})
+        return {'organization': org, 'listing_owner_type': Property.ListingOwnerType.ORGANIZATION}
+    if kind == Property.ListingOwnerType.PLATFORM:
+        return {'listing_owner_type': Property.ListingOwnerType.PLATFORM}
+    if serializer.validated_data.get('owner') is not None:
+        return {'listing_owner_type': Property.ListingOwnerType.CLIENT}
+    if kind and kind not in Property.ListingOwnerType.values:
+        raise ValidationError({'listing_owner_type': f"One of: {', '.join(Property.ListingOwnerType.values)}."})
+    raise ValidationError({'organization': 'Name the organization, send listing_owner_type=platform, or an owner.'})
 
 
 _LIST_PARAMETERS = [
@@ -179,6 +212,14 @@ class PropertyViewSet(viewsets.ModelViewSet):
         from .lifecycle import is_staff
         statuses = status_param(self.request.query_params)
         staff = is_staff(user)
+        # FBG-049: with X-Organization-ID the route organization decides, for every member;
+        # its staff (owner … CRM operator) read listings in any status, agents live + their own.
+        from apps.core.scope import STAFF, membership_context, selector_given
+        route_org = None
+        if user.is_authenticated and user.role != 'admin' and selector_given():
+            route_org, route_role, _ = membership_context(user)
+            qs = qs.filter(organization=route_org) if route_org is not None else qs.none()
+            staff = staff or (route_org is not None and route_role in STAFF)
         if statuses:
             qs = qs.filter(status__in=statuses)
             if not staff and set(statuses) - Property.VISIBLE_STATUSES:
@@ -192,21 +233,23 @@ class PropertyViewSet(viewsets.ModelViewSet):
         elif not staff:
             qs = qs.filter(Q(is_active=True) | _manage_q(user))
 
-        # Developers see only their org's inventory
-        if user.is_authenticated and user.role == 'developer':
+        # Without the header: developers see only their org's inventory
+        if user.is_authenticated and user.role != 'admin' and selector_given():
+            pass                                        # scoped to the route organization above
+        elif user.is_authenticated and user.role == 'developer':
             org = get_user_org(user)
             # Empty, but keep going: later steps add annotations (distance_km)
             # that ?ordering= may name.
             qs = qs.filter(organization=org) if org else qs.none()
 
         # Agents see only their org's inventory (freelance agents see all active)
-        if user.is_authenticated and user.role == 'agent':
+        elif user.is_authenticated and user.role == 'agent':
             org = get_user_org(user)
             qs = qs.filter(organization=org) if org else qs.none()
 
         # Consumers never see other orgs' sandbox / demo inventory (ADR-002).
         # A client's own private listings stay visible to them.
-        if user.is_authenticated and user.role not in ('admin', 'developer', 'agent'):
+        elif user.is_authenticated and user.role not in ('admin', 'developer', 'agent'):
             qs = qs.filter(Q(pk__in=Property.objects.visible_to(None).values('pk')) | _manage_q(user))
 
         params = self.request.query_params
@@ -252,6 +295,20 @@ class PropertyViewSet(viewsets.ModelViewSet):
             qs = qs.filter(price__lte=max_price)
         if (min_score := int_param(params, 'min_score', max_value=100, clamp=False)) is not None:
             qs = qs.filter(ai_score__gte=min_score)
+        if (expires_before := params.get('expires_before', '').strip()):           # FBG-036
+            from django.utils.dateparse import parse_date, parse_datetime
+            from rest_framework.exceptions import ValidationError
+            when = parse_datetime(expires_before)
+            if when is None and (day := parse_date(expires_before)) is not None:
+                from datetime import datetime, time
+                when = datetime.combine(day, time.min)
+            if when is None:
+                raise ValidationError({'expires_before': 'Use an ISO 8601 date or date-time.'})
+            if timezone.is_naive(when):
+                when = timezone.make_aware(when)
+            qs = qs.filter(expires_at__isnull=False, expires_at__lt=when)
+        if (agent_id := int_param(params, 'agent', min_value=1, clamp=False)) is not None:        # FBG-050
+            qs = qs.filter(Q(listed_by_agent_id=agent_id) | Q(assigned_agent_id=agent_id))
         if search_term := params.get('search', '').strip():
             # Index-backed (prop_search_tsv_gin); see ADR-015 and T-1070f.
             from .text_search import apply_text_search
@@ -272,6 +329,23 @@ class PropertyViewSet(viewsets.ModelViewSet):
             self._retrieved = obj
         return obj
 
+    @extend_schema(responses={201: PropertyDetailSerializer})
+    def create(self, request, *args, **kwargs):
+        """FBG-052: 201 with the detail representation (id, ref_no, status …) of the new listing."""
+        from django.db import IntegrityError
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            from django.db import transaction
+            with transaction.atomic():
+                self.perform_create(serializer)
+        except IntegrityError as exc:
+            logger.warning('listing create refused by a constraint: %s', exc)
+            raise ApiError('This listing needs an owner: name the organization (or a platform listing).',
+                           'listing.ownership_invalid', 400)
+        out = PropertyDetailSerializer(serializer.instance, context=self.get_serializer_context())
+        return Response(out.data, status=status.HTTP_201_CREATED)
+
     def perform_create(self, serializer):
         from .models import Property as _P
         from apps.organizations.models import Organization
@@ -288,7 +362,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
                     )
 
         if user.role == 'admin':
-            extra = {}
+            extra = _admin_ownership(self.request, serializer)        # FBG-048 (was: none → 500)
         elif user.role == 'developer':
             from rest_framework.exceptions import PermissionDenied
             org = get_user_org(user)
@@ -360,16 +434,40 @@ class PropertyViewSet(viewsets.ModelViewSet):
                 {'detail': 'Not authorized to request verification for this property.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        # FBG-053: one open request per listing; asking again returns it (200). The listing shows
+        # legal_status=pending until a moderator decides.
+        from django.db import transaction
         from apps.verification.models import Verification
-        v = Verification.objects.create(
-            property=prop,
-            requested_by=request.user,
-            status=Verification.Status.PENDING,
-        )
+        with transaction.atomic():
+            Property.objects.select_for_update().filter(pk=prop.pk).first()
+            open_request = (Verification.objects.filter(property=prop, status=Verification.Status.PENDING)
+                            .order_by('created_at').first())
+            created = open_request is None
+            if created:
+                open_request = Verification.objects.create(
+                    property=prop, requested_by=request.user, status=Verification.Status.PENDING)
+                if prop.legal_status == Property.LegalStatus.UNVERIFIED:
+                    Property.objects.filter(pk=prop.pk).update(legal_status=Property.LegalStatus.PENDING)
         return Response(
-            {'verification_id': str(v.id), 'status': v.status},
-            status=status.HTTP_201_CREATED,
+            {'verification_id': str(open_request.id), 'status': open_request.status, 'created': created,
+             'requested_at': open_request.created_at.isoformat()},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=['get'], url_path='verifications')
+    def verifications(self, request, pk=None):
+        """FBG-053: the listing's verification requests, newest first (people who manage it only)."""
+        from .lifecycle import can_manage
+        from apps.verification.models import Verification
+        prop = self.get_object()
+        if not can_manage(request.user, prop):
+            raise ApiError('You cannot manage this listing.', 'listing.not_manager', 403)
+        rows = Verification.objects.filter(property=prop).order_by('-created_at')[:50]
+        return Response([{
+            'id': str(v.id), 'status': v.status, 'requested_at': v.created_at.isoformat(),
+            'reviewed_at': _iso(v.verified_at),
+            'reason': v.notes if v.status != Verification.Status.PENDING else '',
+        } for v in rows])
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated],
             url_path='rescore', throttle_classes=[ScorePropertyThrottle])
@@ -588,6 +686,39 @@ class PropertyViewSet(viewsets.ModelViewSet):
             raise _transition_api_error(exc)
         return Response(PropertyDetailSerializer(prop, context=self.get_serializer_context()).data)
 
+    @extend_schema(request=BulkTransitionSerializer, responses=inline_serializer('BulkTransitionResult', {
+        'results': drf_serializers.ListField(child=drf_serializers.DictField()),
+        'succeeded': drf_serializers.IntegerField(), 'failed': drf_serializers.IntegerField()}))
+    @action(detail=False, methods=['post'], url_path='bulk-transition', permission_classes=[IsAuthenticated])
+    def bulk_transition(self, request):
+        """
+        FBG-024: POST {ids, to, reason} — each listing goes through the lifecycle on its own:
+        ``{id, ok, status}`` or ``{id, ok: false, code, detail}`` (not_found, forbidden, invalid, incomplete).
+        """
+        from .lifecycle import TransitionError, can_manage, transition
+        body = BulkTransitionSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        to, reason = body.validated_data['to'], body.validated_data['reason']
+        ids = list(dict.fromkeys(body.validated_data['ids']))
+        found = {p.pk: p for p in Property.objects.filter(pk__in=ids).select_related(
+            'owner', 'organization', 'listed_by_agent', 'assigned_agent')}
+        results = []
+        for pk in ids:
+            prop = found.get(pk)
+            if prop is None or not can_manage(request.user, prop):
+                results.append({'id': str(pk), 'ok': False, 'code': 'not_found',
+                                'detail': 'Listing not found or not yours.'})
+                continue
+            try:
+                transition(prop, to, actor=request.user, reason=reason)
+                results.append({'id': str(pk), 'ok': True, 'status': to})
+            except TransitionError as exc:
+                code = {400: 'incomplete', 403: 'forbidden'}.get(exc.http_status, 'invalid')
+                results.append({'id': str(pk), 'ok': False, 'code': code, 'detail': str(exc),
+                                **({'fields': exc.fields} if getattr(exc, 'fields', None) else {})})
+        ok = sum(1 for r in results if r['ok'])
+        return Response({'results': results, 'succeeded': ok, 'failed': len(results) - ok})
+
     @extend_schema(responses=PriceHistorySerializer(many=True))
     @action(detail=True, methods=['get'], url_path='price-history')
     def price_history(self, request, pk=None):
@@ -610,6 +741,10 @@ class PropertyViewSet(viewsets.ModelViewSet):
 
 
 MAX_AMENITY_FILTERS = 10
+
+
+def _iso(value):
+    return value.isoformat() if value else None
 
 
 def amenity_keys_param(params, name='amenities') -> list[str]:

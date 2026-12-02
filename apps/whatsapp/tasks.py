@@ -474,8 +474,8 @@ def revert_orphaned_agent_sessions() -> int:
         if cache.get(lock_key) is not None:
             continue
 
-        session.conversation_mode = WhatsAppSession.ConversationMode.AI_MANAGED
-        session.save(update_fields=["conversation_mode"])
+        from .control import revert
+        revert(session)                                # clears controlled_by, emits control.changed
         reverted += 1
 
         if channel_layer and session.organization_id:

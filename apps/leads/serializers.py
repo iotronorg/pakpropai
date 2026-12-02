@@ -14,6 +14,7 @@ class LeadSerializer(serializers.ModelSerializer):
     phone             = serializers.SerializerMethodField(help_text='null: the person stopped sharing it')
     contact_withheld  = serializers.SerializerMethodField()
     name              = serializers.CharField(source='user.name', read_only=True, allow_null=True)
+    conversation      = serializers.SerializerMethodField()
     intent_score      = serializers.IntegerField(source='score', read_only=True)
     score_factors     = serializers.JSONField(read_only=True)
     location_interest = serializers.CharField(source='city_interest', read_only=True, allow_blank=True)
@@ -25,6 +26,55 @@ class LeadSerializer(serializers.ModelSerializer):
     )
     wa_session_id = serializers.SerializerMethodField()
     stage = serializers.SerializerMethodField(help_text='Pipeline stage (T-3030); null without an organization')
+    # FBG-015 / FBG-016: from the list annotations (null where a lead was not read through LeadViewSet)
+    organization_id = serializers.SerializerMethodField(help_text='FBG-041 (same as `organization`)')
+    permissions = serializers.SerializerMethodField(help_text='What the caller may do with this lead (FBG-046)')
+    last_activity_at = serializers.SerializerMethodField()
+    last_message_preview = serializers.SerializerMethodField()
+    needs_reply = serializers.SerializerMethodField()
+
+    def get_organization_id(self, obj) -> str | None:
+        return str(obj.organization_id) if obj.organization_id else None
+
+    def get_permissions(self, obj) -> dict | None:
+        request = self.context.get('request') if isinstance(self.context, dict) else None
+        user = getattr(request, 'user', None)
+        if user is None or not getattr(user, 'is_authenticated', False):
+            return None
+        cache = self.context.setdefault('_lead_perm_ctx', {})
+        if 'staff' not in cache:
+            from apps.core.scope import STAFF, org_role
+            org, role = org_role(user)
+            cache.update(staff=user.role == 'admin' or role in STAFF, org_id=getattr(org, 'pk', None),
+                         agent_id=getattr(getattr(user, 'agent_profile', None), 'pk', None))
+        staff = cache['staff'] and (user.role == 'admin' or cache['org_id'] == obj.organization_id)
+        own = cache['agent_id'] is not None and cache['agent_id'] == obj.assigned_agent_id
+        contact = not privacy.withheld(obj)
+        return {'can_edit': staff or own, 'can_move_stage': staff or own, 'can_assign': staff,
+                'can_message': (staff or own) and contact, 'can_add_note': staff or own}
+
+    def get_conversation(self, obj) -> dict | None:
+        """
+        FBG-016 (lead detail only): the WhatsApp conversation's controller (``ai``/``agent``),
+        ``controlled_by``, ``handoff_requested_at``, ``window_expires_at``/``window_open`` and ``opted_out``.
+        """
+        if not (isinstance(self.context, dict) and self.context.get('with_conversation')) or not obj.user_id:
+            return None
+        from apps.whatsapp import control
+        from .contacts import sessions
+        session = (sessions(obj.user, obj.organization_id).select_related('controlled_by')
+                   .order_by('-last_message_at').first())
+        return control.state(session) if session is not None else None
+
+    def get_last_activity_at(self, obj) -> str | None:
+        value = getattr(obj, 'last_activity_at', None)
+        return value.isoformat() if value else None
+
+    def get_last_message_preview(self, obj) -> str | None:
+        return getattr(obj, 'last_message_preview', None)
+
+    def get_needs_reply(self, obj) -> bool | None:
+        return getattr(obj, 'needs_reply', None)
 
     def get_phone(self, obj) -> str | None:
         return privacy.phone(obj)
@@ -65,6 +115,8 @@ class LeadSerializer(serializers.ModelSerializer):
             'assigned_agent_id', 'assigned_agent_name',
             'last_contacted_at', 'created_at',
             'wa_session_id', 'contact_withheld',
+            'last_activity_at', 'last_message_preview', 'needs_reply',
+            'organization_id', 'permissions', 'conversation',
         )
         read_only_fields = (
             'id', 'phone', 'name', 'intent', 'intent_score',
@@ -88,7 +140,8 @@ class ConversationMessageSerializer(serializers.ModelSerializer):
     class Meta:
         model  = ConversationMessage
         fields = ('id', 'direction', 'channel', 'body',
-                  'sender_phone', 'sender_name', 'wa_message_id', 'created_at')
+                  'sender_phone', 'sender_name', 'wa_message_id', 'created_at',
+                  'msg_type', 'delivery_status', 'status_at', 'error_code')
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
@@ -98,6 +151,13 @@ class AppointmentSerializer(serializers.ModelSerializer):
     property_title  = serializers.CharField(source='property.title', read_only=True, allow_null=True)
     duration_minutes = serializers.IntegerField(min_value=5, max_value=480, required=False)
     participants    = serializers.ListField(child=serializers.CharField(max_length=80), max_length=5, required=False)
+    organization_id = serializers.SerializerMethodField(help_text="The lead's organization (FBG-041)")
+
+    def get_organization_id(self, a) -> str | None:
+        org_id = getattr(a.lead, 'organization_id', None) if a.lead_id else None
+        if org_id is None and a.agent_id:
+            org_id = a.agent.organization_id
+        return str(org_id) if org_id else None
 
     class Meta:
         model  = Appointment
@@ -106,7 +166,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'agent', 'agent_name', 'scheduled_at', 'duration_minutes',
             'status', 'notes', 'location', 'meeting_url', 'participants', 'timezone',
             'reminder_sent_at', 'created_by',
-            'created_at', 'updated_at',
+            'created_at', 'updated_at', 'organization_id',
         )
         read_only_fields = ('id', 'lead_phone', 'lead_name', 'agent_name', 'property_title',
                             'timezone', 'reminder_sent_at', 'created_by', 'created_at', 'updated_at')
@@ -163,6 +223,29 @@ class LeadActivitySerializer(serializers.ModelSerializer):
     class Meta:
         model  = LeadActivity
         fields = ('id', 'action', 'notes', 'meta', 'actor_phone', 'actor_name', 'created_at')
+
+
+class LeadSendMessageSerializer(serializers.Serializer):
+    body = serializers.CharField(max_length=4096, trim_whitespace=True)
+    buttons = serializers.ListField(child=serializers.CharField(max_length=20), max_length=3, required=False)
+
+
+class LeadSendTemplateSerializer(serializers.Serializer):
+    template_name = serializers.CharField(max_length=100)
+    language = serializers.CharField(max_length=10, required=False, default='en')
+    variables = serializers.ListField(child=serializers.CharField(max_length=200, allow_blank=True),
+                                      max_length=10, required=False)
+
+
+class LeadSendListingSerializer(serializers.Serializer):
+    property_id = serializers.UUIDField()
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
+class LeadNoteSerializer(serializers.Serializer):
+    """FBG-045: an internal note on a lead's timeline."""
+    action = serializers.ChoiceField(choices=['note'], default='note')
+    notes = serializers.CharField(max_length=2000, trim_whitespace=True)
 
 
 class LeadScoreHistorySerializer(serializers.ModelSerializer):

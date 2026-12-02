@@ -7,15 +7,22 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 from apps.core.throttles import OtpSendThrottle, OtpDailyThrottle
-from apps.core.permissions import IsAdminUser
+from apps.core.permissions import PlatformUsersRead
 
 _ACCESS_LIFETIME  = int(settings.SIMPLE_JWT.get('ACCESS_TOKEN_LIFETIME',  timedelta(minutes=15)).total_seconds())
 _REFRESH_LIFETIME = int(settings.SIMPLE_JWT.get('REFRESH_TOKEN_LIFETIME', timedelta(days=7)).total_seconds())
 _COOKIE_SAMESITE  = 'Lax'
 _COOKIE_SECURE    = not settings.DEBUG  # True in production
+
+
+def _cookie_domain():
+    """FBG-028: ``AUTH_COOKIE_DOMAIN`` shares the cookies between the app and API hosts."""
+    return getattr(settings, 'AUTH_COOKIE_DOMAIN', None) or None
 
 
 def _set_auth_cookies(response, access_token: str, refresh_token: str, role: str = ''):
@@ -26,7 +33,7 @@ def _set_auth_cookies(response, access_token: str, refresh_token: str, role: str
         httponly=True,
         samesite=_COOKIE_SAMESITE,
         secure=_COOKIE_SECURE,
-        path='/',
+        path='/', domain=_cookie_domain(),
     )
     response.set_cookie(
         'refresh_token', refresh_token,
@@ -34,7 +41,7 @@ def _set_auth_cookies(response, access_token: str, refresh_token: str, role: str
         httponly=True,
         samesite=_COOKIE_SAMESITE,
         secure=_COOKIE_SECURE,
-        path='/',
+        path='/', domain=_cookie_domain(),
     )
     # user_role is set server-side (httponly=True) so XSS cannot spoof role-based routing.
     # Next.js middleware reads this cookie for dashboard routing decisions.
@@ -45,15 +52,14 @@ def _set_auth_cookies(response, access_token: str, refresh_token: str, role: str
             httponly=True,
             samesite=_COOKIE_SAMESITE,
             secure=_COOKIE_SECURE,
-            path='/',
+            path='/', domain=_cookie_domain(),
         )
 
 
 def _clear_auth_cookies(response):
     """Delete auth cookies from the client."""
-    response.delete_cookie('access_token',  path='/', samesite=_COOKIE_SAMESITE)
-    response.delete_cookie('refresh_token', path='/', samesite=_COOKIE_SAMESITE)
-    response.delete_cookie('user_role',     path='/', samesite=_COOKIE_SAMESITE)
+    for name in ('access_token', 'refresh_token', 'user_role'):
+        response.delete_cookie(name, path='/', samesite=_COOKIE_SAMESITE, domain=_cookie_domain())
 
 from django.contrib.auth import get_user_model
 from .models import User
@@ -139,11 +145,13 @@ class MeView(APIView):
 
     @API.me
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+        from .session import SessionSerializer        # FBG-001: memberships, MFA, moderation, flags
+        return Response(SessionSerializer(request.user).data)
 
     @API.me_update
     def patch(self, request):
-        serializer = UserSerializer(request.user, data=request.data, partial=True)
+        from .session import SessionSerializer
+        serializer = SessionSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
@@ -204,7 +212,7 @@ class CookieTokenRefreshView(APIView):
             httponly=True,
             samesite=_COOKIE_SAMESITE,
             secure=_COOKIE_SECURE,
-            path='/',
+            path='/', domain=_cookie_domain(),
         )
         if jwt_settings.ROTATE_REFRESH_TOKENS:
             response.set_cookie(
@@ -213,7 +221,7 @@ class CookieTokenRefreshView(APIView):
                 httponly=True,
                 samesite=_COOKIE_SAMESITE,
                 secure=_COOKIE_SECURE,
-                path='/',
+                path='/', domain=_cookie_domain(),
             )
         return response
 
@@ -236,7 +244,7 @@ class LogoutView(APIView):
 
 
 class UserListView(APIView):
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformUsersRead]
 
     def _require_admin(self, request):
         if request.user.role != User.Role.ADMIN:
@@ -294,8 +302,14 @@ class UserCollectionView(UserListView):
 
 
 class UserDetailView(UserListView):
-    """``/auth/users/<pk>/``: update and delete one account."""
-    http_method_names = ['patch', 'delete', 'options']
+    """``/auth/users/<pk>/``: read (FBG-039: memberships, MFA, platform role), update and delete one account."""
+    http_method_names = ['get', 'patch', 'delete', 'options']
+
+    @API.user_detail
+    def get(self, request, pk):
+        from .admin_views import UserAdminDetailSerializer, _user
+        self._require_admin(request)
+        return Response(UserAdminDetailSerializer(_user(pk)).data)
 
 
 class NotificationPreferencesView(APIView):
@@ -492,3 +506,29 @@ class PasswordChangeView(APIView):
             BlacklistedToken.objects.get_or_create(token=token)
 
         return Response({'detail': 'Password updated.'}, status=200)
+
+class LinkTokenExchangeView(APIView):
+    """
+    POST /auth/link-token/exchange/ {token} — trade a signed message link for a 30-minute
+    session limited to that one page (FBG-014). 400 ``link_token.invalid|expired|used``.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(request=OpenApiTypes.OBJECT,
+                   responses={200: OpenApiResponse(description='{scope, object_id, path, access, expires_in}')})
+    def post(self, request):
+        from apps.core.errors import ApiError
+        from . import link_tokens as LT
+        token = (request.data or {}).get('token') if isinstance(request.data, dict) else None
+        try:
+            user, scope, object_id = LT.exchange(str(token or ''))
+        except LT.LinkTokenError as exc:
+            raise ApiError('This link is no longer valid. Sign in to continue.', f'link_token.{exc}', 400) from None
+        access = LT.access_token(user, scope, object_id)
+        seconds = int(LT.ACCESS_LIFETIME.total_seconds())
+        resp = Response({'scope': scope, 'object_id': object_id, 'path': LT.page(scope, object_id),
+                         'access': str(access), 'expires_in': seconds})
+        resp.set_cookie('access_token', str(access), max_age=seconds, httponly=True, samesite=_COOKIE_SAMESITE,
+                        secure=_COOKIE_SECURE, path='/', domain=_cookie_domain())
+        return resp

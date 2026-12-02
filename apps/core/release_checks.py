@@ -169,6 +169,11 @@ def check_settings(environment: str) -> list[Finding]:
          and getattr(s, 'CSRF_COOKIE_SECURE', False) and getattr(s, 'SECURE_HSTS_SECONDS', 0) > 0,
          'settings.https', 'HTTPS redirect, secure cookies or HSTS are off.')
 
+    # FBG-028: the web app must be an allowed CORS origin (it sends cookies).
+    front = (getattr(s, 'FRONTEND_URL', '') or '').rstrip('/')
+    need(front in [o.rstrip('/') for o in (getattr(s, 'CORS_ALLOWED_ORIGINS', None) or [])],
+         'settings.CORS_ALLOWED_ORIGINS', 'FRONTEND_URL is not an allowed CORS origin.')
+
     token = getattr(s, 'PROMETHEUS_METRICS_TOKEN', '') or ''
     need(len(token) >= 16, 'settings.PROMETHEUS_METRICS_TOKEN',
          'PROMETHEUS_METRICS_TOKEN is unset or shorter than 16 characters: Prometheus cannot scrape /metrics/.')
@@ -190,7 +195,7 @@ def check_settings(environment: str) -> list[Finding]:
              'GEOCODING_ENABLED is on without GOOGLE_MAPS_API_KEY.')
 
     # Not blocking: the platform works without them, but the operator should know.
-    if getattr(s, 'OPENAPI_SCHEMA_PUBLIC', False) and environment == 'production':
+    if getattr(s, 'OPENAPI_SCHEMA_PUBLIC', False) and environment == 'production':      # FBG-027: staging only
         out.append(Finding(WARN, 'settings.OPENAPI_SCHEMA_PUBLIC', 'The API schema is public in production.'))
     if not getattr(s, 'EMAIL_HOST', ''):
         out.append(Finding(WARN, 'settings.EMAIL_HOST', 'EMAIL_HOST is not set: no email notifications.'))

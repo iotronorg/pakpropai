@@ -6,6 +6,7 @@ import time
 from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpResponse
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -104,6 +105,12 @@ class WhatsAppWebhookView(APIView):
                 msg_phone_id = value.get('metadata', {}).get('phone_number_id', '')
                 for message in value.get('messages', []) or []:
                     self._process_with_idempotency(message, msg_phone_id)
+                for status in value.get('statuses', []) or []:      # FBG-018: delivery ticks
+                    try:
+                        from .statuses import apply as apply_status
+                        apply_status(status)
+                    except Exception:
+                        logger.warning('wa.status_update_failed', exc_info=True)
 
         return Response({'status': 'ok'})
 
@@ -188,10 +195,8 @@ class WhatsAppWebhookView(APIView):
 
 class _IsDashboard(IsAuthenticated):
     def has_permission(self, request, view):
-        return (
-            super().has_permission(request, view)
-            and request.user.role in ('admin', 'agent', 'developer')
-        )
+        from apps.core.scope import is_dashboard_user
+        return super().has_permission(request, view) and is_dashboard_user(request.user)
 
 
 class NotificationListView(APIView):
@@ -211,36 +216,9 @@ class NotificationListView(APIView):
 
     @API.sessions
     def get(self, request):
-        role = request.user.role
-        qs = (
-            WhatsAppSession.objects
-            .select_related('user')
-            .prefetch_related('messages')
-            .order_by('-last_message_at')
-        )
-
-        if role == 'agent':
-            try:
-                agent_lead_phones = (
-                    request.user.agent_profile.assigned_leads
-                    .values_list('user__phone', flat=True)
-                )
-                qs = qs.filter(phone__in=agent_lead_phones)
-            except Exception:
-                qs = qs.none()
-        elif role == 'developer':
-            try:
-                from apps.leads.models import Lead
-                from apps.core.permissions import get_admin_org
-                org = get_admin_org(request.user)
-                if org is None:
-                    raise LookupError('no administered org')
-                org_lead_phones = Lead.objects.filter(
-                    organization=org
-                ).values_list('user__phone', flat=True)
-                qs = qs.filter(phone__in=org_lead_phones)
-            except Exception:
-                qs = qs.none()
+        from .control import visible_sessions
+        # FBG-059: scoped by session.user / organization (membership rules, FBG-002), not phone spelling
+        qs = visible_sessions(request.user).select_related('user', 'controlled_by').order_by('-last_message_at')
 
         # People who stopped sharing their number are listed without it (KI-074).
         hidden = _hidden_phones(request.user)
@@ -265,6 +243,7 @@ class NotificationListView(APIView):
                 'message_count':  s.message_count,
                 'started_at':     s.started_at.isoformat(),
                 'last_message_at': s.last_message_at.isoformat(),
+                **_control_fields(s),
             }
             for s in page
         ]
@@ -278,13 +257,19 @@ class NotificationListView(APIView):
 
 
 def _hidden_phones(user) -> set:
-    from apps.core.permissions import get_admin_org
-    from apps.leads.models import Lead
     from apps.leads.privacy import withheld_phones
-    if user.role == 'agent' and getattr(user, 'agent_profile', None):
-        return withheld_phones(user.agent_profile.assigned_leads.all())
-    org = get_admin_org(user) if user.role == 'developer' else None
-    return withheld_phones(Lead.objects.filter(organization=org)) if org else set()
+    from apps.leads.scope import scope_leads
+    from apps.leads.models import Lead
+    if getattr(user, 'role', None) == 'admin':
+        return set()
+    return withheld_phones(scope_leads(user, Lead.objects.all()))
+
+
+def _control_fields(session) -> dict:
+    from .control import state
+    data = state(session)
+    data.pop('session_id', None)
+    return {'conversation_mode': session.conversation_mode, **data}
 
 
 class NotificationDetailView(APIView):
@@ -301,37 +286,10 @@ class NotificationDetailView(APIView):
 
     @API.session
     def get(self, request, pk):
-        try:
-            session = WhatsAppSession.objects.select_related('user').get(pk=pk)
-        except WhatsAppSession.DoesNotExist:
+        from .control import visible_sessions
+        session = visible_sessions(request.user).select_related('user', 'controlled_by').filter(pk=pk).first()
+        if session is None:
             return Response({'detail': 'Not found.'}, status=404)
-
-        role = request.user.role
-        if role == 'agent':
-            try:
-                agent_lead_phones = list(
-                    request.user.agent_profile.assigned_leads
-                    .values_list('user__phone', flat=True)
-                )
-                if session.phone not in agent_lead_phones:
-                    return Response({'detail': 'Not authorized.'}, status=403)
-            except Exception:
-                return Response({'detail': 'Not authorized.'}, status=403)
-        elif role == 'developer':
-            try:
-                from apps.leads.models import Lead
-                from apps.core.permissions import get_admin_org
-                org = get_admin_org(request.user)
-                if org is None:
-                    raise LookupError('no administered org')
-                org_phones = list(
-                    Lead.objects.filter(organization=org)
-                    .values_list('user__phone', flat=True)
-                )
-                if session.phone not in org_phones:
-                    return Response({'detail': 'Not authorized.'}, status=403)
-            except Exception:
-                return Response({'detail': 'Not authorized.'}, status=403)
 
         from .history import session_log          # T-3100b: both logs
         msgs_qs = session_log(session).order_by('created_at', 'id')
@@ -342,7 +300,10 @@ class NotificationDetailView(APIView):
         from apps.core.query_params import limit_offset
         limit, offset = limit_offset(request.query_params, default=100, maximum=500)
         total  = msgs_qs.count()
-        page   = msgs_qs[offset: offset + limit]
+        page   = list(msgs_qs[offset: offset + limit])
+        from apps.leads.models import ConversationMessage as _CM
+        statuses = {r[0]: (r[1], r[2], str(r[3]) if r[3] else None) for r in _CM.objects.filter(
+            pk__in=[m.row_id for m in page]).values_list('pk', 'delivery_status', 'status_at', 'sender_id')}
 
         messages = [
             {
@@ -353,6 +314,8 @@ class NotificationDetailView(APIView):
                 'body':         m.body,
                 'media_url':    m.media_url,
                 'created_at':   m.created_at.isoformat(),
+                'status':       statuses.get(m.row_id, ('', None))[0] or None,      # FBG-018
+                'sender_id':    statuses.get(m.row_id, ('', None, None))[2],
             }
             for m in page
         ]
@@ -366,6 +329,7 @@ class NotificationDetailView(APIView):
                 'message_count':  session.message_count,
                 'started_at':     session.started_at.isoformat(),
                 'last_message_at': session.last_message_at.isoformat(),
+                **_control_fields(session),
             },
             'messages': {
                 'count':   total,
@@ -379,11 +343,18 @@ class NotificationDetailView(APIView):
 # ── Organization WhatsApp Config API ──────────────────────────────────────────
 
 def _get_org_for_wa(request):
-    """Return (org, error_response). Matches the OrgPaymentSettingsView pattern."""
-    if request.user.role not in ('developer', 'admin'):
-        return None, Response({'detail': 'Forbidden.'}, status=403)
-    from apps.core.permissions import get_user_org
-    org = get_user_org(request.user)
+    """
+    Return (org, error_response). FBG-047 (owner 2026-12-02): only the organization's owners and
+    org admins (or a platform admin acting for their own org) read or change WhatsApp settings.
+    """
+    from apps.core.scope import ADMINS, org_role
+    org, role = org_role(request.user)
+    if request.user.role == 'admin' and org is None:
+        from apps.core.permissions import get_user_org
+        org, role = get_user_org(request.user), 'owner'
+    if role not in ADMINS and request.user.role != 'admin':
+        return None, Response({'detail': 'Only the organization\'s owners and admins manage WhatsApp settings.',
+                               'error_info': {'code': 'permission_denied'}}, status=403)
     if org is None:
         return None, Response({'detail': 'No organization linked to this account.'}, status=404)
     return org, None
@@ -401,8 +372,11 @@ class OrgWhatsAppConfigView(APIView):
         org, err = _get_org_for_wa(request)
         if err:
             return err
-        config, _ = OrgWhatsAppConfig.objects.get_or_create(organization=org)
-        return Response(OrgWhatsAppConfigSerializer(config).data)
+        # FBG-047: reading never writes; no row yet → the defaults of an unsaved config
+        config = OrgWhatsAppConfig.objects.filter(organization=org).first() or OrgWhatsAppConfig(organization=org)
+        data = OrgWhatsAppConfigSerializer(config).data
+        data['configured'] = config.pk is not None and not config._state.adding
+        return Response(data)
 
     @API.config_update
     def patch(self, request):
@@ -525,122 +499,84 @@ class WaProfileSyncView(APIView):
 
 
 class TakeControlView(APIView):
-    permission_classes = [IsAuthenticated, IsAgentOrAdmin]
+    """
+    POST — the caller handles the conversation (AGENT_MANAGED). 409 ``whatsapp.session_held`` when
+    another member holds it; managers may pass ``{"force": true}``. Answers the control state (FBG-016).
+    """
+    permission_classes = [_IsDashboard]
 
     @API.take_control
     def post(self, request, session_id):
-        from apps.leads.models import Lead, LeadActivity
-        session = get_object_or_404(WhatsAppSession, id=session_id)
-        user_org = get_user_org(request.user)
-
-        if session.organization_id != (user_org.id if user_org else None):
+        from apps.core.errors import ApiError
+        from apps.leads.models import LeadActivity
+        from . import control
+        session = control.actionable_sessions(request.user).filter(id=session_id).first()
+        if session is None:
             return Response({"detail": "Not found."}, status=404)
-
-        lock_key = f"wa:agent_lock:{session_id}"
-        acquired = cache.add(lock_key, str(request.user.id), timeout=180)
-
-        if not acquired:
-            held_by = cache.get(lock_key)
-            return Response(
-                {"detail": "Session is held by another agent.", "held_by": held_by},
-                status=409,
-            )
-
-        session.conversation_mode = WhatsAppSession.ConversationMode.AGENT_MANAGED
-        session.save(update_fields=["conversation_mode"])
-
-        lead = Lead.objects.filter(user=session.user, organization=user_org).first()
-        if lead:
-            if request.user.role == "agent":
-                try:
-                    lead.assigned_agent = request.user.agent_profile
-                    lead.save(update_fields=["assigned_agent"])
-                except Exception:
-                    pass
-            LeadActivity.objects.create(
-                lead=lead,
-                actor=request.user,
-                action=LeadActivity.ActionType.HANDOVER,
-                meta={"from": "AI", "to": str(request.user.id)},
-            )
-
-        self._broadcast(session, user_org, {
-            "event":      "session_taken",
-            "session_id": str(session.id),
-            "agent_id":   str(request.user.id),
-            "agent_name": getattr(request.user, 'name', None) or str(request.user.phone),
-        })
-
-        return Response({"conversation_mode": "AGENT_MANAGED", "lock_ttl": 180})
-
-    def _broadcast(self, session, org, payload):
-        from asgiref.sync import async_to_sync
-        from channels.layers import get_channel_layer
-        channel_layer = get_channel_layer()
-        if channel_layer is None:
-            return
-        payload["type"] = "agent_message"
+        force = str((request.data or {}).get('force', '')).lower() in ('1', 'true') if isinstance(request.data, dict) else False
         try:
-            async_to_sync(channel_layer.group_send)(
-                f"org_{org.id}_agent_room", payload
-            )
-        except Exception:
-            logger.warning("TakeControlView broadcast failed", exc_info=True)
+            control.take(session, request.user, force=force)
+        except control.ControlError as exc:
+            return Response({'detail': str(exc), 'error': str(exc), 'error_info': {'code': exc.code},
+                             **exc.extra}, status=exc.status)
+        lead = control.session_lead(session)
+        if lead:
+            agent = getattr(request.user, 'agent_profile', None)
+            if agent is not None and lead.assigned_agent_id is None:
+                lead.assigned_agent = agent
+                lead.save(update_fields=["assigned_agent"])
+            LeadActivity.objects.create(lead=lead, actor=request.user, action=LeadActivity.ActionType.HANDOVER,
+                                        meta={"from": "AI", "to": str(request.user.id)})
+        _legacy_broadcast(session, {
+            "event": "session_taken", "session_id": str(session.id), "agent_id": str(request.user.id),
+            "agent_name": getattr(request.user, 'name', None) or None,
+        })
+        return Response({"conversation_mode": "AGENT_MANAGED", "lock_ttl": control.LOCK_TTL,
+                         **control.state(session)})
+
+
+def _legacy_broadcast(session, payload):
+    """The agent room's older event shape (``agent_message``), kept for current clients."""
+    if not session.organization_id:
+        return
+    from apps.core import realtime
+    realtime._send(realtime.org_group(session.organization_id), {**payload, "type": "agent_message"})
 
 
 class ReleaseControlView(APIView):
-    permission_classes = [IsAuthenticated, IsAgentOrAdmin]
+    """
+    POST — hand the conversation back to the AI. Whoever took control can always release it,
+    as can the organization's managers (FBG-060); others get 403 ``whatsapp.not_controller``.
+    """
+    permission_classes = [_IsDashboard]
 
     @API.release_control
     def post(self, request, session_id):
-        from apps.leads.models import Lead, LeadActivity
-        session = get_object_or_404(WhatsAppSession, id=session_id)
-        user_org = get_user_org(request.user)
-
-        if session.organization_id != (user_org.id if user_org else None):
+        from apps.core.errors import ApiError
+        from apps.leads.models import LeadActivity
+        from . import control
+        session = control.actionable_sessions(request.user).filter(id=session_id).first()
+        if session is None:
             return Response({"detail": "Not found."}, status=404)
-
-        lock_key = f"wa:agent_lock:{session_id}"
-        holder = cache.get(lock_key)
-
-        if request.user.role not in ("developer", "admin"):
-            if str(holder) != str(request.user.id):
-                return Response(
-                    {"detail": "You do not hold the lock for this session."},
-                    status=403,
-                )
-
-        cache.delete(lock_key)
-        session.conversation_mode = WhatsAppSession.ConversationMode.AI_MANAGED
-        session.save(update_fields=["conversation_mode"])
-
-        lead = Lead.objects.filter(user=session.user, organization=user_org).first()
-        if lead:
-            LeadActivity.objects.create(
-                lead=lead,
-                actor=request.user,
-                action=LeadActivity.ActionType.HANDOVER,
-                meta={"from": str(request.user.id), "to": "AI"},
-            )
-
-        self._broadcast(session, user_org, {
-            "event":       "session_released",
-            "session_id":  str(session.id),
-            "released_by": str(request.user.id),
-        })
-
-        return Response({"conversation_mode": "AI_MANAGED"})
-
-    def _broadcast(self, session, org, payload):
-        from asgiref.sync import async_to_sync
-        from channels.layers import get_channel_layer
-        channel_layer = get_channel_layer()
-        if channel_layer is None:
-            return
-        payload["type"] = "agent_message"
         try:
-            async_to_sync(channel_layer.group_send)(
-                f"org_{org.id}_agent_room", payload
-            )
-        except Exception:
-            logger.warning("ReleaseControlView broadcast failed", exc_info=True)
+            control.release(session, request.user)
+        except control.ControlError as exc:
+            raise ApiError(str(exc), exc.code, exc.status) from None
+        lead = control.session_lead(session)
+        if lead:
+            LeadActivity.objects.create(lead=lead, actor=request.user, action=LeadActivity.ActionType.HANDOVER,
+                                        meta={"from": str(request.user.id), "to": "AI"})
+        _legacy_broadcast(session, {"event": "session_released", "session_id": str(session.id),
+                                    "released_by": str(request.user.id)})
+        return Response({"conversation_mode": "AI_MANAGED", **control.state(session)})
+
+
+
+class AgentTemplateListView(APIView):
+    """GET /whatsapp/templates/ — Meta-approved templates team members may send from a lead (FBG-017)."""
+    permission_classes = [_IsDashboard]
+
+    @extend_schema(responses={200: OpenApiResponse(description='{results: [{name}]}')})
+    def get(self, request):
+        from apps.leads.messaging import approved_templates
+        return Response({'results': [{'name': n} for n in approved_templates()]})

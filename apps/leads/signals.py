@@ -18,9 +18,12 @@ def record_score_change(sender, instance, **kwargs):
         return  # new record — no history yet
 
     try:
-        old = sender.objects.values_list('score', flat=True).get(pk=instance.pk)
+        old, old_agent = sender.objects.values_list('score', 'assigned_agent_id').get(pk=instance.pk)
     except sender.DoesNotExist:
         return
+
+    if old_agent != instance.assigned_agent_id:          # FBG-006: lead.assigned after the save
+        instance._agent_changed_from = old_agent
 
     if old != instance.score:
         # Stash on the instance so post_save can read it without a second query
@@ -80,3 +83,35 @@ def _fire_hot_lead_alert(lead) -> None:
         logger.info(f"Hot lead alert queued for lead={lead.id} score={lead.score} agent={agent.id}")
     except Exception as exc:
         logger.warning(f"Hot lead WA alert failed for lead {lead.id}: {exc}")
+
+
+# ── FBG-006: realtime events ─────────────────────────────────────────────────
+
+@receiver(post_save, sender='leads.Lead')
+def emit_lead_events(sender, instance, created, **kwargs):
+    from apps.core import realtime
+    try:
+        if created:
+            realtime.emit(instance.organization_id, 'lead.created',
+                          {'lead_id': str(instance.pk), 'source': instance.source, 'score': instance.score},
+                          users=realtime.lead_users(instance))
+        changed = instance.__dict__.pop('_agent_changed_from', 'unchanged')
+        if (created and instance.assigned_agent_id) or (changed != 'unchanged' and instance.assigned_agent_id):
+            realtime.lead_event(instance, 'lead.assigned', {'agent_id': instance.assigned_agent_id})
+    except Exception:
+        logger.warning('lead realtime event failed', exc_info=True)
+
+
+@receiver(post_save, sender='leads.Appointment')
+def emit_viewing_changed(sender, instance, created, **kwargs):
+    from apps.core import realtime
+    try:
+        lead = instance.lead
+        agent_user = instance.agent.user_id if instance.agent_id else None
+        realtime.emit(lead.organization_id, 'viewing.changed',
+                      {'appointment_id': str(instance.pk), 'lead_id': str(lead.pk), 'status': instance.status,
+                       'scheduled_at': instance.scheduled_at.isoformat() if instance.scheduled_at else None,
+                       'created': created},
+                      users=[agent_user] + realtime.lead_users(lead))
+    except Exception:
+        logger.warning('viewing realtime event failed', exc_info=True)

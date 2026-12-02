@@ -317,9 +317,44 @@ class PublicTextMixin:
         return viewer_sees_exact_point(self.context, obj)
 
 
-class PropertyListSerializer(PublicTextMixin, GeoPointMixin, LegacyReadAliases, serializers.ModelSerializer):
+class ListingOwnershipMixin:
+    """FBG-054 / FBG-050: whose listing it is, for list rows and the detail."""
+
+    def _active_org_id(self):
+        ctx = self.context if isinstance(self.context, dict) else {}
+        if '_active_org_id' not in ctx:
+            user = getattr(ctx.get('request'), 'user', None)
+            org_id = None
+            if user is not None and getattr(user, 'is_authenticated', False) and user.role != 'admin':
+                from apps.core.permissions import get_user_org
+                org = get_user_org(user)
+                org_id = org.pk if org else None
+            ctx['_active_org_id'] = org_id
+        return ctx['_active_org_id']
+
+    def get_organization_id(self, obj) -> str | None:
+        return str(obj.organization_id) if obj.organization_id else None
+
+    def get_is_own(self, obj) -> bool:
+        org_id = self._active_org_id()
+        if org_id is not None and obj.organization_id == org_id:
+            return True
+        user = getattr(self.context.get('request'), 'user', None)
+        return bool(user is not None and getattr(user, 'is_authenticated', False) and obj.owner_id == user.pk)
+
+    def get_listing_agent(self, obj) -> dict | None:
+        agent = obj.listed_by_agent if obj.listed_by_agent_id else (
+            obj.assigned_agent if obj.assigned_agent_id else None)
+        return {'id': agent.pk, 'name': agent.name} if agent is not None else None
+
+
+class PropertyListSerializer(ListingOwnershipMixin, PublicTextMixin, GeoPointMixin, LegacyReadAliases,
+                             serializers.ModelSerializer):
     """Lightweight serializer for list views."""
     primary_image = serializers.SerializerMethodField()
+    organization_id = serializers.SerializerMethodField()
+    is_own = serializers.SerializerMethodField(help_text="The caller's organization's (or their own) listing")
+    listing_agent = serializers.SerializerMethodField(help_text='Listing agent, else the assigned agent')
     amenities     = AmenityKeysField(many=True, read_only=True)
     location_ref  = LocationRefOut()
     distance_km   = serializers.FloatField(read_only=True, required=False, default=None,
@@ -336,7 +371,7 @@ class PropertyListSerializer(PublicTextMixin, GeoPointMixin, LegacyReadAliases, 
                   'category', 'subtype', 'amenities', 'location_ref',
                   'property_type', 'construction_status', 'furnished_status',
                   'legal_status', 'ai_score', 'risk_level', 'primary_image', 'status',
-                  'created_at')
+                  'created_at', 'expires_at', 'organization_id', 'is_own', 'listing_agent')
         extra_kwargs = _SIZE_EXTRA_KWARGS
 
     def get_primary_image(self, obj) -> str | None:
@@ -348,9 +383,16 @@ class PropertyListSerializer(PublicTextMixin, GeoPointMixin, LegacyReadAliases, 
         return request.build_absolute_uri(url) if request else url
 
 
-class PropertyDetailSerializer(PublicTextMixin, GeoPointMixin, ListingV2ValidationMixin, LegacyWriteAliases,
-                               serializers.ModelSerializer):
+class PropertyDetailSerializer(ListingOwnershipMixin, PublicTextMixin, GeoPointMixin, ListingV2ValidationMixin,
+                               LegacyWriteAliases, serializers.ModelSerializer):
     owner_phone   = serializers.CharField(source='owner.phone', read_only=True)
+    # FBG-051 / FBG-046 / FBG-054: what the caller may do, and whose listing it is
+    organization_id = serializers.SerializerMethodField()
+    is_own = serializers.SerializerMethodField()
+    listing_agent = serializers.SerializerMethodField()
+    can_manage = serializers.SerializerMethodField()
+    allowed_transitions = serializers.SerializerMethodField()
+    permissions = serializers.SerializerMethodField()
     images        = PropertyImageSerializer(many=True, read_only=True)
     primary_image = serializers.SerializerMethodField()
     amenities     = AmenityKeysField(many=True, required=False)
@@ -374,7 +416,8 @@ class PropertyDetailSerializer(PublicTextMixin, GeoPointMixin, ListingV2Validati
                   'price_on_request', 'deposit', 'service_charge', 'attributes',
                   'is_active', 'status', 'status_changed_at', 'published_at', 'expires_at',
                   'primary_image', 'images',
-                  'created_at', 'updated_at')
+                  'created_at', 'updated_at',
+                  'organization_id', 'is_own', 'listing_agent', 'can_manage', 'allowed_transitions', 'permissions')
         extra_kwargs = _SIZE_EXTRA_KWARGS
         # status changes go through POST …/transitions/ (T-1080); a PATCH of
         # is_active is mapped to published / archived there too.
@@ -395,6 +438,27 @@ class PropertyDetailSerializer(PublicTextMixin, GeoPointMixin, ListingV2Validati
         from .lifecycle import can_manage
         user = getattr(self.context.get('request'), 'user', None)
         return viewer_sees_exact_point(self.context, obj) or can_manage(user, obj)
+
+    def _user(self):
+        return getattr(self.context.get('request'), 'user', None)
+
+    def get_can_manage(self, obj) -> bool:
+        from .lifecycle import can_manage
+        return can_manage(self._user(), obj)
+
+    def get_allowed_transitions(self, obj) -> list[str]:
+        from .lifecycle import allowed_targets
+        return allowed_targets(obj, self._user()) if self.get_can_manage(obj) else []
+
+    def get_permissions(self, obj) -> dict:
+        from .lifecycle import can_manage, is_staff
+        user = self._user()
+        manage = can_manage(user, obj)
+        owner_or_staff = bool(user is not None and getattr(user, 'is_authenticated', False)
+                              and (is_staff(user) or obj.owner_id == user.pk))
+        return {'can_edit': manage, 'can_transition': bool(manage and self.get_allowed_transitions(obj)),
+                'can_upload_images': manage, 'can_request_verification': manage,
+                'can_delete': owner_or_staff, 'can_view_private': self._manages(obj)}
 
     def get_primary_image(self, obj) -> str | None:
         first = obj.images.first()
@@ -494,5 +558,12 @@ class ListingTransitionSerializer(serializers.ModelSerializer):
 
 
 class TransitionRequestSerializer(serializers.Serializer):
+    to     = serializers.ChoiceField(choices=Property.Status.choices)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
+
+class BulkTransitionSerializer(serializers.Serializer):
+    """FBG-024: move several listings at once; each gets its own result."""
+    ids    = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=100)
     to     = serializers.ChoiceField(choices=Property.Status.choices)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')

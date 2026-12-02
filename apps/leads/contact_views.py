@@ -28,11 +28,11 @@ from .pipeline_views import organization, visible_leads
 _ORG = OpenApiParameter('organization', str, description='Platform admins only')
 _PAGE = [OpenApiParameter('before', str, description='The `next` cursor of the previous page'),
          OpenApiParameter('limit', int, description='1-100, default 50')]
-DASHBOARD = ('admin', 'agent', 'developer')
 
 
 def _scope(request):
-    if request.user.role not in DASHBOARD:
+    from apps.core.scope import is_dashboard_user
+    if not is_dashboard_user(request.user):           # FBG-002: any membership role, not only User.role
         raise exceptions.PermissionDenied('Dashboard access required.')
     org = organization(request, write=False)
     return org, visible_leads(request)
@@ -83,7 +83,8 @@ class ContactDetailView(APIView):
                    responses={200: OpenApiResponse(description='The person after the change')})
     def patch(self, request, user_id):
         org, visible = _scope(request)
-        if request.user.role != 'admin' and P.actor(request.user)[1] not in P.STAFF:
+        from apps.core.scope import is_staff_member
+        if not is_staff_member(request.user):
             raise exceptions.PermissionDenied("Only the organization's staff name and tag contacts.")
         user = _person(visible, org, user_id)
         try:

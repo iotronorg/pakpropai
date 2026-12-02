@@ -519,6 +519,12 @@ def connect_to_agent(
 
         summary = '\n'.join(lines)
 
+        try:                                         # FBG-016: the team sees the request
+            from apps.whatsapp.control import request_handoff_for_phone
+            request_handoff_for_phone(phone, 'talk_to_agent')
+        except Exception:
+            logger.warning('connect_to_agent: handoff flag failed', exc_info=True)
+
         # INSTRUCTION FOR MODEL: return whatsapp_summary VERBATIM — do not modify any details
         return {
             'found': True,

@@ -1,3 +1,4 @@
+from . import views as views_link
 from django.urls import path
 from .views import (
     SendOTPView, VerifyOTPView, MeView, LogoutView,
@@ -6,6 +7,7 @@ from .views import (
     PasswordResetRequestView, PasswordResetConfirmView, PasswordChangeView,
 )
 
+from .admin_views import PlatformRoleView, UserDeactivateView, UserMfaResetView
 from .mfa_views import (MfaStatusView, MfaVerifyView, RecoveryCodesView, TotpConfirmView,
                         TotpDisableView, TotpSetupView)
 
@@ -22,10 +24,15 @@ urlpatterns = [
     path('otp/verify/',    VerifyOTPView.as_view(),          name='otp-verify'),
     path('token/refresh/', CookieTokenRefreshView.as_view(), name='token-refresh'),
     path('me/',            MeView.as_view(),                 name='me'),
+    path('link-token/exchange/', views_link.LinkTokenExchangeView.as_view(), name='link-token-exchange'),  # FBG-014
     path('me/notification-preferences/', NotificationPreferencesView.as_view(), name='notification-preferences'),
     path('logout/',        LogoutView.as_view(),             name='logout'),
     path('users/',         UserCollectionView.as_view(),     name='user-list'),
     path('users/<uuid:pk>/', UserDetailView.as_view(),       name='user-detail'),
+    # FBG-021 / FBG-039: platform user management
+    path('users/<uuid:pk>/mfa-reset/',     UserMfaResetView.as_view(),   name='user-mfa-reset'),
+    path('users/<uuid:pk>/deactivate/',    UserDeactivateView.as_view(), name='user-deactivate'),
+    path('users/<uuid:pk>/platform-role/', PlatformRoleView.as_view(),   name='user-platform-role'),
     # Password auth
     path('login/',                      PasswordLoginView.as_view(),        name='password-login'),
     path('registration/verify-otp/',    RegistrationOTPVerifyView.as_view(), name='registration-verify-otp'),

@@ -216,6 +216,9 @@ class OtpPurposeTest(TestCase):
                 self.assertEqual(resp.status_code, code, resp.content)
 
 
+DASHBOARD = '/api/v1/organizations/me/dashboard/'
+
+
 class MigratedReadersTest(_World):
     """
     T-1031b: endpoints that used owned_organization now use the administered
@@ -232,7 +235,6 @@ class MigratedReadersTest(_World):
         make_membership(cls.dev_admin, cls.org, role=ROLE.ORG_ADMIN)
 
     ENDPOINTS = {
-        'org dashboard': '/api/v1/organizations/me/dashboard/',
         'billing usage': '/api/v1/billing/usage/',
         'provisioning status': '/api/v1/provisioning/status/',
     }
@@ -243,16 +245,20 @@ class MigratedReadersTest(_World):
                 resp = self.api(self.dev_d, str(self.org.pk)).get(url)
                 self.assertIn(resp.status_code, (403, 404), resp.content)
 
+    def test_viewer_reads_the_dashboard(self):
+        # FBG-009 (2026-12-02): the dashboard is aggregates for staff and viewers.
+        self.assertEqual(self.api(self.dev_d, str(self.org.pk)).get(DASHBOARD).status_code, 200)
+
     def test_admin_roles_reach_management_endpoints_of_the_selected_org(self):
         for actor, header in ((self.owner, None), (self.dev_admin, str(self.org.pk))):
             with self.subTest(actor=actor.phone):
-                resp = self.api(actor, header).get(self.ENDPOINTS['org dashboard'])
+                resp = self.api(actor, header).get(DASHBOARD)
                 self.assertEqual(resp.status_code, 200, resp.content)
                 resp = self.api(actor, header).get(self.ENDPOINTS['billing usage'])
                 self.assertEqual(resp.status_code, 200, resp.content)
 
     def test_own_org_still_works_without_header(self):
-        self.assertEqual(self.api(self.dev_d).get(self.ENDPOINTS['org dashboard']).status_code, 200)
+        self.assertEqual(self.api(self.dev_d).get(DASHBOARD).status_code, 200)
 
     def test_helpers(self):
         from apps.core.permissions import get_admin_org, primary_org

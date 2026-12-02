@@ -4,6 +4,7 @@ import logging
 from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.core.cache import cache
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +39,11 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
         self.org_id = url_org_id
         self.group_name = f"org_{url_org_id}_agent_room"
         self.user = user
+        self.member_role = await self._member_role(user, url_org_id)
+        self.user_group = f"user_{user.pk}"                # FBG-006: personal events (notifications)
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.channel_layer.group_add(self.user_group, self.channel_name)
         await self.accept()
 
         # Send list of currently AGENT_MANAGED sessions on connect
@@ -69,15 +73,63 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
         elif msg_type == "send_message":
             await self._handle_send(data)
 
+        elif msg_type == "presence":                       # FBG-026: viewing / typing / left
+            await self._presence(data)
+
     async def disconnect(self, close_code):
         if hasattr(self, "group_name"):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if hasattr(self, "user_group"):
+            await self.channel_layer.group_discard(self.user_group, self.channel_name)
+        if getattr(self, "presence_session", None):
+            await self._presence({"session_id": self.presence_session, "state": "left"})
         # Redis lock drains via TTL — Celery revert task handles DB cleanup
 
     # ── Group message handler (called by channel_layer.group_send) ─────────────
 
     async def agent_message(self, event):
         await self.send(text_data=json.dumps(event))
+
+    async def realtime_event(self, message):
+        """FBG-006: ``{type, org_id, at, data}`` for the listed users and, when ``staff``, the org's STAFF."""
+        from apps.core.scope import STAFF
+        user_id = str(self.user.pk)
+        allowed = (self.user.role == "admin" or user_id in message.get("users", ())
+                   or (message.get("staff") and self.member_role in STAFF))
+        if not allowed and message.get("visible_session"):      # presence: anyone who sees the chat
+            allowed = await self._may_see_session(message["visible_session"])
+        if not allowed:
+            return
+        await self.send(text_data=json.dumps(message["event"], default=str))
+
+    async def _presence(self, data):
+        from apps.core import presence
+        session_id = str(data.get("session_id") or "")
+        state = data.get("state")
+        if not session_id or state not in presence.STATES:
+            return
+        if not await self._may_see_session(session_id):
+            return
+        self.presence_session = None if state == "left" else session_id
+        viewers = await sync_to_async(presence.mark)(session_id, self.user, state)
+        await self.channel_layer.group_send(self.group_name, {
+            "type": "realtime.event", "users": [], "staff": True, "visible_session": session_id,
+            "event": {"type": "presence.changed", "org_id": self.org_id, "at": timezone.now().isoformat(),
+                      "data": {"session_id": session_id, "user_id": str(self.user.pk),
+                               "name": getattr(self.user, "name", "") or None, "state": state,
+                               "viewers": viewers}},
+        })
+
+    @sync_to_async
+    def _may_see_session(self, session_id):
+        from apps.whatsapp.control import visible_sessions
+        return visible_sessions(self.user).filter(pk=session_id, organization_id=self.org_id).exists()
+
+    @sync_to_async
+    def _member_role(self, user, org_id):
+        from apps.organizations.models import OrganizationMembership
+        return (OrganizationMembership.objects.filter(user=user, organization_id=org_id, is_active=True)
+                .values_list("role", flat=True).first())
 
     # ── Private helpers ────────────────────────────────────────────────────────
 

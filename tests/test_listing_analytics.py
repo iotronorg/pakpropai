@@ -204,7 +204,7 @@ class ReportTest(Base):
         self.assertEqual(self.get(rival, listing=str(self.p.pk)).status_code, 404)
         viewer = make_user(role='agent')
         make_membership(viewer, self.org, role=OrganizationMembership.Role.VIEWER)
-        self.assertEqual(self.get(viewer).data['count'], 0)
+        self.assertGreater(self.get(viewer).data['count'], 0)       # FBG-009: viewers read the org's results
         self.assertEqual(APIClient().get(REPORT).status_code, 401)
 
     def test_daily_series_for_one_listing(self):

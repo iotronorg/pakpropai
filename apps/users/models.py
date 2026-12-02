@@ -74,6 +74,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_phone_verified = models.BooleanField(default=False)
     # T-1011: a confirmed TOTP device exists (denormalised so token checks need no join).
     mfa_enabled = models.BooleanField(default=False, db_default=False)
+    # FBG-035: the person's own language and IANA time zone ('' = follow the active org/market).
+    locale    = models.CharField(max_length=5, blank=True, default='', db_default='')
+    time_zone = models.CharField(max_length=64, blank=True, default='', db_default='')
     last_active = models.DateTimeField(null=True, blank=True)
     created_at  = models.DateTimeField(auto_now_add=True)
 

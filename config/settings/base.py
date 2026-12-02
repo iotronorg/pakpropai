@@ -207,6 +207,13 @@ CORS_ALLOWED_ORIGINS = [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
 ]
+# FBG-028: further web-app origins (comma separated, e.g. a preview deploy); also the
+# allow-list for payment/billing return URLs.
+ALLOWED_FRONTEND_ORIGINS = env.list('ALLOWED_FRONTEND_ORIGINS', default=[])
+# FBG-028: share the auth cookies between app.<domain> and api.<domain> (same registrable
+# domain, SameSite=Lax), e.g. ".example.com". Empty = host-only cookies (single-host deploys).
+AUTH_COOKIE_DOMAIN = env('AUTH_COOKIE_DOMAIN', default='') or None
+CSRF_COOKIE_DOMAIN = AUTH_COOKIE_DOMAIN
 
 # CSRF — allow JS to read the cookie; must match CORS origins
 CSRF_COOKIE_HTTPONLY = False   # JS needs to read csrftoken to send X-CSRFToken
@@ -270,6 +277,13 @@ REST_FRAMEWORK = {
 
 # The web app: links in emails, checkout returns, referral links.
 FRONTEND_URL = env('FRONTEND_URL', default='http://localhost:3000')
+# Public origin of this API, for absolute media links sent over WhatsApp (FBG-013/025) when
+# media is served locally (cloud storage already gives absolute URLs).
+PUBLIC_API_URL = env('PUBLIC_API_URL', default='')
+# FBG-017: Meta-approved templates team members may send from a lead (names, comma separated).
+WHATSAPP_AGENT_TEMPLATES = env.list('WHATSAPP_AGENT_TEMPLATES', default=[])
+# FBG-014: lifetime of a signed link token in a WhatsApp/email message (seconds).
+LINK_TOKEN_MAX_AGE = env.int('LINK_TOKEN_MAX_AGE', default=7 * 24 * 3600)
 
 # KI-066: days a prepared data export can be downloaded
 DATA_EXPORT_DAYS = env.int('DATA_EXPORT_DAYS', default=7)
@@ -422,6 +436,10 @@ STRIPE_IDENTITY_WEBHOOK_SECRET  = env('STRIPE_IDENTITY_WEBHOOK_SECRET', default=
 for _plan in ('BASIC', 'PROFESSIONAL', 'ENTERPRISE'):
     for _cur in ('', '_AED', '_USD', '_GBP', '_CAD'):
         globals()[f'STRIPE_PRICE_{_plan}{_cur}'] = env(f'STRIPE_PRICE_{_plan}{_cur}', default='')
+# FBG-010: plan catalogue. Prices per plan and currency (monthly, major units), e.g.
+# PLAN_PRICES_JSON={"basic": {"PKR": 15000, "AED": 199}}; unset = price to be announced.
+PLAN_PRICES = env.json('PLAN_PRICES_JSON', default={})
+PLAN_LIMITS_OVERRIDES = env.json('PLAN_LIMITS_JSON', default={})
 # Markets where paid features go through Stripe; elsewhere (PK) staff record invoices and transfers.
 STRIPE_MARKETS = env.list('STRIPE_MARKETS', default=['AE', 'GB', 'US', 'CA'])
 # T-5014 (owner 2026-11-30): markets where publishing needs the licence numbers (AE: permit, BRN, ORN).

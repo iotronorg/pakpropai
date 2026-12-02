@@ -4,7 +4,7 @@ Django does **not** load these files, because this directory is not `migrations/
 
 | File | What it does |
 |---|---|
-| `apps/organizations/contract_migrations/0030_drop_admin_user.py` | Gate, then drops `organizations.admin_user_id` and removes `admin_user` from the model state |
+| `apps/organizations/contract_migrations/0031_drop_admin_user.py` | Gate, then drops `organizations.admin_user_id` and removes `admin_user` from the model state |
 | `apps/agents/contract_migrations/0016_drop_agent_organization_memberships.py` | Gate, then drops the reader‑less `agent_organization_memberships` table |
 
 Both gates refuse while `find_drift()` reports anything in `CONTRACT_BLOCKERS`:
@@ -38,7 +38,7 @@ Both gates refuse while `find_drift()` reports anything in `CONTRACT_BLOCKERS`:
 4. Deploy N+2 and migrate. Each gate refuses on its own if drift came back.
 5. Afterwards: delete these directories and this README.
 
-**Rollback:** with the N+2 build, run `migrate organizations 0029` and `migrate agents 0015`. This restores the column (refilled from owner memberships) and an empty legacy table. Then roll the code back to N+1.
+**Rollback:** with the N+2 build, run `migrate organizations 0030` and `migrate agents 0015`. This restores the column (refilled from owner memberships) and an empty legacy table. Then roll the code back to N+1.
 
 ## Not done (optional follow‑ups)
 - Making `AgentOrgMembership.membership` NOT NULL needs a model change in the same release. It is safe once `unlinked_collaboration` and `collaboration_without_membership` are 0.

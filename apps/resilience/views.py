@@ -2,7 +2,7 @@ import logging
 from django.utils.timezone import now
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from apps.core.permissions import IsAdminUser
+from apps.core.permissions import PlatformSystem
 
 from . import openapi as API
 from .resilience_engine import AdvancedCircuitBreaker, OutageFlagService, _REGISTRY
@@ -16,7 +16,7 @@ class SlaStatusView(APIView):
     GET /api/v1/sla/status/
     Admin-only. Returns live circuit state, outage flags, and queue isolation info.
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformSystem]
 
     @API.sla_status
     def get(self, request):
@@ -41,7 +41,7 @@ class SlaCircuitResetView(APIView):
     POST /api/v1/sla/circuits/{service}/reset/
     Admin-only. Force-resets a named circuit to CLOSED.
     """
-    permission_classes = [IsAdminUser]
+    permission_classes = [PlatformSystem]
 
     @API.circuit_reset
     def post(self, request, service: str):

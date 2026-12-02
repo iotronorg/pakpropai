@@ -1,0 +1,111 @@
+"""
+Organization data exports (FBG-023): ``POST reports/generate/ {report_type: leads_csv|listings_csv}``.
+
+* Owners and org admins of the active organization (platform admins: their own org, if any).
+* The report row records the organization; the CSV is built when downloaded
+  (``GET reports/{id}/download/``), streamed to the person who asked, never uploaded or kept
+  (personal data), and every download is audited. Leads whose person withheld contact
+  details have an empty phone.
+* Optional filters (body): leads ``status``, ``created_after``, ``created_before``; listings ``status``.
+"""
+from __future__ import annotations
+
+import csv
+
+from django.http import StreamingHttpResponse
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.response import Response
+
+LEAD_COLUMNS = ('id', 'name', 'phone', 'intent', 'status', 'score', 'source', 'city_interest', 'budget_min',
+                'budget_max', 'budget_currency', 'stage', 'assigned_agent', 'created_at', 'last_contacted_at')
+LISTING_COLUMNS = ('id', 'ref_no', 'title', 'status', 'listing_type', 'property_type', 'city', 'location', 'price',
+                   'currency', 'listed_by_agent', 'created_at', 'expires_at')
+MAX_ROWS = 50_000
+
+
+def _org(user):
+    from apps.core.scope import ADMINS, org_role
+    org, role = org_role(user)
+    return org if role in ADMINS or (user.role == 'admin' and org is not None) else None
+
+
+def start_export(request, report_type):
+    from .models import Report
+    org = _org(request.user)
+    if org is None:
+        return Response({'detail': "Only the organization's owners and admins export its data.",
+                         'error_info': {'code': 'permission_denied'}}, status=status.HTTP_403_FORBIDDEN)
+    data = request.data if isinstance(request.data, dict) else {}
+    filters = {k: str(data[k])[:40] for k in ('status', 'created_after', 'created_before') if data.get(k)}
+    report = Report.objects.create(user=request.user, report_type=report_type, status=Report.Status.READY,
+                                   ready_at=timezone.now(),
+                                   content={'organization_id': str(org.pk), 'filters': filters})
+    return Response({'id': str(report.id), 'report_type': report_type, 'status': report.status,
+                     'created_at': report.created_at.isoformat(),
+                     'download': f'/api/v1/reports/{report.id}/download/'}, status=status.HTTP_202_ACCEPTED)
+
+
+class _Echo:
+    def write(self, value):
+        return value
+
+
+def _lead_rows(org, filters):
+    from apps.leads.list_filters import _when
+    from apps.leads.models import Lead
+    from apps.leads.privacy import withheld_q
+    from django.db.models import Case, When, Value, BooleanField
+    qs = (Lead.objects.filter(organization=org).select_related('user', 'stage', 'assigned_agent')
+          .annotate(hidden=Case(When(withheld_q(), then=Value(True)), default=Value(False),
+                                output_field=BooleanField())).order_by('-created_at'))
+    if filters.get('status'):
+        qs = qs.filter(status=filters['status'])
+    if (a := _when(filters, 'created_after')) is not None:
+        qs = qs.filter(created_at__gte=a)
+    if (b := _when(filters, 'created_before')) is not None:
+        qs = qs.filter(created_at__lt=b)
+    yield LEAD_COLUMNS
+    for l in qs[:MAX_ROWS].iterator(chunk_size=1000):
+        yield (l.pk, getattr(l.user, 'name', '') or '', '' if l.hidden else getattr(l.user, 'phone', '') or '',
+               l.intent, l.status, l.score, l.source, l.city_interest, l.budget_min, l.budget_max,
+               l.budget_currency, getattr(l.stage, 'name', '') if l.stage_id else '',
+               l.assigned_agent.name if l.assigned_agent_id else '', l.created_at.isoformat(),
+               l.last_contacted_at.isoformat() if l.last_contacted_at else '')
+
+
+def _listing_rows(org, filters):
+    from apps.properties.models import Property
+    qs = Property.objects.filter(organization=org).select_related('listed_by_agent').order_by('-created_at')
+    if filters.get('status'):
+        qs = qs.filter(status=filters['status'])
+    yield LISTING_COLUMNS
+    for p in qs[:MAX_ROWS].iterator(chunk_size=1000):
+        yield (p.pk, p.ref_no, p.title, p.status, getattr(p, 'listing_type', ''), getattr(p, 'property_type', ''),
+               p.city, p.location, p.price, p.currency, p.listed_by_agent.name if p.listed_by_agent_id else '',
+               p.created_at.isoformat(), p.expires_at.isoformat() if getattr(p, 'expires_at', None) else '')
+
+
+def _safe(value):
+    """Neutralise spreadsheet formulas (CSV injection)."""
+    text = '' if value is None else str(value)
+    return "'" + text if text[:1] in ('=', '+', '-', '@', '\t', '\r') else text
+
+
+def stream_export(request, report):
+    from apps.organizations.models import Organization
+    org = Organization.objects.filter(pk=(report.content or {}).get('organization_id')).first()
+    if org is None or report.user_id != request.user.pk:
+        return Response({'detail': 'Report not found.'}, status=status.HTTP_404_NOT_FOUND)
+    filters = (report.content or {}).get('filters') or {}
+    rows = _lead_rows(org, filters) if report.report_type == 'leads_csv' else _listing_rows(org, filters)
+    writer = csv.writer(_Echo())
+    from apps.core.audit import safe_record
+    safe_record('organization.data_exported', category='privacy', actor=request.user, organization=org,
+                target=org, meta={'report_id': str(report.pk), 'type': report.report_type, 'filters': filters})
+    resp = StreamingHttpResponse((writer.writerow([_safe(v) for v in row]) for row in rows),
+                                 content_type='text/csv; charset=utf-8')
+    name = f"{report.report_type.replace('_csv', '')}-{timezone.localdate():%Y%m%d}.csv"
+    resp['Content-Disposition'] = f'attachment; filename="{name}"'
+    resp['Cache-Control'] = 'private, no-store'
+    return resp

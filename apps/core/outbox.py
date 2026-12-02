@@ -41,9 +41,12 @@ HANDLERS: dict[str, str] = {
     'notification.whatsapp': 'apps.notifications.delivery.deliver_notification',
     'notification.email':    'apps.notifications.delivery.deliver_email',
     'whatsapp.text':         'apps.notifications.delivery.deliver_whatsapp_text',
+    'whatsapp.template':     'apps.whatsapp.delivery.deliver_template',      # FBG-017
+    'whatsapp.image':        'apps.whatsapp.delivery.deliver_image',         # FBG-013 / FBG-025
 }
 # Payload is wiped once the message reaches a terminal state (data minimisation).
-SENSITIVE_KINDS = frozenset({'whatsapp.otp', 'whatsapp.text', 'notification.email'})
+SENSITIVE_KINDS = frozenset({'whatsapp.otp', 'whatsapp.text', 'notification.email', 'whatsapp.template',
+                             'whatsapp.image'})
 
 LEASE = timedelta(minutes=2)
 BACKOFF_BASE_SECONDS = 15

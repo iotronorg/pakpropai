@@ -46,6 +46,16 @@ class WhatsAppSession(SandboxFollowsOrg, models.Model):
     )
     is_sandbox    = models.BooleanField(default=True, db_index=True)
     copilot_active = models.BooleanField(default=False)
+    # FBG-016 / FBG-060: who controls the conversation, hand-off requests and the 24 h window
+    controlled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='controlled_wa_sessions')
+    control_started_at   = models.DateTimeField(null=True, blank=True)
+    handoff_requested_at = models.DateTimeField(null=True, blank=True)
+    handoff_reason       = models.CharField(max_length=40, blank=True, default='', db_default='')
+    last_inbound_at      = models.DateTimeField(null=True, blank=True,
+                                                help_text='Newest message from the person: opens the 24 h window')
+    opted_out_at         = models.DateTimeField(null=True, blank=True,
+                                                help_text='FBG-043: sent STOP; no alerts or marketing until START')
 
     class Meta:
         db_table = 'whatsapp_sessions'
@@ -219,3 +229,18 @@ class NeighbourhoodZone(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.organization.name})"
+
+
+class InboxReadMarker(models.Model):
+    """
+    FBG-005: how far one team member has read a WhatsApp conversation (unread counts are
+    per person). Enquiry threads keep their own ``responder_read_at``.
+    """
+    id      = models.BigAutoField(primary_key=True)
+    user    = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='inbox_markers')
+    session = models.ForeignKey(WhatsAppSession, on_delete=models.CASCADE, related_name='read_markers')
+    read_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'inbox_read_markers'
+        constraints = [models.UniqueConstraint(fields=['user', 'session'], name='inbox_marker_user_session_unique')]
