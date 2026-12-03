@@ -107,7 +107,11 @@ def message_dicts(rows) -> list[dict]:
             author = 'person'
         else:
             author = 'team' if m.sender_id else 'automated'      # automated: no sender recorded (assistant, system)
-        out.append({'id': m.id, 'source': m.source, 'channel': m.channel, 'direction': m.direction,
+        sent = m.direction == 'outbound' and m.channel == 'whatsapp'          # FBG-063: delivery of our sends
+        out.append({'delivery_status': (m.delivery_status or None) if sent else None,
+                    'status_at': m.status_at if sent else None,
+                    'error_code': (m.error_code or None) if sent else None,
+                    'id': m.id, 'source': m.source, 'channel': m.channel, 'direction': m.direction,
                     'author': author, 'sender_name': names.get(m.sender_id) if m.sender_id else None,
                     'msg_type': m.msg_type, 'body': m.body, 'has_media': m.has_media,
                     'lead_id': str(m.lead_id) if m.lead_id else None,
@@ -121,6 +125,13 @@ def _notes(org, user_ids) -> dict:
     return {c.user_id: c for c in CRMContact.objects.filter(organization=org, user_id__in=list(user_ids))}
 
 
+def _known(org, ids) -> set:
+    """People who contacted the organization themselves: only their account name is shown (FBG-065)."""
+    from .manual import known_people
+    return set(known_people(Lead.objects.filter(organization=org, user_id__in=list(ids)))
+               .values_list('user_id', flat=True))
+
+
 def people(visible, org, *, search: str = '', tag: str = ''):
     """One row per person among the caller's leads of ``org``, most recent activity first."""
     leads = visible.filter(organization=org)
@@ -131,7 +142,7 @@ def people(visible, org, *, search: str = '', tag: str = ''):
         s = search.strip()
         digits = ''.join(ch for ch in s if ch.isdigit())
         named = CRMContact.objects.filter(organization=org, name__icontains=s).values('user_id')
-        q = Q(user__name__icontains=s) | Q(user_id__in=named)
+        q = Q(user__name__icontains=s) & ~Q(source=Lead.Source.MANUAL) | Q(user_id__in=named)
         if len(digits) >= 4:                      # a phone search never finds a person who withheld it
             q |= Q(user__phone__contains=digits, contact_withheld=False)
         leads = leads.filter(q)
@@ -147,10 +158,11 @@ def people_dicts(org, rows) -> list[dict]:
     ids = [r['user_id'] for r in rows]
     users = {u.pk: u for u in get_user_model().objects.filter(pk__in=ids).only('id', 'name', 'phone')}
     notes = _notes(org, ids)
+    known = _known(org, ids)
     out = []
     for r in rows:
         u, n = users.get(r['user_id']), notes.get(r['user_id'])
-        out.append({'id': str(r['user_id']), 'name': (n.name if n and n.name else None) or (u.name if u else None),
+        out.append({'id': str(r['user_id']), 'name': (n.name if n and n.name else None) or (u.name if u and u.pk in known else None),
                     'phone': u.phone if u and r['shared'] else None, 'contact_withheld': not r['shared'],
                     'tags': n.tags if n else [], 'leads': r['leads'], 'open_leads': r['open_leads'],
                     'last_lead_at': r['last_lead_at'], 'last_contacted_at': r['last_contacted_at']})
@@ -167,10 +179,11 @@ def detail(visible, org, user) -> dict:
                  .order_by('-created_at'))
     first = pipeline.first_stage(org)
     note = CRMContact.objects.filter(organization=org, user=user).first()
+    account = user.name if user.pk in _known(org, [user.pk]) else None
     shared = any(not lead.__dict__.get('contact_withheld', False) for lead in leads)
     return {
-        'id': str(user.pk), 'name': (note.name if note and note.name else None) or user.name,
-        'account_name': user.name, 'phone': user.phone if shared else None, 'contact_withheld': not shared,
+        'id': str(user.pk), 'name': (note.name if note and note.name else None) or account,
+        'account_name': account, 'phone': user.phone if shared else None, 'contact_withheld': not shared,
         'tags': note.tags if note else [],
         'whatsapp': sessions(user, org.pk).exists(),
         'leads': [{

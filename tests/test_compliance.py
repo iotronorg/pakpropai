@@ -63,13 +63,13 @@ class ComplianceModuleTest(TestCase):
         from apps.compliance.models import DataExportRequest
         with patch('apps.compliance.tasks.generate_data_export.delay') as delay, \
                 self.captureOnCommitCallbacks(execute=True):     # queued after the request commits
-            response = self.api_client.get('/api/v1/compliance/export/')
+            response = self.api_client.post('/api/v1/compliance/export/')
         self.assertIn(response.status_code, [200, 202])
         delay.assert_called_once()
         req_id = delay.call_args.args[0]
         self.assertTrue(DataExportRequest.objects.filter(id=req_id).exists())
 
-    def test_compliance_endpoints_404_for_non_gdpr_org(self):
+    def test_consent_works_in_every_market(self):
         from apps.organizations.models import Organization
         from apps.users.models import User
         pk_org  = Organization.objects.create(name='PK Org', slug='pk-org', country='PK')
@@ -79,7 +79,7 @@ class ComplianceModuleTest(TestCase):
         pk_client = APIClient()
         pk_client.force_authenticate(user=pk_user)
         response = pk_client.post('/api/v1/compliance/consent/', {'purpose': 'marketing'})
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 200)            # FBG-083
 
     def test_invalid_purpose_returns_400(self):
         response = self.api_client.post('/api/v1/compliance/consent/', {'purpose': 'invalid_thing'})

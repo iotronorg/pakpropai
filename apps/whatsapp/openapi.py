@@ -12,7 +12,9 @@ from .serializers import OrgWhatsAppConfigSerializer
 
 ERROR = OpenApiResponse(description='Refused; `detail` and `error_info` (ADR-017)')
 LIMIT, OFFSET = OpenApiParameter('limit', int), OpenApiParameter('offset', int)
-OUTCOME = inline_serializer('WhatsAppCheckResult', {'ok': s.BooleanField(), 'detail': s.CharField(required=False)})
+OUTCOME = inline_serializer('WhatsAppCheckResult', {
+    'ok': s.BooleanField(), 'detail': s.CharField(required=False), 'code': s.CharField(required=False),
+    'receives_messages': s.BooleanField(required=False, help_text='verify only (FBG-070)')})
 DETAIL = inline_serializer('WhatsAppProvisioningAccepted', {'detail': s.CharField()})
 
 webhook = extend_schema(exclude=True)

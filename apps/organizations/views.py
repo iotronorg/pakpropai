@@ -16,7 +16,7 @@ from .models import Organization, OrganizationConfig, OrganizationInvite, Organi
 from .serializers import (
     OrgInviteResponseSerializer, OrgInviteSerializer, OrgMemberInviteSerializer, OrgMemberSerializer, OrgMemberUpdateSerializer,
     OwnershipTransferRequestSerializer, OwnershipTransferResponseSerializer,
-    OrganizationListSerializer, OrganizationDetailSerializer,
+    OrganizationListSerializer, OrganizationDetailSerializer, OrganizationSelfSerializer,
     OrgRegistrationSerializer, OrgRegistrationOTPVerifySerializer,
 )
 from apps.core.errors import ApiError
@@ -79,6 +79,22 @@ class OrganizationListView(APIView):
         return Response(OrganizationDetailSerializer(org).data, status=status.HTTP_201_CREATED)
 
 
+# Ownership and verification were always refused; the others used to be writable (FBG-073) and are ignored.
+_PLATFORM_FIELDS = {'admin_user', 'is_verified'}
+
+
+def _platform_fields_refused(request):
+    if request.user.role != 'admin' and _PLATFORM_FIELDS & set(request.data.keys()):
+        return Response({'detail': 'Only platform admins can change admin_user or is_verified.'},
+                        status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
+def _org_serializer(request):
+    """Platform admins write every field; an organization's own people its profile only (FBG-073)."""
+    return OrganizationDetailSerializer if request.user.role == 'admin' else OrganizationSelfSerializer
+
+
 class OrganizationDetailView(APIView):
     """
     GET    /api/v1/organizations/<id>/  — detail
@@ -94,9 +110,10 @@ class OrganizationDetailView(APIView):
         except Organization.DoesNotExist:
             return None, Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        # Object-level permission: admin sees all, developer sees own only
-        from .membership import owned_organization_ids
-        if user.role == 'developer' and org.pk not in owned_organization_ids(user):
+        # Object-level permission: admin sees all, anyone else what they administer (the membership
+        # decides; checking only ``developer`` accounts let the others open any organization).
+        from apps.core.permissions import _membership_role_by_id
+        if user.role != 'admin' and _membership_role_by_id(user, org.pk) not in ('owner', 'org_admin'):
             return None, Response(status=status.HTTP_403_FORBIDDEN)
 
         return org, None
@@ -114,15 +131,9 @@ class OrganizationDetailView(APIView):
         if err:
             return err
 
-        # Only admin can change admin_user or is_verified
-        restricted = {'admin_user', 'is_verified'}
-        if request.user.role != 'admin' and restricted & set(request.data.keys()):
-            return Response(
-                {'detail': 'Only platform admins can change admin_user or is_verified.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        serializer = OrganizationDetailSerializer(org, data=request.data, partial=True)
+        if err := _platform_fields_refused(request):
+            return err
+        serializer = _org_serializer(request)(org, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         logger.info(f"Organization updated: {org.id} by user {request.user.id}")
@@ -153,16 +164,17 @@ class OrganizationMeView(APIView):
     parser_classes     = [MaskedMultiPartParser, MaskedFormParser, JSONParser]
 
     def _get_own_org(self, user):
-        # T-1032b: the active org if the caller owns it, else their first owned org.
-        from apps.core.permissions import get_active_membership
-        from .membership import owned_organization_ids
-        owned = owned_organization_ids(user)
-        active = get_active_membership(user)
-        org_id = active.organization_id if active and active.organization_id in owned else (
-            owned[0] if owned else None)
-        org = Organization.objects.filter(pk=org_id).first() if org_id else None
+        """
+        FBG-072: the active organization when the caller is its owner or org admin, whatever the
+        account type. Never another organization the caller happens to own.
+        """
+        from apps.core.permissions import get_active_membership, get_admin_org
+        org = get_admin_org(user)
         if org is not None:
             return org, None
+        if get_active_membership(user) is not None:
+            return None, Response({'detail': 'Only the organization\'s owners and admins manage its profile.'},
+                                  status=status.HTTP_403_FORBIDDEN)
         return None, Response(
             {'detail': 'No organization linked to your account.'},
             status=status.HTTP_404_NOT_FOUND,
@@ -170,8 +182,6 @@ class OrganizationMeView(APIView):
 
     @API.me
     def get(self, request):
-        if request.user.role not in ('admin', 'developer'):
-            return Response(status=status.HTTP_403_FORBIDDEN)
         org, err = self._get_own_org(request.user)
         if err:
             return err
@@ -179,21 +189,12 @@ class OrganizationMeView(APIView):
 
     @API.me_update
     def patch(self, request, *args, **kwargs):
-        if request.user.role not in ('admin', 'developer'):
-            return Response(status=status.HTTP_403_FORBIDDEN)
         org, err = self._get_own_org(request.user)
         if err:
             return err
-
-        # Non-admin developers cannot change admin_user or verification status
-        restricted = {'admin_user', 'is_verified'}
-        if request.user.role != 'admin' and restricted & set(request.data.keys()):
-            return Response(
-                {'detail': 'Only platform admins can change admin_user or is_verified.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        serializer = OrganizationDetailSerializer(org, data=request.data, partial=True)
+        if err := _platform_fields_refused(request):
+            return err
+        serializer = _org_serializer(request)(org, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(OrganizationDetailSerializer(org).data)
@@ -224,11 +225,12 @@ class OrgConfigView(APIView):
     http_method_names = ['get', 'patch', 'head', 'options']      # DELETE lives on OrgConfigKeyView
 
     def _get_org(self, user):
-        if user.role not in ('admin', 'developer'):
-            return None, Response(status=status.HTTP_403_FORBIDDEN)
-        from apps.core.permissions import get_admin_org
+        # FBG-072: the membership decides, not the account type.
+        from apps.core.permissions import get_active_membership, get_admin_org
         org = get_admin_org(user)
         if org is None:
+            if get_active_membership(user) is not None:
+                return None, Response(status=status.HTTP_403_FORBIDDEN)
             return None, Response(
                 {'detail': 'No organization linked to your account.'},
                 status=status.HTTP_404_NOT_FOUND,
@@ -485,6 +487,7 @@ class OrgAIStatsView(APIView):
             .order_by('-created_at')[:15]
         )
 
+        from apps.leads.manual import person_name
         from apps.leads.privacy import phone as lead_phone
         if aggregates_only:
             recent_messages = []
@@ -492,7 +495,7 @@ class OrgAIStatsView(APIView):
             {
                 'lead_id':    str(m.lead_id),
                 'lead_phone': lead_phone(m.lead),
-                'lead_name':  getattr(m.lead.user, 'name', None),
+                'lead_name':  person_name(m.lead) if m.lead_id else None,
                 'lead_score': m.lead.score,
                 'lead_status': m.lead.status,
                 'message_preview': m.body[:120],
@@ -654,11 +657,13 @@ class OrgRegistrationOTPVerifyView(APIView):
 
         user.is_phone_verified = True
         user.save(update_fields=['is_phone_verified'])
+        from .membership import claim_invites              # FBG-075
+        claim_invites(user)
 
         from apps.users.mfa import login_response       # T-1011: owners need MFA
         from apps.users.serializers import UserSerializer
         logger.info("Org registration OTP verified, user auto-logged in: user=%s", user.id)
-        return login_response(user, UserSerializer(user).data)
+        return login_response(user, UserSerializer(user).data, request=request)
 
 
 def _member_payload(m, user=None, *, contact=True):
@@ -743,11 +748,14 @@ class OrgMembershipView(_OrgMembersBase):
             return Response({'detail': 'phone is required.'}, status=status.HTTP_400_BAD_REQUEST)
         check_invite(request.user, org, role, employment_type)
 
+        # FBG-075: the same answer whether or not the number has an account
+        import re
+        phone = re.sub(r'[\s()-]', '', phone)
+        if not re.fullmatch(r'\+\d{7,15}', phone):
+            return Response({'detail': 'Phone must be in E.164 format, e.g. +923001234567.'},
+                            status=status.HTTP_400_BAD_REQUEST)
         user = User.objects.filter(phone=phone).first()
-        if not user:
-            return Response({'detail': 'No user found with this phone number.'}, status=status.HTTP_404_NOT_FOUND)
-
-        invite = create_invite(request.user, org, user, role, employment_type, request=request)
+        invite = create_invite(request.user, org, user, role, employment_type, phone=phone, request=request)
         return Response(OrgInviteSerializer(invite).data, status=status.HTTP_201_CREATED)
 
 

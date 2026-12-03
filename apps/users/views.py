@@ -76,7 +76,14 @@ from apps.core.errors import ApiError
 logger = logging.getLogger(__name__)
 
 
+def _claim_invites(user) -> None:
+    """FBG-075: the person just proved the number; invitations sent to it become theirs."""
+    from apps.organizations.membership import claim_invites
+    claim_invites(user)
+
+
 class SendOTPView(APIView):
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     ALLOWED_PURPOSES = ('otp_login', 'registration_verify')
     throttle_classes = [OtpSendThrottle, OtpDailyThrottle]
@@ -117,6 +124,7 @@ class SendOTPView(APIView):
 
 
 class VerifyOTPView(APIView):
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes = [OtpSendThrottle, OtpDailyThrottle]
 
@@ -137,7 +145,8 @@ class VerifyOTPView(APIView):
             raise ApiError('Your account has been deactivated. Please contact support.', 'auth.account_deactivated', 403)
 
         from .mfa import login_response              # T-1011: second factor when enrolled
-        return login_response(user, {'user': UserSerializer(user).data})
+        _claim_invites(user)
+        return login_response(user, {'user': UserSerializer(user).data}, request=request)
 
 
 class MeView(APIView):
@@ -164,6 +173,7 @@ class CookieTokenRefreshView(APIView):
     ROTATE_REFRESH_TOKENS=True, the old refresh token is blacklisted and a new
     refresh token is issued alongside the new access token.
     """
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
 
     @API.token_refresh
@@ -178,6 +188,12 @@ class CookieTokenRefreshView(APIView):
             new_access = str(refresh.access_token)
         except TokenError as exc:
             response = Response({'error': str(exc), 'code': 'auth.refresh_invalid'}, status=status.HTTP_401_UNAUTHORIZED)
+            _clear_auth_cookies(response)
+            return response
+        from . import sessions
+        if sessions.refused(refresh):                                       # FBG-080: signed out elsewhere
+            response = Response({'error': 'This session was signed out.', 'code': 'auth.session_ended'},
+                                status=status.HTTP_401_UNAUTHORIZED)
             _clear_auth_cookies(response)
             return response
         # T-1011: a session that skipped the second factor cannot be renewed.
@@ -203,6 +219,9 @@ class CookieTokenRefreshView(APIView):
             refresh.set_jti()
             refresh.set_exp()
             refresh.set_iat()
+            refresh.outstand()          # listed like the first one, so password change and revoke find it
+            sessions.renewed(owner, refresh, request)
+            new_access = str(refresh.access_token)
             new_raw_refresh = str(refresh)
 
         response = Response({'detail': 'Token refreshed.'})
@@ -228,7 +247,10 @@ class CookieTokenRefreshView(APIView):
 
 class LogoutView(APIView):
     """POST /auth/logout/ — blacklist the refresh token and clear auth cookies."""
-    permission_classes = [IsAuthenticated]
+    # FBG-085: an erased or deactivated account can still sign out. The refresh cookie itself is the
+    # proof; SameSite=Lax keeps other sites from sending it.
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     @API.logout
     def post(self, request):
@@ -236,7 +258,12 @@ class LogoutView(APIView):
         response = Response({'detail': 'Logged out.'}, status=status.HTTP_200_OK)
         if raw_refresh:
             try:
-                RefreshToken(raw_refresh).blacklist()
+                from . import sessions
+                from .models import UserSession
+                refresh = RefreshToken(raw_refresh)
+                refresh.blacklist()
+                if refresh.get(sessions.CLAIM):
+                    sessions.end(UserSession.objects.filter(pk=refresh[sessions.CLAIM], ended_at__isnull=True))
             except TokenError:
                 pass  # already expired — still clear cookies
         _clear_auth_cookies(response)
@@ -351,6 +378,7 @@ class CsrfTokenView(APIView):
 
 
 class PasswordLoginView(APIView):
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes   = [OtpSendThrottle]
 
@@ -382,10 +410,11 @@ class PasswordLoginView(APIView):
             return Response({'detail': 'Account is inactive.'}, status=403)
 
         from .mfa import login_response              # T-1011: second factor when enrolled
-        return login_response(user, UserSerializer(user).data)
+        return login_response(user, UserSerializer(user).data, request=request)
 
 
 class RegistrationOTPVerifyView(APIView):
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes   = [OtpSendThrottle]
 
@@ -408,6 +437,7 @@ class RegistrationOTPVerifyView(APIView):
             return Response({'detail': 'User not found.'}, status=400)
         user.is_phone_verified = True
         user.save(update_fields=['is_phone_verified'])
+        _claim_invites(user)
         return Response(
             {'detail': 'Phone verified. Your account is pending admin approval.'},
             status=200,
@@ -415,6 +445,7 @@ class RegistrationOTPVerifyView(APIView):
 
 
 class PasswordResetRequestView(APIView):
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes   = [OtpSendThrottle, OtpDailyThrottle]
 
@@ -446,6 +477,7 @@ class PasswordResetRequestView(APIView):
 
 
 class PasswordResetConfirmView(APIView):
+    authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes   = [OtpSendThrottle]
 
@@ -479,7 +511,7 @@ class PasswordResetConfirmView(APIView):
 
         # T-1011: a reset proves phone access only; an enrolled user still needs the second factor.
         from .mfa import login_response
-        return login_response(user, UserSerializer(user).data)
+        return login_response(user, UserSerializer(user).data, request=request)
 
 
 class PasswordChangeView(APIView):

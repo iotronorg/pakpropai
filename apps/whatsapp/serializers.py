@@ -15,6 +15,9 @@ class OrgWhatsAppConfigSerializer(serializers.ModelSerializer):
         for key in self._SECRET_KEYS:
             if data.get(key):
                 data[key] = '••••••••'
+        # FBG-070: the saved number receives messages only once Meta confirmed it
+        data['receives_messages'] = bool(instance.phone_number_id) and (
+            instance.organization.wa_phone_number_id == instance.phone_number_id)
         return data
 
     def validate(self, attrs):

@@ -67,27 +67,20 @@ class WhatsAppWebhookView(APIView):
             webhook_events_total.labels(gateway='whatsapp', result='bad_payload').inc()
             return Response(status=400)
 
-        phone_number_id = ''
-        for entry in payload.get('entry', []):
-            for change in entry.get('changes', []):
-                pnid = change.get('value', {}).get('metadata', {}).get('phone_number_id', '')
-                if pnid:
-                    phone_number_id = pnid
-                    break
-            if phone_number_id:
-                break
+        number_ids = list(dict.fromkeys(
+            pnid for entry in payload.get('entry', []) for change in entry.get('changes', [])
+            if (pnid := change.get('value', {}).get('metadata', {}).get('phone_number_id', ''))))
+        phone_number_id = number_ids[0] if number_ids else ''
 
-        # Phase 2: Resolve per-org app_secret; fall back to global.
-        app_secret = settings.WA_APP_SECRET
-        if phone_number_id:
-            try:
-                cfg = OrgWhatsAppConfig.objects.get(
-                    phone_number_id=phone_number_id, is_active=True
-                )
-                if cfg.app_secret:
-                    app_secret = cfg.app_secret
-            except OrgWhatsAppConfig.DoesNotExist:
-                pass
+        # Phase 2: Resolve per-org app_secret; fall back to global. FBG-070: only the organization
+        # Meta confirmed for the number is trusted, never whoever typed the id in; and its secret
+        # vouches for its own number alone, so a payload that mixes numbers needs one secret for all.
+        secrets = {self._secret_for(pnid) for pnid in number_ids} or {settings.WA_APP_SECRET}
+        if len(secrets) > 1:
+            logger.warning('WA webhook: one payload for numbers with different secrets')
+            webhook_events_total.labels(gateway='whatsapp', result='invalid_sig').inc()
+            return Response(status=403)
+        app_secret = secrets.pop()
 
         # Phase 3: Verify HMAC-SHA256 signature using the resolved secret.
         signature = request.headers.get('X-Hub-Signature-256', '')
@@ -113,6 +106,14 @@ class WhatsAppWebhookView(APIView):
                         logger.warning('wa.status_update_failed', exc_info=True)
 
         return Response({'status': 'ok'})
+
+    @staticmethod
+    def _secret_for(phone_number_id: str) -> str:
+        from .numbers import org_for_number
+        org = org_for_number(phone_number_id)
+        cfg = (OrgWhatsAppConfig.objects.filter(organization=org, phone_number_id=phone_number_id,
+                                                is_active=True).first() if org is not None else None)
+        return cfg.app_secret if cfg is not None and cfg.app_secret else settings.WA_APP_SECRET
 
     @staticmethod
     def _is_signature_valid(body: bytes, signature: str, secret: str) -> bool:
@@ -384,10 +385,14 @@ class OrgWhatsAppConfigView(APIView):
         if err:
             return err
         config, _ = OrgWhatsAppConfig.objects.get_or_create(organization=org)
+        had_number = config.phone_number_id
         serializer = OrgWhatsAppConfigSerializer(config, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         config.refresh_from_db()
+        if had_number and not config.phone_number_id:      # FBG-070: removed → stops receiving on it
+            from . import numbers
+            numbers.release(org)
 
         if config.access_token and config.phone_number_id:
             from .tasks import push_wa_business_profile_to_meta
@@ -425,7 +430,20 @@ class OrgWhatsAppVerifyView(APIView):
                 timeout=10,
             )
             if r.status_code == 200:
-                return Response({'ok': True, 'detail': 'Connection verified successfully.'})
+                # FBG-070: with the account id saved, the number is also confirmed for incoming messages.
+                if not config.waba_id:
+                    return Response({'ok': True, 'receives_messages': bool(org.wa_phone_number_id) and
+                                     org.wa_phone_number_id == config.phone_number_id,
+                                     'detail': 'Connection verified. Save the WhatsApp Business Account ID and '
+                                               'verify again to receive messages on this number.'})
+                from . import numbers
+                try:
+                    numbers.confirm(org, config)
+                except numbers.NumberError as exc:
+                    return Response({'ok': False, 'receives_messages': False, 'detail': str(exc),
+                                     'code': exc.code}, status=400)
+                return Response({'ok': True, 'receives_messages': True,
+                                 'detail': 'Connection verified successfully.'})
             return Response(
                 {'ok': False, 'detail': f'Meta API returned HTTP {r.status_code}. Check your credentials.'},
                 status=400,
@@ -433,7 +451,8 @@ class OrgWhatsAppVerifyView(APIView):
         except _http_requests.exceptions.Timeout:
             return Response({'ok': False, 'detail': 'Connection timed out reaching Meta API.'}, status=502)
         except Exception as exc:
-            return Response({'ok': False, 'detail': str(exc)}, status=502)
+            logger.warning('whatsapp.verify_failed org=%s error=%s', org.pk, type(exc).__name__)
+            return Response({'ok': False, 'detail': 'Meta could not be reached.'}, status=502)
 
 
 class OrgWhatsAppTestMessageView(APIView):
@@ -451,17 +470,23 @@ class OrgWhatsAppTestMessageView(APIView):
         phone = request.user.phone
         if not phone:
             return Response({'ok': False, 'detail': 'Your account has no phone number set.'}, status=400)
+        from .client import WhatsAppSendFailed, get_wa_client
         try:
-            from .client import get_wa_client
             client = get_wa_client(org)
-            client.send_text(
+            # FBG-069: raises when WhatsApp did not take it (buffering would look like success).
+            resp = client.send_text(
                 phone,
                 '✅ Test message from RealTron AI. Your WhatsApp integration is working correctly.',
                 skip_window_check=True,
+                buffer_on_failure=False,
             )
+            if not (isinstance(resp, dict) and resp.get('messages')):
+                raise WhatsAppSendFailed('not confirmed')
             return Response({'ok': True})
         except Exception as exc:
-            return Response({'ok': False, 'detail': str(exc)}, status=502)
+            logger.warning('whatsapp.test_message_failed org=%s error=%s', org.pk, type(exc).__name__)
+            return Response({'ok': False, 'detail': 'WhatsApp did not accept the test message. Check the connection '
+                             'details and try again.', 'code': 'whatsapp.send_failed'}, status=502)
 
 
 class WaProfileSyncView(APIView):

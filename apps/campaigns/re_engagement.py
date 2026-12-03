@@ -63,7 +63,8 @@ class ReEngagementScanner:
             qs = qs.filter(organization=org)
 
         from apps.leads.privacy import contactable
-        return contactable(qs)
+        from apps.whatsapp.optout import opted_out_users
+        return contactable(qs).exclude(user_id__in=opted_out_users())       # FBG-083: marketing off
 
 
 class LeadContextBuilder:
@@ -192,6 +193,9 @@ def run_reengagement_pass(org_id: str = None) -> int:
             if not lead.user or not lead.user.phone:
                 continue
 
+            from apps.compliance import consent
+            if not consent.allows(lead.user, consent.AI):       # FBG-083: their chat is not sent to the AI
+                continue
             context = builder.build_context(lead)
             message = generator.generate(lead, context, lead.organization)
 

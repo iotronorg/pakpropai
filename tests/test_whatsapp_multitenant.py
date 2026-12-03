@@ -168,6 +168,8 @@ class WebhookPostSignatureTests(TestCase):
         OrgWhatsAppConfig.objects.create(
             organization=org, phone_number_id='pnid_test', app_secret='org-secret', is_active=True
         )
+        org.wa_phone_number_id = 'pnid_test'                  # FBG-070: only a confirmed number counts
+        org.save(update_fields=['wa_phone_number_id'])
         body = _wa_payload(phone_number_id='pnid_test')
         r = self.client.post(
             self._webhook_url(), body,

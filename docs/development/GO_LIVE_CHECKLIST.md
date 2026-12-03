@@ -652,3 +652,10 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
   - Lead and listing CSV exports (`leads_csv`, `listings_csv`) are streamed on download and never uploaded; each download is audited.
 - **API (additive):** see the frontend API map §15 and the OpenAPI schema. New public endpoints: `markets/`, `markets/{code}/`, `billing/plans/`, `auth/link-token/exchange/`.
 
+## 85. Session-47 changes: frontend backend gaps FBG‑063…085 (ADR‑092)
+- [ ] **Before migrating:** check that no two organizations share `wa_phone_number_id`. The migration stops and names them.
+- [ ] Migrate: `users 0017`, `organizations 0031`–`0032`, `leads 0032`.
+- [ ] **Right after the deploy:** `python manage.py confirm_wa_numbers`. Until a number is confirmed, webhooks signed with that organization's own secret answer 403.
+- [ ] Rotate the WhatsApp access tokens of organizations whose provisioning ever failed (they may be in old logs).
+- [ ] Review memberships that agents may have given themselves (FBG‑079).
+- **Behaviour changes:** WhatsApp AI and auto-reply switches and consents now take effect; `GET compliance/export/` only lists; inviting an unknown number is 201.

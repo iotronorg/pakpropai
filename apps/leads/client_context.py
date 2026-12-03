@@ -28,8 +28,10 @@ def for_lead(lead) -> dict:
     if not lead.user_id:
         return empty
     convs = Conversation.objects.filter(user_id=lead.user_id)
-    conv = (convs.filter(organization_id=lead.organization_id).order_by('-last_message_at').first()
-            or convs.filter(organization__isnull=True).order_by('-last_message_at').first())
+    own = convs.filter(organization_id=lead.organization_id).order_by('-last_message_at').first()
+    # FBG-065: the team typed the number in; what the person did elsewhere is not theirs to read
+    conv = own if lead.source == lead.Source.MANUAL else (
+            own or convs.filter(organization__isnull=True).order_by('-last_message_at').first())
     if conv is None:
         return empty
     state = ConversationState.objects.filter(conversation=conv).first()

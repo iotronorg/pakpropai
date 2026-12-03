@@ -11,7 +11,7 @@ from apps.core.permissions import IsAdminOrDeveloper
 from apps.organizations.models import Organization
 from . import openapi as API
 from .models import Agent
-from .serializers import AgentSerializer, AgentRegistrationSerializer
+from .serializers import AgentSerializer, AgentSelfSerializer, AgentRegistrationSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ def _get_developer_org(user) -> Organization:
 
 class AgentMeView(generics.RetrieveUpdateAPIView):
     """GET/PATCH /agents/me/ — agent's own profile."""
-    serializer_class   = AgentSerializer
+    serializer_class   = AgentSelfSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_object(self):

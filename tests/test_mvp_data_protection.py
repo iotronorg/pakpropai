@@ -163,6 +163,7 @@ ERASED = 'erased'            # row deleted, emptied or unlinked by a step
 KEPT = 'kept, the account it points to is anonymous'
 RELATIONS = {
     'admin.LogEntry.user': ERASED, 'token_blacklist.OutstandingToken.user': ERASED, 'users.MFADevice.user': ERASED,
+    'users.UserSession.user': ERASED,
     'users.MFARecoveryCode.user': ERASED, 'organizations.OrganizationMembership.user': ERASED,
     'properties.Property.owner': ERASED, 'ai.AIInteraction.user': ERASED, 'ai.PendingAction.user': ERASED,
     'ai.AITrace.user': ERASED, 'conversations.Conversation.user': ERASED, 'notifications.Notification.user': ERASED,

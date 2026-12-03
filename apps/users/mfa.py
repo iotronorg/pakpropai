@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
 import secrets
 import struct
 import time
@@ -55,6 +56,10 @@ SCOPE_ENROLL = 'enroll'
 
 class MFAError(Exception):
     http_status = 400
+
+    def __init__(self, message='', *, attempts_remaining: int | None = None, retry_after: int | None = None):
+        super().__init__(message)
+        self.attempts_remaining, self.retry_after = attempts_remaining, retry_after
 
 
 class MFALocked(MFAError):
@@ -150,17 +155,35 @@ def _fail_key(user) -> str:
 
 def check_not_locked(user):
     if int(cache.get(_fail_key(user)) or 0) >= MAX_FAILURES:
-        raise MFALocked('Too many wrong codes. Try again in 15 minutes.')
+        raise MFALocked('Too many wrong codes. Try again in 15 minutes.', retry_after=lock_seconds(user))
 
 
-def _record_failure(user):
+def _record_failure(user) -> int:
+    """Count a wrong code; returns the tries left before the lock (FBG-076)."""
     key = _fail_key(user)
-    cache.add(key, 0, LOCKOUT_SECONDS)
-    cache.incr(key)
+    if cache.add(key, 0, LOCKOUT_SECONDS):
+        cache.set(_until_key(user), time.time() + LOCKOUT_SECONDS, LOCKOUT_SECONDS)
+    try:
+        failures = cache.incr(key)
+    except ValueError:                           # expired between the two calls
+        cache.set(key, 1, LOCKOUT_SECONDS)
+        cache.set(_until_key(user), time.time() + LOCKOUT_SECONDS, LOCKOUT_SECONDS)
+        failures = 1
+    return max(0, MAX_FAILURES - int(failures))
+
+
+def _until_key(user) -> str:
+    return f'{_fail_key(user)}:until'
+
+
+def lock_seconds(user) -> int:
+    """Seconds until the failure count is forgotten (the lock ends)."""
+    until = cache.get(_until_key(user))
+    return max(1, math.ceil(until - time.time())) if until else LOCKOUT_SECONDS
 
 
 def _clear_failures(user):
-    cache.delete(_fail_key(user))
+    cache.delete_many([_fail_key(user), _until_key(user)])
 
 
 # ── Codes ─────────────────────────────────────────────────────────────────────
@@ -211,8 +234,7 @@ def verify_code(user, code: str, *, allow_recovery: bool = True) -> str:
         if used:
             _clear_failures(user)
             return 'recovery'
-    _record_failure(user)
-    raise MFAError('Invalid or already used code.')
+    raise MFAError('Invalid or already used code.', attempts_remaining=_record_failure(user))
 
 
 # ── Enrolment ─────────────────────────────────────────────────────────────────
@@ -238,8 +260,8 @@ def confirm_setup(user, code: str) -> list[str]:
         raise MFAError('Start MFA setup first.')
     step = match_step(device.secret, code)
     if step is None:
-        _record_failure(user)
-        raise MFAError('Invalid code. Check the time on your device and try again.')
+        raise MFAError('Invalid code. Check the time on your device and try again.',
+                       attempts_remaining=_record_failure(user))
     with transaction.atomic():
         device.confirmed_at = timezone.now()
         device.last_used_step = step
@@ -299,7 +321,7 @@ def read_challenge(token: str, scopes: tuple[str, ...], *, consume: bool):
 
 # ── Login gate ────────────────────────────────────────────────────────────────
 
-def login_response(user, body, *, status: int = 200):
+def login_response(user, body, *, status: int = 200, request=None):
     """
     The single place that issues login tokens. ``body`` is the normal success
     payload (dict) — used only when no second step is needed.
@@ -313,17 +335,19 @@ def login_response(user, body, *, status: int = 200):
         return Response({'mfa_enrollment_required': True,
                          'mfa_token': issue_challenge(user, SCOPE_ENROLL)}, status=200)
     response = Response(body, status=status)
-    issue_tokens(response, user, mfa=False)
+    issue_tokens(response, user, mfa=False, request=request)
     if required:
         response['X-MFA-Enrollment-Required'] = 'true'
     return response
 
 
-def issue_tokens(response, user, *, mfa: bool):
+def issue_tokens(response, user, *, mfa: bool, request=None):
     from rest_framework_simplejwt.tokens import RefreshToken
     from .views import _set_auth_cookies
     refresh = RefreshToken.for_user(user)
     if mfa:
         refresh['mfa'] = True
+    from . import sessions
+    sessions.start(user, refresh, request)                  # FBG-080
     _set_auth_cookies(response, str(refresh.access_token), str(refresh), role=user.role)
     return response

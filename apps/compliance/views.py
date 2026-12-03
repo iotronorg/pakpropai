@@ -14,15 +14,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
-from apps.core.permissions import PlatformCompliance, IsAdminOrOrgAdmin, get_user_org
+from apps.core.permissions import PlatformCompliance, IsAdminOrOrgAdmin, get_admin_org
 
 from . import openapi as API
 from .models import (
-    ConsentRecord, DataExportFile, DataExportRequest, DataDeletionRequest,
+    DataExportFile, DataExportRequest, DataDeletionRequest,
     PIIDetectionEvent, PrivacyAuditLog,
     ComplianceSanctionRecord, SanctionScreeningResult,
 )
-from .utils import org_is_gdpr_jurisdiction, get_request_org
 
 logger = logging.getLogger(__name__)
 
@@ -31,40 +30,29 @@ def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def _require_gdpr(request):
-    """Raise Http404 if the request's org is not in a GDPR jurisdiction."""
-    org = get_request_org(request)
-    if not org or not org_is_gdpr_jurisdiction(org):
-        raise Http404
-
-
 class ConsentView(APIView):
+    """
+    The person's own consent per purpose, in every market (FBG-083). Marketing, analytics and AI
+    processing take effect at once (``apps.compliance.consent``); AI memory has its own endpoint,
+    which also deletes the profile (T-2040).
+    """
     permission_classes = [IsAuthenticated]
+
+    @API.consent_list
+    def get(self, request):
+        from . import consent
+        return Response({'results': consent.states(request.user)})
 
     @API.consent
     def post(self, request):
-        _require_gdpr(request)
+        from . import consent
         purpose = request.data.get('purpose')
-        revoke  = request.data.get('revoke', False)
-        # AI memory has its own endpoint, which also deletes the profile (T-2040).
-        valid_purposes = [c.value for c in ConsentRecord.Purpose if c != ConsentRecord.Purpose.AI_MEMORY]
-        if purpose not in valid_purposes:
-            return Response(
-                {'detail': f"Invalid purpose. Choose from: {valid_purposes}"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        record, _ = ConsentRecord.objects.get_or_create(
-            user=request.user,
-            purpose=purpose,
-            defaults={'is_active': not revoke},
-        )
-        if revoke:
-            record.is_active  = False
-            record.revoked_at = timezone.now()
-        else:
-            record.is_active  = True
-            record.revoked_at = None
-        record.save(update_fields=['is_active', 'revoked_at'])
+        revoke = str(request.data.get('revoke', False)).lower() in ('true', '1', 'yes')
+        valid = [p.value for p in consent.EDITABLE]
+        if purpose not in valid:
+            return Response({'detail': f"Invalid purpose. Choose from: {valid}"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        record = consent.set_choice(request.user, purpose, not revoke)
         return Response({'purpose': purpose, 'is_active': record.is_active})
 
 
@@ -80,10 +68,14 @@ class DataExportView(APIView):
     def post(self, request):
         return self._request_export(request)
 
-    @extend_schema(request=None, responses=OpenApiTypes.OBJECT, deprecated=True,
-                   description='Kept for older clients; use POST.')
+    @API.export_list
     def get(self, request):
-        return self._request_export(request)
+        """The caller's own exports, newest first (FBG-084). Asking for one is POST only."""
+        rows = list(DataExportRequest.objects.filter(user=request.user).order_by('-requested_at')[:20])
+        expiry = dict(DataExportFile.objects.filter(request__in=rows).values_list('request_id', 'expires_at'))
+        return Response({'results': [
+            {'id': str(r.pk), 'status': r.status, 'requested_at': r.requested_at,
+             'completed_at': r.completed_at, 'expires_at': expiry.get(r.pk)} for r in rows]})
 
     def _request_export(self, request):
         from django.db import transaction
@@ -139,38 +131,61 @@ class DataDeletionView(APIView):
     @API.deletion
     def delete(self, request):
         from django.db import transaction
-        from .erasure import blocked_reason
+        from .erasure import blocked_code, blocked_reason
         from .tasks import execute_data_deletion
         if reason := blocked_reason(request.user):
-            return Response({'detail': reason}, status=status.HTTP_409_CONFLICT)
+            return Response({'detail': reason, 'code': blocked_code(reason),
+                             'error_info': {'status': 409, 'code': blocked_code(reason), 'message': reason}},
+                            status=status.HTTP_409_CONFLICT)
         S = DataDeletionRequest.Status
         with transaction.atomic():
             type(request.user).objects.select_for_update().filter(pk=request.user.pk).first()
             open_req = (DataDeletionRequest.objects.filter(user=request.user, status__in=[S.PENDING, S.PROCESSING])
                         .order_by('-requested_at').first())
             if open_req is not None:
-                return Response({'id': str(open_req.id), 'status': open_req.status}, status=status.HTTP_200_OK)
+                return self._signed_out({'id': str(open_req.id), 'status': open_req.status}, status.HTTP_200_OK)
             req = DataDeletionRequest.objects.create(user=request.user, request_source='api')
             req_id = str(req.id)
             transaction.on_commit(lambda: execute_data_deletion.delay(req_id))
-        return Response({'id': req_id, 'status': req.status}, status=status.HTTP_202_ACCEPTED)
+        return self._signed_out({'id': req_id, 'status': req.status}, status.HTTP_202_ACCEPTED)
+
+    @staticmethod
+    def _signed_out(body, code):
+        """FBG-085: without the cookies, another account can sign in on this browser at once."""
+        from apps.users.views import _clear_auth_cookies
+        response = Response(body, status=code)
+        _clear_auth_cookies(response)
+        return response
 
 
 # ── Privacy compliance views ────────────────────────────────────────────────
 
+def _org_rows(request, qs):
+    """
+    The rows the caller may read (FBG-082): a platform admin all of them (``?org=`` narrows), anyone
+    else only those of the organization they administer. No organization → nothing, whatever the
+    account type (filtering only ``developer`` accounts let the others read every organization).
+    """
+    if request.user.role == 'admin':
+        org_id = request.query_params.get('org')
+        if org_id:
+            import uuid
+            from rest_framework.exceptions import ValidationError
+            try:
+                return qs.filter(org_id=uuid.UUID(org_id))
+            except ValueError:
+                raise ValidationError({'org': 'Must be an organization id.'}) from None
+        return qs
+    org = get_admin_org(request.user)
+    return qs.filter(org=org) if org is not None else qs.none()
+
+
 class PrivacyAuditLogView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminOrOrgAdmin]
 
     @API.privacy_log
     def get(self, request):
-        user = request.user
-        if user.role == 'agent':
-            return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
-
-        qs = PrivacyAuditLog.objects.order_by('-created_at')
-        if user.role == 'developer':
-            org = get_user_org(user)
-            qs = qs.filter(org=org)
+        qs = _org_rows(request, PrivacyAuditLog.objects.order_by('-created_at'))
 
         action = request.query_params.get('action')
         if action:
@@ -198,8 +213,8 @@ class RightToBeForgottenView(APIView):
         if not re.match(r'^\+\d{7,15}$', phone):
             return Response({'detail': 'Invalid E.164 phone number.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        org = get_user_org(request.user)
-        if request.user.role == 'developer' and org is None:
+        org = get_admin_org(request.user)
+        if request.user.role != 'admin' and org is None:
             return Response({'detail': 'No organization found.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -224,8 +239,8 @@ class RTBFStatusView(APIView):
         except DataDeletionRequest.DoesNotExist:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if request.user.role == 'developer':
-            org = get_user_org(request.user)
+        if request.user.role != 'admin':
+            org = get_admin_org(request.user)
             from apps.core.permissions import _membership_role_by_id
             # Legacy rule kept: only the subject org's owner (ADR-020: via membership).
             if org is None or _membership_role_by_id(req.user, org.pk) != 'owner':
@@ -247,16 +262,7 @@ class PrivacyAuditExportView(APIView):
 
     @API.privacy_export
     def get(self, request):
-        user = request.user
-        qs = PrivacyAuditLog.objects.order_by('-created_at')
-
-        if user.role == 'developer':
-            org = get_user_org(user)
-            qs = qs.filter(org=org)
-        elif user.role == 'admin':
-            org_id = request.query_params.get('org')
-            if org_id:
-                qs = qs.filter(org_id=org_id)
+        qs = _org_rows(request, PrivacyAuditLog.objects.order_by('-created_at'))
 
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -280,13 +286,9 @@ class PIIDetectionSummaryView(APIView):
         from django.utils import timezone as tz
         from datetime import timedelta
 
-        user = request.user
         cutoff = tz.now() - timedelta(hours=24)
-        qs = PIIDetectionEvent.objects.filter(detected_at__gte=cutoff)
+        qs = _org_rows(request, PIIDetectionEvent.objects.filter(detected_at__gte=cutoff))
 
-        if user.role == 'developer':
-            org = get_user_org(user)
-            qs = qs.filter(org=org)
 
         summary = dict(qs.values_list('pattern_name').annotate(count=Count('id')).values_list('pattern_name', 'count'))
         return Response(summary)
@@ -296,18 +298,11 @@ class PIIDetectionSummaryView(APIView):
 
 class ComplianceScreeningListView(APIView):
     """GET /compliance/screenings/ — list screening results scoped to org."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminOrOrgAdmin]
 
     @API.screenings
     def get(self, request):
-        user = request.user
-        if user.role == 'agent':
-            return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
-
-        qs = SanctionScreeningResult.objects.order_by('-screened_at')
-        if user.role == 'developer':
-            org = get_user_org(user)
-            qs = qs.filter(org=org)
+        qs = _org_rows(request, SanctionScreeningResult.objects.order_by('-screened_at'))
 
         status_filter = request.query_params.get('status')
         if status_filter:
@@ -327,23 +322,13 @@ class ComplianceScreeningListView(APIView):
 
 class ComplianceScreeningDetailView(APIView):
     """GET /compliance/screenings/<uuid:screening_id>/ — single result."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminOrOrgAdmin]
 
     @API.screening
     def get(self, request, screening_id):
-        user = request.user
-        if user.role == 'agent':
-            return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
-
-        try:
-            sr = SanctionScreeningResult.objects.get(screening_id=screening_id)
-        except SanctionScreeningResult.DoesNotExist:
+        sr = _org_rows(request, SanctionScreeningResult.objects.all()).filter(screening_id=screening_id).first()
+        if sr is None:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-        if user.role == 'developer':
-            org = get_user_org(user)
-            if sr.org != org:
-                return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
 
         return Response({
             'screening_id':     str(sr.screening_id),
@@ -433,16 +418,7 @@ class ComplianceReportExportView(APIView):
 
     @API.screenings_export
     def get(self, request):
-        user = request.user
-        qs = SanctionScreeningResult.objects.order_by('-screened_at')
-
-        if user.role == 'developer':
-            org = get_user_org(user)
-            qs = qs.filter(org=org)
-        elif user.role == 'admin':
-            org_id = request.query_params.get('org')
-            if org_id:
-                qs = qs.filter(org_id=org_id)
+        qs = _org_rows(request, SanctionScreeningResult.objects.order_by('-screened_at'))
 
         buf = io.StringIO()
         writer = csv.writer(buf)

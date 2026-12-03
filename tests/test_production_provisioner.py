@@ -49,7 +49,8 @@ class MetaVerifyWABATest(TestCase):
                    return_value=_mock_response(200, error_payload)):
             with self.assertRaises(ProvisioningError) as ctx:
                 client.verify_waba('123', 'bad_token')
-        self.assertIn('Invalid OAuth', ctx.exception.detail)
+        self.assertIn('190', ctx.exception.detail)              # FBG-068: Meta's own text is not stored
+        self.assertNotIn('Invalid OAuth', ctx.exception.detail)
 
 
 class MetaRegisterWebhookTest(TestCase):

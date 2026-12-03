@@ -109,6 +109,9 @@ def _send_client_reengagement(lead) -> None:
         user = lead.user
         if not user or not user.phone or withheld(lead):
             return
+        from apps.whatsapp.optout import opted_out_users
+        if opted_out_users().filter(pk=user.pk).exists():        # FBG-083: marketing off, or STOP
+            return
 
         city   = lead.city_interest or 'your area of interest'
         intent = lead.get_intent_display() if lead.intent else 'a property'

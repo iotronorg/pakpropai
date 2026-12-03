@@ -640,6 +640,9 @@ class UnifiedMessage(models.Model):
     has_media       = models.BooleanField()
     media_url       = models.CharField(max_length=200)
     created_at      = models.DateTimeField()
+    delivery_status = models.CharField(max_length=10)             # FBG-063 ('' = unknown)
+    status_at       = models.DateTimeField(null=True)
+    error_code      = models.CharField(max_length=40)
 
     class Meta:
         managed  = False

@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
@@ -331,7 +332,8 @@ def invite_member(actor, organization, user, role, employment_type='internal', *
 # ── Invitations (T-1032c, KI-041): pending until the invitee accepts ────────
 
 def _invite_snapshot(inv) -> dict:
-    return {'invitee_id': str(inv.invitee_id), 'organization_id': str(inv.organization_id),
+    # FBG-075: no invitee id; it would tell the organization whether the number has an account
+    return {'organization_id': str(inv.organization_id),
             'role': inv.role, 'employment_type': inv.employment_type, 'status': inv.status}
 
 
@@ -351,9 +353,10 @@ def _notify_invitee(invite) -> None:
 
 
 @transaction.atomic
-def create_invite(actor, organization, user, role, employment_type='internal', *, request=None):
+def create_invite(actor, organization, user, role, employment_type='internal', *, phone=None, request=None):
     """
-    Invite ``user`` to ``organization``. Nothing is granted until they accept.
+    Invite ``user``, or the owner of ``phone`` who has no account yet (``user`` None, FBG-075), to
+    ``organization``. Nothing is granted until they accept; an unregistered number gets no message.
 
     Raises ``MembershipConflict`` when the user is already an active member or
     already has an open invite. Returns the ``OrganizationInvite``.
@@ -364,17 +367,21 @@ def create_invite(actor, organization, user, role, employment_type='internal', *
     from apps.organizations.models import OrganizationInvite as Invite
 
     check_invite(actor, organization, role, employment_type)
-    if _model().objects.filter(user=user, organization=organization, is_active=True).exists():
+    phone = phone or user.phone
+    if user is not None and _model().objects.filter(user=user, organization=organization, is_active=True).exists():
         raise MembershipConflict('User is already a member of this organization.')
     now = timezone.now()
     # A lapsed invite no longer blocks a new one.
-    (Invite.objects.filter(organization=organization, invitee=user,
+    same = Q(phone=phone) | (Q(invitee=user) if user is not None else Q(pk__in=[]))
+    (Invite.objects.filter(same, organization=organization,
                            status=Invite.Status.PENDING, expires_at__lte=now)
      .update(status=Invite.Status.EXPIRED, responded_at=now))
+    if Invite.objects.filter(same, organization=organization, status=Invite.Status.PENDING).exists():
+        raise MembershipConflict('User already has a pending invitation to this organization.')
     try:
         with transaction.atomic():
             invite = Invite.objects.create(
-                organization=organization, invitee=user, invited_by=actor, role=role,
+                organization=organization, invitee=user, phone=phone, invited_by=actor, role=role,
                 employment_type=employment_type,
                 expires_at=now + timedelta(days=getattr(settings, 'ORG_INVITE_TTL_DAYS', 7)),
             )
@@ -382,15 +389,32 @@ def create_invite(actor, organization, user, role, employment_type='internal', *
         raise MembershipConflict('User already has a pending invitation to this organization.')
     _audit(actor, AuditLog.Action.CREATE, invite, 'membership.invite_created',
            after=_invite_snapshot(invite), request=request)
-    _notify_invitee(invite)
-    logger.info('membership.invite_created invite=%s user=%s org=%s role=%s by=%s',
-                invite.pk, user.pk, organization.pk, role, getattr(actor, 'pk', None))
+    if user is not None:
+        _notify_invitee(invite)
+    logger.info('membership.invite_created invite=%s org=%s role=%s by=%s',
+                invite.pk, organization.pk, role, getattr(actor, 'pk', None))
     return invite
+
+
+def claim_invites(user) -> int:
+    """``user`` proved their number: open invitations sent to it before they had an account are theirs."""
+    from apps.organizations.models import OrganizationInvite as Invite
+    if not user.phone or not user.is_active:
+        return 0
+    n = 0
+    for invite in Invite.objects.filter(phone=user.phone, invitee__isnull=True, status=Invite.Status.PENDING,
+                                        expires_at__gt=timezone.now()):
+        try:
+            with transaction.atomic():
+                n += Invite.objects.filter(pk=invite.pk, invitee__isnull=True).update(invitee=user)
+        except IntegrityError:                       # they already have one from this organization
+            continue
+    return n
 
 
 def _lock_open_invite(invite_id, **filters):
     from apps.organizations.models import OrganizationInvite as Invite
-    invite = (Invite.objects.select_for_update().select_related('organization', 'invitee')
+    invite = (Invite.objects.select_for_update(of=('self',)).select_related('organization', 'invitee')
               .filter(pk=invite_id, **filters).first())
     if invite is None:
         raise NotFound('Invitation not found.')

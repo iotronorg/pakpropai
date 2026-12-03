@@ -13,12 +13,21 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_sche
 from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
 from apps.core.permissions import get_user_org
 from apps.viewings.views import FeedbackSerializer, ViewingRefused, save_feedback
+from .manual import ManualLeadSerializer, person_name
 from .models import Lead, LeadActivity, LeadScoreHistory, Appointment, ConversationMessage
 from .serializers import (AppointmentSerializer, ConversationMessageSerializer, LeadNoteSerializer,
                           LeadSendListingSerializer, LeadSendMessageSerializer, LeadSendTemplateSerializer,
                           LeadSerializer, LeadActivitySerializer, LeadScoreHistorySerializer)
 
 logger = logging.getLogger(__name__)
+
+
+def _check_ai_consent(lead):
+    """FBG-083: a person who switched AI processing off is not read by the AI here either."""
+    from apps.compliance import consent
+    from apps.core.errors import ApiError
+    if not consent.allows(lead.user, consent.AI):
+        raise ApiError('This person switched AI processing off.', 'ai.consent_off', 403)
 
 
 def _lead_log(lead):
@@ -39,10 +48,24 @@ class LeadViewSet(viewsets.ModelViewSet):
     permission_classes = [IsDashboardUser]
     http_method_names  = ['get', 'post', 'patch', 'head', 'options']
 
-    @extend_schema(parameters=[IDEMPOTENCY_PARAMETER])
+    @extend_schema(parameters=[IDEMPOTENCY_PARAMETER], request=ManualLeadSerializer, responses={
+        201: LeadSerializer, 400: OpenApiResponse(description='Invalid fields, or no organization'),
+        403: OpenApiResponse(description='The role cannot add leads'),
+        409: OpenApiResponse(description='`lead.duplicate`: an open lead exists; `lead_id` when you may open it')})
     @idempotent
     def create(self, request, *args, **kwargs):
-        return super().create(request, *args, **kwargs)
+        """Add a lead by hand: a walk-in or a phone call (FBG-065)."""
+        from . import manual
+        body = ManualLeadSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        lead = manual.create(request.user, body.validated_data)
+        if isinstance(lead, manual.Duplicate):
+            message = 'This person already has an open lead here.'
+            return Response({'detail': message, 'lead_id': str(lead.lead_id) if lead.lead_id else None,
+                             'error_info': {'status': 409, 'code': 'lead.duplicate', 'message': message}},
+                            status=status.HTTP_409_CONFLICT)
+        return Response(LeadSerializer(lead, context=self.get_serializer_context()).data,
+                        status=status.HTTP_201_CREATED)
 
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):     # schema generation (T-1091)
@@ -266,6 +289,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         Returns an AI-written summary of the lead's conversation history.
         """
         lead = self.get_object()
+        _check_ai_consent(lead)
         msgs = list(
             _lead_log(lead).order_by('-created_at')[:30]
         )[::-1]  # last 30 messages, oldest first
@@ -301,6 +325,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         Returns 3 context-aware reply suggestions for the agent.
         """
         lead = self.get_object()
+        _check_ai_consent(lead)
         msgs = list(_lead_log(lead).order_by('-created_at')[:10])[::-1]
 
         if not msgs:
@@ -397,7 +422,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         data = LeadActivitySerializer(rows, many=True).data
         for row, a in zip(data, rows):
             row['lead_id'] = str(a.lead_id)
-            row['lead_name'] = getattr(a.lead.user, 'name', None)
+            row['lead_name'] = person_name(a.lead)
         return Response({'results': data, 'next': rows[-1].created_at.isoformat() if len(rows) == limit else None})
 
     @action(detail=True, methods=['get'], url_path='score-history')

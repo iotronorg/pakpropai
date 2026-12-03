@@ -341,6 +341,7 @@ SPECTACULAR_SETTINGS = {
         'ThreadReportStatusEnum': 'apps.enquiries.models.ThreadReport.Status',
         'ThreadReportCategoryEnum': 'apps.enquiries.models.ThreadReport.Category',
         'FavouriteKindEnum': 'apps.preferences.models.Favourite.Kind',
+        'LeadIntentEnum': 'apps.leads.models.Lead.Intent',               # FBG-065
         'LeadTaskKindEnum': 'apps.leads.models.LeadTask.Kind',          # T-3020
         'LeadTaskStatusEnum': 'apps.leads.models.LeadTask.Status',
         'AlertChannelEnum': 'apps.preferences.models.SavedSearch.Channel',
@@ -927,6 +928,10 @@ PRIVACY_MASK_FIELD_ALLOWLIST = [
      'fields': ['phone', 'email']},                           # admin creates an org: business contact
     {'path': r'^/api/v1/organizations/(me|[0-9a-f-]{36})/$', 'methods': ['PATCH', 'PUT'],
      'fields': ['phone', 'email']},                           # org business contact
+    {'path': r'^/api/v1/whatsapp/config/$', 'methods': ['PATCH'],
+     'fields': ['display_phone', 'localized_greeting']},      # FBG-067: the business number, and its public greeting
+    {'path': r'^/api/v1/leads/$', 'methods': ['POST'],
+     'fields': ['phone']},                                    # FBG-065: a lead added by hand is found by phone
     # KI-142 (owner decision 2026-11-30): an org admin publishes the org's own FAQ, office phones
     # and emails included; the file upload's text follows the same rule (ai.knowledge_views).
     {'path': r'^/api/v1/ai/knowledge/$', 'methods': ['POST'],

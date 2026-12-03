@@ -133,6 +133,16 @@ class OrganizationDetailSerializer(serializers.ModelSerializer):
         return user
 
 
+class OrganizationSelfSerializer(OrganizationDetailSerializer):
+    """
+    What an organization's owners and admins may change about it (FBG-073). Billing, status,
+    type, market and ownership belong to the platform (or to their own flows) and are read only.
+    """
+    class Meta(OrganizationDetailSerializer.Meta):
+        read_only_fields = OrganizationDetailSerializer.Meta.read_only_fields + (
+            'plan', 'org_type', 'country', 'is_active', 'is_verified', 'admin_user')
+
+
 _E164_RE = re.compile(r'^\+\d{7,15}$')
 
 
@@ -206,7 +216,7 @@ class OrgInviteSerializer(serializers.ModelSerializer):
     """Invitation (T-1032c). ``status`` reads ``expired`` once past ``expires_at``."""
     organization_id   = serializers.CharField(source='organization.id', read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
-    invitee_phone     = serializers.CharField(source='invitee.phone', read_only=True)
+    invitee_phone     = serializers.CharField(source='phone', read_only=True)
     invited_by_name   = serializers.CharField(source='invited_by.name', read_only=True, allow_null=True,
                                               default=None)
     status            = serializers.SerializerMethodField()

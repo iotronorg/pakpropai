@@ -667,6 +667,15 @@ class AIServiceManager:
             confirmation.close_reply_window(phone, organization)
             return kill_switch.paused_reply(message)
 
+        # ── 0a. The person switched AI processing off (FBG-083) ────────────────
+        from apps.compliance import consent
+        if not consent.allows(user, consent.AI):
+            tracing.note(route='stopped')
+            if not interactive:
+                return ''
+            confirmation.close_reply_window(phone, organization)
+            return 'AI replies are switched off for your account. You can turn them on in your privacy settings.'
+
         # ── 0b. Answer to a pending action (T-2012): no model involved ─────────
         if interactive:
             answer = confirmation.resolve_reply(phone, message, user, organization)

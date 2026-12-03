@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.errors import ApiError
 from apps.core.throttles import AiQueryThrottle
 from apps.properties.search_views import ListingSummarySerializer
 
@@ -233,6 +234,9 @@ class MessageListView(ListAPIView):
         if WhatsAppSession.objects.filter(user=request.user,
                                           conversation_mode=WhatsAppSession.ConversationMode.BLOCKED).exists():
             raise exceptions.PermissionDenied('Your account is suspended pending compliance review.')
+        from apps.compliance import consent
+        if not consent.allows(request.user, consent.AI):              # FBG-083
+            raise ApiError('AI processing is switched off in your privacy settings.', 'ai.consent_off', 403)
         if conv.channel != Conversation.Channel.WEB:
             raise Conflict('Reply to this conversation on WhatsApp.', 'wrong_channel')
         if not conv.is_open:

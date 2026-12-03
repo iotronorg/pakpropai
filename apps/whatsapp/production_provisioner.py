@@ -5,6 +5,8 @@ from django.utils import timezone
 
 import requests
 
+from .numbers import NumberError, meta_problem
+
 logger = logging.getLogger(__name__)
 
 GRAPH_API_BASE = 'https://graph.facebook.com/v18.0'
@@ -24,6 +26,16 @@ class MigrationResult:
     properties_count: int
 
 
+def _network(step, exc) -> ProvisioningError:
+    """FBG-068: the exception text holds the request URL, so only its type is logged and nothing is stored."""
+    logger.warning('provisioning.meta_unreachable step=%s error=%s', step, type(exc).__name__)
+    return ProvisioningError(step, 'Meta could not be reached. Try again later.')
+
+
+def _auth(access_token: str) -> dict:
+    return {'Authorization': f'Bearer {access_token}'}         # never in the URL (FBG-068)
+
+
 class MetaHandshakeClient:
 
     def verify_waba(self, waba_id: str, access_token: str) -> dict:
@@ -31,16 +43,17 @@ class MetaHandshakeClient:
         try:
             resp = requests.get(
                 url,
-                params={'fields': 'id,name,currency,timezone_id', 'access_token': access_token},
+                params={'fields': 'id,name,currency,timezone_id'},
+                headers=_auth(access_token),
                 timeout=10,
             )
         except requests.RequestException as exc:
-            raise ProvisioningError('waba', f"Network error: {exc}")
+            raise _network('waba', exc) from None
         if resp.status_code != 200:
-            raise ProvisioningError('waba', f"Meta API {resp.status_code}: {resp.text[:200]}")
+            raise ProvisioningError('waba', meta_problem(resp))
         data = resp.json()
         if 'error' in data:
-            raise ProvisioningError('waba', data['error'].get('message', 'Unknown Meta error'))
+            raise ProvisioningError('waba', meta_problem(resp))
         return data
 
     def register_webhook(self, waba_id: str, access_token: str, webhook_url: str, verify_token: str) -> bool:
@@ -48,8 +61,8 @@ class MetaHandshakeClient:
         try:
             resp = requests.post(
                 url,
+                headers=_auth(access_token),
                 json={
-                    'access_token': access_token,
                     'callback_url': webhook_url,
                     'verify_token': verify_token,
                     'fields': ['messages'],
@@ -57,12 +70,15 @@ class MetaHandshakeClient:
                 timeout=10,
             )
         except requests.RequestException as exc:
-            raise ProvisioningError('webhook', f"Network error: {exc}")
+            raise _network('webhook', exc) from None
         if resp.status_code not in (200, 201):
-            data = resp.json()
-            if 'error' in data and data['error'].get('code') == 100:
+            try:
+                data = resp.json()
+            except ValueError:
+                data = {}
+            if isinstance(data, dict) and (data.get('error') or {}).get('code') == 100:
                 return True
-            raise ProvisioningError('webhook', f"Meta API {resp.status_code}: {resp.text[:200]}")
+            raise ProvisioningError('webhook', meta_problem(resp))
         return True
 
     def get_approved_templates(self, waba_id: str, access_token: str) -> list:
@@ -70,13 +86,14 @@ class MetaHandshakeClient:
         try:
             resp = requests.get(
                 url,
-                params={'status': 'APPROVED', 'access_token': access_token},
+                params={'status': 'APPROVED'},
+                headers=_auth(access_token),
                 timeout=10,
             )
         except requests.RequestException as exc:
-            raise ProvisioningError('templates', f"Network error: {exc}")
+            raise _network('templates', exc) from None
         if resp.status_code != 200:
-            raise ProvisioningError('templates', f"Meta API {resp.status_code}: {resp.text[:200]}")
+            raise ProvisioningError('templates', meta_problem(resp))
         data = resp.json()
         return data.get('data', [])
 
@@ -140,6 +157,16 @@ class ProductionProvisioningService:
                 record.waba_verified_at = timezone.now()
                 record.save(update_fields=['waba_verified_at'])
                 logger.info("WABA verified for org %s", org_id)
+
+            # Step 1b: the saved number is theirs, so it may receive messages (FBG-070)
+            if wa_config.phone_number_id and org.wa_phone_number_id != wa_config.phone_number_id:
+                record.last_step = 'waba'
+                record.save(update_fields=['last_step'])
+                from . import numbers
+                try:
+                    numbers.confirm(org, wa_config)
+                except NumberError as exc:
+                    raise ProvisioningError('waba', str(exc)) from None
 
             # Step 2: Webhook registration
             if not record.webhook_verified_at:

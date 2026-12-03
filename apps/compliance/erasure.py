@@ -130,6 +130,16 @@ def blocked_reason(user) -> str:
     return ''
 
 
+_BLOCKED_CODES = {'Staff accounts are removed by an administrator.': 'account.staff',
+                  'Transfer the ownership of your organization first.': 'account.owns_organization',
+                  'A reservation is in progress.': 'account.reservation_open'}
+
+
+def blocked_code(reason: str) -> str:
+    """Machine code of a ``blocked_reason`` (FBG-085)."""
+    return _BLOCKED_CODES.get(reason, 'account.blocked')
+
+
 def only_customer_of(user, org) -> bool:
     """The person is known to this organization only; the platform holds nothing else about them."""
     from apps.conversations.models import Conversation
@@ -333,9 +343,13 @@ def _account(user):
     from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
 
     from apps.organizations.models import OrganizationMembership
-    from apps.users.models import MFADevice, MFARecoveryCode, OTPCode
+    from apps.users.models import MFADevice, MFARecoveryCode, OTPCode, UserSession
     OTPCode.objects.filter(phone__in=_phones(user)).delete()
-    for model in (MFADevice, MFARecoveryCode, OrganizationMembership, LogEntry):
+    from apps.organizations.models import OrganizationInvite
+    OrganizationInvite.objects.filter(Q(invitee=user) | Q(phone__in=_phones(user)), status='pending').update(
+        status='revoked')
+    OrganizationInvite.objects.filter(Q(invitee=user) | Q(phone__in=_phones(user))).update(phone='')
+    for model in (MFADevice, MFARecoveryCode, UserSession, OrganizationMembership, LogEntry):
         model.objects.filter(user=user).delete()
     OutstandingToken.objects.filter(user=user).update(user=None)
     user.is_active, user.mfa_enabled, user.name, user.email = False, False, _DELETED, \

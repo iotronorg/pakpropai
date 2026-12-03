@@ -44,7 +44,7 @@ class ExportForEveryoneTest(TestCase):
         with patch('apps.compliance.tasks.generate_data_export.delay') as delay, \
                 self.captureOnCommitCallbacks(execute=True):
             first = self.api(user).post('/api/v1/compliance/export/')
-            again = self.api(user).get('/api/v1/compliance/export/')        # legacy verb
+            again = self.api(user).post('/api/v1/compliance/export/')       # FBG-084: GET only lists
             theirs = self.api(other).post('/api/v1/compliance/export/')
         self.assertEqual((first.status_code, again.status_code, theirs.status_code), (202, 200, 202))
         self.assertEqual(again.data['id'], first.data['id'])

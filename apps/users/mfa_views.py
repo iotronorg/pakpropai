@@ -29,14 +29,24 @@ class _OptionalChallenge(serializers.Serializer):
 
 
 def _error(exc):
-    return Response({'detail': str(exc)}, status=exc.http_status)
+    """FBG-076: a wrong code says how many tries are left, a lock how long it lasts."""
+    body, headers = {'detail': str(exc)}, {}
+    if exc.attempts_remaining is not None:
+        body['attempts_remaining'] = exc.attempts_remaining
+    if exc.retry_after is not None:
+        body['retry_after'] = exc.retry_after
+        headers['Retry-After'] = str(exc.retry_after)
+    return Response(body, status=exc.http_status, headers=headers)
 
 
 def _enrolling_user(request, *, consume: bool):
-    """Authenticated user, or the user of an enrolment challenge (scope enroll)."""
-    if request.user and request.user.is_authenticated:
-        return request.user, False
+    """
+    The user of the enrolment challenge (scope enroll) when one is sent, else the signed-in user.
+    FBG-077: the challenge wins, so a cookie of another account on a shared browser cannot enrol it.
+    """
     token = request.data.get('mfa_token', '')
+    if not token and request.user and request.user.is_authenticated:
+        return request.user, False
     return mfa.read_challenge(token, (mfa.SCOPE_ENROLL,), consume=consume), True
 
 
@@ -83,7 +93,7 @@ class MfaVerifyView(APIView):
             return _error(exc)
         response = Response({'user': UserSerializer(user).data, 'method': method,
                              'recovery_codes_remaining': mfa.recovery_codes_left(user)})
-        return mfa.issue_tokens(response, user, mfa=True)
+        return mfa.issue_tokens(response, user, mfa=True, request=request)
 
 
 def _lenient():
@@ -124,7 +134,7 @@ class TotpConfirmView(APIView):
             return _error(exc)
         mfa.revoke_sessions(user)          # tokens from before enrolment lack the mfa claim
         response = Response({'recovery_codes': codes, 'user': UserSerializer(user).data})
-        return mfa.issue_tokens(response, user, mfa=True)
+        return mfa.issue_tokens(response, user, mfa=True, request=request)
 
 
 class TotpDisableView(APIView):

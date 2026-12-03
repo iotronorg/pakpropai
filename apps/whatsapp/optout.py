@@ -49,6 +49,9 @@ def apply(session, user, kind: str) -> None:
     else:
         session.opted_out_at = None
         prefs.saved_searches = True
+    if kind == 'stop':                                  # FBG-083: one answer wherever it is read
+        from apps.compliance import consent
+        consent.set_choice(user, consent.MARKETING, False)
     session.save(update_fields=['opted_out_at'])
     prefs.save(update_fields=['marketing', 'saved_searches'])
     from apps.core.audit import safe_record
@@ -57,6 +60,17 @@ def apply(session, user, kind: str) -> None:
 
 
 def opted_out_users():
-    """Users who sent STOP on any WhatsApp number (campaign audiences exclude them)."""
+    """
+    Users campaigns must leave out: they sent STOP on any WhatsApp number, or switched marketing off
+    (FBG-083). Switching marketing on again later than STOP is the explicit opt-in that lifts it.
+    """
+    from django.contrib.auth import get_user_model
+    from django.db.models import Exists, OuterRef, Q
+    from apps.compliance import consent
+    from apps.compliance.models import ConsentRecord
     from .models import WhatsAppSession
-    return WhatsAppSession.objects.filter(opted_out_at__isnull=False, user__isnull=False).values('user_id')
+    again = ConsentRecord.objects.filter(user_id=OuterRef('user_id'), purpose=consent.MARKETING, is_active=True,
+                                         given_at__gt=OuterRef('opted_out_at'))
+    stopped = WhatsAppSession.objects.filter(opted_out_at__isnull=False, user__isnull=False).exclude(Exists(again))
+    return get_user_model().objects.filter(
+        Q(pk__in=stopped.values('user_id')) | Q(pk__in=consent.refused_users(consent.MARKETING))).values('pk')

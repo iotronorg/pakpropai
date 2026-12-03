@@ -9,7 +9,6 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_sche
 from rest_framework import serializers as s
 
 ERROR = OpenApiResponse(description='Refused; `detail` and `error_info` (ADR-017)')
-GDPR_ONLY = OpenApiResponse(description='Not available: the organization is not in a GDPR jurisdiction (KI-112)')
 CSV = {(200, 'text/csv'): OpenApiTypes.BINARY}
 
 SCREENING = {
@@ -33,7 +32,18 @@ ORG_FILTER = OpenApiParameter('org', str, description='Platform admins only: one
 consent = extend_schema(
     request=inline_serializer('ConsentRequest', {'purpose': s.CharField(), 'revoke': s.BooleanField(default=False)}),
     responses={200: inline_serializer('ConsentState', {'purpose': s.CharField(), 'is_active': s.BooleanField()}),
-               400: ERROR, 404: GDPR_ONLY})
+               400: ERROR}, description='`revoke: true` switches it off. Takes effect at once (FBG-083).')
+consent_list = extend_schema(responses={200: inline_serializer('ConsentStates', {
+    'results': inline_serializer('ConsentChoice', {
+        'purpose': s.CharField(), 'label': s.CharField(),
+        'chosen': s.BooleanField(help_text='False: the person never chose; the default applies'),
+        'is_active': s.BooleanField(), 'editable': s.BooleanField(help_text='False: has its own endpoint'),
+        'updated_at': s.DateTimeField(allow_null=True)}, many=True)})})
+export_list = extend_schema(operation_id='compliance_export_list', responses={200: inline_serializer(
+    'DataExportList', {'results': inline_serializer('DataExportRow', {
+        'id': s.UUIDField(), 'status': s.CharField(), 'requested_at': s.DateTimeField(),
+        'completed_at': s.DateTimeField(allow_null=True), 'expires_at': s.DateTimeField(allow_null=True)},
+        many=True)})}, description='Own requests, newest first, at most 20.')
 export_status = extend_schema(operation_id='compliance_export_status', responses=inline_serializer('DataExportStatus', {
     'id': s.UUIDField(), 'status': s.CharField(), 'requested_at': s.DateTimeField(),
     'expires_at': s.DateTimeField(allow_null=True)}))
@@ -42,7 +52,7 @@ deletion = extend_schema(responses={
     200: OpenApiResponse(description='A request is already open; it is returned'),
     409: ERROR}, description='Open in every market (KI-112).')
 privacy_log = extend_schema(
-    parameters=[OpenApiParameter('action', str), OpenApiParameter('jurisdiction', str)],
+    parameters=[OpenApiParameter('action', str), OpenApiParameter('jurisdiction', str), ORG_FILTER],
     responses={200: inline_serializer('PrivacyAuditEntry', PRIVACY_LOG, many=True), 403: ERROR},
     description='At most 200 rows, newest first.')
 privacy_export = extend_schema(parameters=[ORG_FILTER], responses=CSV)
@@ -57,7 +67,7 @@ pii_summary = extend_schema(responses={200: OpenApiResponse(
     OpenApiTypes.OBJECT, description='Pattern name → number of detections in the last 24 hours (integers)')})
 screenings = extend_schema(
     operation_id='compliance_screenings_list',
-    parameters=[OpenApiParameter('status', str), OpenApiParameter('date_from', OpenApiTypes.DATE)],
+    parameters=[OpenApiParameter('status', str), OpenApiParameter('date_from', OpenApiTypes.DATE), ORG_FILTER],
     responses={200: inline_serializer('ScreeningResult', SCREENING, many=True), 403: ERROR},
     description='At most 200 rows, newest first.')
 screening = extend_schema(responses={200: inline_serializer('ScreeningResultDetail', SCREENING), 403: ERROR, 404: ERROR})

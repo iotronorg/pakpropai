@@ -220,6 +220,16 @@ def listing(user, params) -> dict:
     return {'results': rows, 'next_cursor': nxt}
 
 
+def one(user, session_id) -> dict | None:
+    """One WhatsApp conversation in the list's row shape (FBG-064)."""
+    s = sessions_qs(user).filter(pk=session_id).first()
+    if s is None:
+        return None
+    row = session_row(s, _hidden(user))
+    row.pop('sort_at')
+    return row
+
+
 def mark_read(user, session) -> None:
     from .models import InboxReadMarker
     InboxReadMarker.objects.update_or_create(user=user, session=session, defaults={'read_at': timezone.now()})

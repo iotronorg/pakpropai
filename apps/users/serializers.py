@@ -2,7 +2,7 @@ import re
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
-from .models import User
+from .models import User, _PK_CNIC_RE
 
 _E164_RE = re.compile(r'^\+\d{7,15}$')
 
@@ -39,6 +39,14 @@ class UserSerializer(serializers.ModelSerializer):
                   'ntn', 'cnic', 'last_active', 'created_at', 'is_phone_verified')
         read_only_fields = ('id', 'phone', 'role', 'last_active', 'created_at')
         extra_kwargs = {'is_phone_verified': {'read_only': True}}
+
+    def validate_cnic(self, value):
+        """FBG-081: the model's rule (``User.clean``), which a ModelSerializer does not run."""
+        value = (value or '').strip() or None
+        phone = str(getattr(self.instance, 'phone', '') or '')
+        if value and phone.startswith(('+92', '03')) and not _PK_CNIC_RE.match(value):
+            raise serializers.ValidationError('Pakistan CNIC must be in the format XXXXX-XXXXXXX-X')
+        return value
 
 
 class UserListSerializer(serializers.ModelSerializer):

@@ -54,7 +54,8 @@ class AllowlistTest(TestCase):
 
     def test_non_listed_endpoint_and_nested_keys_masked(self):
         out = _run('/api/v1/leads/', {'phone': PHONE, 'notes': PHONE})
-        self.assertNotIn(PHONE, json.dumps(out))
+        self.assertEqual(out['phone'], PHONE)          # FBG-065: the lead is found by it
+        self.assertNotIn(PHONE, out['notes'])
         out = _run('/api/v1/agents/register/', {'profile': {'phone': PHONE}})
         self.assertNotIn(PHONE, json.dumps(out))       # only top-level keys are allowed
 

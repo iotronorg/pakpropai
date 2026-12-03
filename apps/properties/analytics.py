@@ -62,8 +62,18 @@ def record(counter: str, listings) -> None:
         logger.warning('listing_analytics.write_failed counter=%s listings=%d', counter, len(ordered), exc_info=True)
 
 
-def record_on_commit(counter: str, listing) -> None:
+def _counts(user) -> bool:
+    """FBG-083: nothing a person does is counted once they switched analytics off."""
+    from apps.compliance import consent
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return True
+    return consent.allows(user, consent.ANALYTICS)
+
+
+def record_on_commit(counter: str, listing, user=None) -> None:
     """For events inside a transaction: counted only if it commits."""
+    if not _counts(user):
+        return
     transaction.on_commit(lambda: record(counter, [listing]))
 
 
@@ -101,7 +111,8 @@ def _managed_by(user, listing) -> bool:
 
 
 def detail_viewed(request, listing) -> None:
-    if is_bot(request) or _managed_by(getattr(request, 'user', None), listing):
+    user = getattr(request, 'user', None)
+    if is_bot(request) or not _counts(user) or _managed_by(user, listing):
         return
     if first_view_today(_visitor(request), listing):
         record(DETAIL_VIEWS, [listing])
@@ -109,18 +120,20 @@ def detail_viewed(request, listing) -> None:
 
 def detail_viewed_in_chat(user, listing) -> None:
     """The assistant showed one listing's details to a person (WhatsApp or web chat)."""
-    if user is None or _managed_by(user, listing):
+    if user is None or not _counts(user) or _managed_by(user, listing):
         return
     if first_view_today(f'u:{user.pk}', listing):
         record(DETAIL_VIEWS, [listing])
 
 
-def shown(request, listings) -> None:
-    """Listings shown in one page of search results. ``request`` is None for the assistant."""
+def shown(request, listings, person=None) -> None:
+    """Listings shown in one page of search results. ``request`` is None for the assistant (``person``: to whom)."""
     listings = list(listings)
     if not listings or (request is not None and is_bot(request)):
         return
     user = getattr(request, 'user', None) if request is not None else None
+    if not _counts(user if request is not None else person):
+        return
     if user is not None and getattr(user, 'is_authenticated', False):
         from apps.agents.models import Agent
         from apps.organizations.models import OrganizationMembership

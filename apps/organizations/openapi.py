@@ -10,8 +10,8 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_sche
 from rest_framework import serializers as s
 
 from .serializers import (
-    OrganizationDetailSerializer, OrganizationListSerializer, OrgRegistrationOTPVerifySerializer,
-    OrgRegistrationSerializer,
+    OrganizationDetailSerializer, OrganizationListSerializer, OrganizationSelfSerializer,
+    OrgRegistrationOTPVerifySerializer, OrgRegistrationSerializer,
 )
 
 ERROR = OpenApiResponse(description='Refused; `detail` and `error_info` (ADR-017)')
@@ -40,7 +40,7 @@ org_update = extend_schema(request=OrganizationDetailSerializer,
 org_delete = extend_schema(responses={204: None, 403: ERROR, 404: ERROR})
 me = extend_schema(operation_id='organizations_me_retrieve',
                    responses={200: OrganizationDetailSerializer, 403: ERROR, 404: ERROR})
-me_update = extend_schema(request=OrganizationDetailSerializer,
+me_update = extend_schema(request=OrganizationSelfSerializer,
                           responses={200: OrganizationDetailSerializer, 400: ERROR, 403: ERROR, 404: ERROR})
 suspend = extend_schema(request=None, responses={200: OrganizationDetailSerializer, 400: ERROR, 404: ERROR})
 activate = extend_schema(request=None, responses={200: OrganizationDetailSerializer, 400: ERROR, 404: ERROR})

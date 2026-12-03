@@ -29,6 +29,7 @@ PUBLIC: dict[tuple[str, str], str] = {
     ('/api/v1/agents/register/', 'POST'): _LOGIN,
     ('/api/v1/auth/csrf/', 'GET'): 'issues the CSRF cookie the login form needs',
     ('/api/v1/auth/login/', 'POST'): _LOGIN,
+    ('/api/v1/auth/logout/', 'POST'): 'only ends the session of the refresh cookie sent; works for a closed account (FBG-085)',
     ('/api/v1/auth/mfa/verify/', 'POST'): _LOGIN + ' (needs the short-lived MFA challenge)',
     ('/api/v1/auth/otp/send/', 'POST'): _LOGIN,
     ('/api/v1/auth/otp/verify/', 'POST'): _LOGIN,

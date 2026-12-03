@@ -13,7 +13,7 @@ def _person_phone(person, lead) -> str | None:
 class LeadSerializer(serializers.ModelSerializer):
     phone             = serializers.SerializerMethodField(help_text='null: the person stopped sharing it')
     contact_withheld  = serializers.SerializerMethodField()
-    name              = serializers.CharField(source='user.name', read_only=True, allow_null=True)
+    name              = serializers.SerializerMethodField(help_text='A lead added by hand: the name your team typed')
     conversation      = serializers.SerializerMethodField()
     intent_score      = serializers.IntegerField(source='score', read_only=True)
     score_factors     = serializers.JSONField(read_only=True)
@@ -32,6 +32,10 @@ class LeadSerializer(serializers.ModelSerializer):
     last_activity_at = serializers.SerializerMethodField()
     last_message_preview = serializers.SerializerMethodField()
     needs_reply = serializers.SerializerMethodField()
+
+    def get_name(self, obj) -> str | None:
+        from .manual import person_name
+        return person_name(obj)
 
     def get_organization_id(self, obj) -> str | None:
         return str(obj.organization_id) if obj.organization_id else None
@@ -146,7 +150,7 @@ class ConversationMessageSerializer(serializers.ModelSerializer):
 
 class AppointmentSerializer(serializers.ModelSerializer):
     lead_phone      = serializers.SerializerMethodField()
-    lead_name       = serializers.CharField(source='lead.user.name', read_only=True, allow_null=True)
+    lead_name       = serializers.SerializerMethodField()
     agent_name      = serializers.CharField(source='agent.name', read_only=True, allow_null=True)
     property_title  = serializers.CharField(source='property.title', read_only=True, allow_null=True)
     duration_minutes = serializers.IntegerField(min_value=5, max_value=480, required=False)
@@ -170,6 +174,10 @@ class AppointmentSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ('id', 'lead_phone', 'lead_name', 'agent_name', 'property_title',
                             'timezone', 'reminder_sent_at', 'created_by', 'created_at', 'updated_at')
+
+    def get_lead_name(self, obj) -> str | None:
+        from .manual import person_name
+        return person_name(obj.lead) if obj.lead_id else None
 
     def get_lead_phone(self, a) -> str | None:
         return privacy.phone(a.lead)

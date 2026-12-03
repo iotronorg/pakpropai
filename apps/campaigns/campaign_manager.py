@@ -267,7 +267,9 @@ class CampaignOrchestrator:
         tier     = campaign.messaging_tier
 
         from apps.leads.privacy import withheld
-        if withheld(recipient.lead):             # consent withdrawn after the list was built (KI-074)
+        from apps.whatsapp.optout import opted_out_users
+        out = recipient.lead is not None and opted_out_users().filter(pk=recipient.lead.user_id).exists()
+        if out or withheld(recipient.lead):      # consent withdrawn after the list was built (KI-074)
             recipient.delivery_status = CampaignRecipient.DeliveryStatus.SKIPPED
             recipient.save(update_fields=['delivery_status'])
             return

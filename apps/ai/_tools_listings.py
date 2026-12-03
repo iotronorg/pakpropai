@@ -179,7 +179,7 @@ def _run(base: dict, args: dict, asked=()) -> dict:
         return _ask(echo, missing, [_QUESTIONS[m] for m in ('location', 'purpose') if m in missing])
 
     found = S.execute(crit, viewer_org=_ctx_org.get(), limit=LIMIT)
-    A.shown(None, [h.listing for h in found.hits])
+    A.shown(None, [h.listing for h in found.hits], person=_ctx_user.get())
     from apps.preferences.services import note_search       # T-5106: only with ai_memory consent
     note_search(_ctx_user.get(), crit)
     out = {'count': found.total, 'criteria': echo, 'ranking_version': found.ranking_version,

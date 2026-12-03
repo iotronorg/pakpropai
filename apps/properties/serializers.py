@@ -208,6 +208,8 @@ class ListingV2ValidationMixin:
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        if self.instance is None and not attrs.get('country') and (country := self._organization_country()):
+            attrs['country'] = country                   # FBG-071: the organization's market, not the platform's
         for new, old in (('size_value', 'area_marla'), ('size_unit', 'area_unit')):
             if old not in attrs:
                 continue
@@ -236,6 +238,27 @@ class ListingV2ValidationMixin:
                 raise serializers.ValidationError(
                     {'location_id': f'Location is not in market {market}.'})
         return attrs
+
+    def _organization_country(self):
+        """Country of the organization a new listing is created for (None: no organization)."""
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated:
+            return None
+        from apps.organizations.models import Organization
+        if user.role == 'admin':
+            import uuid
+            raw = request.data.get('organization') if hasattr(request.data, 'get') else None
+            try:
+                org = Organization.objects.filter(pk=uuid.UUID(str(raw))).first() if raw else None
+            except ValueError:
+                org = None
+        elif user.role in ('developer', 'agent'):        # as perform_create decides the owner
+            from apps.core.permissions import get_user_org
+            org = get_user_org(user)
+        else:
+            org = None
+        return (org.market_id or org.country or None) if org is not None else None
 
     def _target_market(self, attrs):
         """Market the written listing will be validated against."""

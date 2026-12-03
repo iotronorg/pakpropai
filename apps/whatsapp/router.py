@@ -65,13 +65,9 @@ class MessageRouter:
     @classmethod
     def _resolve_org(cls, phone_number_id: str):
         """Return the active Organization that owns this WA phone_number_id, or None."""
-        if not phone_number_id:
-            return None
         try:
-            from apps.organizations.models import Organization
-            return Organization.objects.filter(
-                wa_phone_number_id=phone_number_id, is_active=True
-            ).first()
+            from .numbers import org_for_number           # FBG-070: confirmed numbers only
+            return org_for_number(phone_number_id)
         except Exception:
             return None
 
@@ -94,30 +90,35 @@ class MessageRouter:
             update_fields.append('organization')
         session_db.save(update_fields=update_fields)
 
+        from . import automation
+        notices = automation.auto_replies(org)             # FBG-066: off → no automatic answers
+
         # Deactivated clients cannot use the service.
         if not user.is_active:
-            cls._send_and_log(
-                phone,
-                "⛔ Your account has been suspended. Please contact support for assistance.",
-                session_db,
-                org=org,
-            )
+            if notices:
+                cls._send_and_log(
+                    phone,
+                    "⛔ Your account has been suspended. Please contact support for assistance.",
+                    session_db,
+                    org=org,
+                )
             return
 
         # Non-client roles (agent, developer, admin) use the web dashboard.
         # If they message the bot, redirect them and stop processing.
         if user.role != 'client':
-            cls._send_and_log(
-                phone,
-                (
-                    "👋 Hi! Your account has dashboard access.\n\n"
-                    "Please use the *RealTron AI dashboard* to manage your "
-                    "listings, leads, and settings.\n\n"
-                    "This WhatsApp number is for property buyers and clients only."
-                ),
-                session_db,
-                org=org,
-            )
+            if notices:
+                cls._send_and_log(
+                    phone,
+                    (
+                        "👋 Hi! Your account has dashboard access.\n\n"
+                        "Please use the *RealTron AI dashboard* to manage your "
+                        "listings, leads, and settings.\n\n"
+                        "This WhatsApp number is for property buyers and clients only."
+                    ),
+                    session_db,
+                    org=org,
+                )
             return
 
         # Every WhatsApp client interaction auto-registers the user as a lead.
@@ -146,6 +147,8 @@ class MessageRouter:
 
         # ── BLOCKED (AML): return canned reply, no AI, no agent ──────────────
         if session_db.conversation_mode == WhatsAppSession.ConversationMode.BLOCKED:
+            if not notices:
+                return
             cls._send_and_log(
                 phone,
                 "Your account access has been suspended pending compliance review. "
@@ -175,6 +178,11 @@ class MessageRouter:
             if getattr(session_db, 'copilot_active', False):
                 from apps.whatsapp.tasks import process_copilot_recommendations
                 process_copilot_recommendations.delay(session_id=str(session_db.id))
+            return
+
+        # ── AI off for the organization or the person (FBG-066, FBG-083): wait for the team ──
+        if not automation.ai_replies(org, user):
+            cls._wait_for_team(message_data, phone, session_db, org, msg_type)
             return
 
         # ── Resolve message text ───────────────────────────────────────────
@@ -358,6 +366,19 @@ class MessageRouter:
             )
 
         cls._send_and_log(phone, reply, session_db, org=org)
+
+    @classmethod
+    def _wait_for_team(cls, message_data: dict, phone: str, session_db, org, msg_type: str):
+        """Keep the message and flag the conversation for a person; nothing is answered or read by the AI."""
+        cls._close_confirmation(phone, org)
+        media = message_data.get(msg_type) if isinstance(message_data.get(msg_type), dict) else {}
+        body = (message_data.get('text', {}).get('body', '') or media.get('caption', '')
+                or f'[{"location pin" if msg_type == "location" else msg_type}]')
+        from . import control
+        control.request_handoff(session_db, 'ai_off')      # first: the live event then says needs_reply
+        if org is not None:
+            cls._broadcast_to_agent_room(message_data, session_db, org, msg_type)
+        cls._log_inbound(message_data, session_db, body, msg_type)
 
     @staticmethod
     def _close_confirmation(phone: str, org=None):

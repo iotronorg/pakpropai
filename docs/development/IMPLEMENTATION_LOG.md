@@ -919,3 +919,8 @@
 - **Deploy (FBG‑027/028):** `OPENAPI_SCHEMA_PUBLIC` release warning, `AUTH_COOKIE_DOMAIN`, `ALLOWED_FRONTEND_ORIGINS`, `apps/core/ws_origin.py` in `config/asgi.py`; `.env.example`.
 - **Tests:** `tests/test_fbg_{session,scoping,crm,whatsapp,platform,admin}.py` (60 tests); older tests updated where expectations changed.
 - **Fixes after the first full run (10 guard failures):** public allow‑list for the four new public endpoints (`test_endpoint_matrix`); staged contract migration renumbered to `0031_drop_admin_user`; `ConversationMessage.idempotency_key` and the two team‑member relations classified (`test_mvp_data_protection`); `OrgBillingStateSerializer` for the schema (OpenAPI budget and both release‑check tests); billing usage back to owner/org admin only (`test_permission_matrix`, T‑1031b); `PKR`/`PK` literals replaced with market helpers in `billing/views.py`, `whatsapp/optout.py`, `whatsapp/router.py` (`test_markets` ratchet).
+
+## 2026-12-03 — Session 47: frontend backend gaps FBG‑063…085 (ADR‑092)
+- **New files:** `leads/manual.py`, `whatsapp/{numbers,automation}.py`, `whatsapp/management/commands/confirm_wa_numbers.py`, `compliance/consent.py`, `users/sessions.py`, `tests/test_fbg_session47.py`.
+- **Migrations:** `users 0017`, `organizations 0031` (stops if two organizations share a number), `organizations 0032` (data), `leads 0032` (message view).
+- **Staged contract migration** renumbered to `0033_drop_admin_user`.

@@ -1,4 +1,5 @@
 import logging
+import re
 
 from django.core.cache import cache
 from rest_framework.views import APIView
@@ -22,28 +23,47 @@ _PLATFORM_DEFAULTS = {
 _THEME_TTL = 300  # seconds — matches TenantDomainMiddleware TTL
 
 
+_DOMAIN_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$')
+
+
+def _org_for_domain(host: str):
+    """The organization of a domain, resolved exactly as for the Host header."""
+    from django.conf import settings
+    from apps.core.middleware import TenantDomainMiddleware
+    platform = getattr(settings, 'REALTRON_PLATFORM_DOMAIN', 'realtron.ai')
+    if host == platform:
+        return None
+    return TenantDomainMiddleware(lambda r: None)._lookup(host, platform, host.endswith(f'.{platform}'))
+
+
 class ThemeConfigView(APIView):
     """
     GET /api/v1/theme/
     Public endpoint — no auth. Returns the active tenant's theme palette.
     Resolution: Redis cache → DB. Falls back to platform defaults.
-    Tenant is resolved from the Host header by TenantDomainMiddleware.
+    Tenant is resolved from ``?domain=`` when given (FBG-074), else from the Host header
+    by TenantDomainMiddleware.
     """
     permission_classes     = []
     authentication_classes = []
 
     @API.public_theme
     def get(self, request):
-        host = request.get_host().split(':')[0].lower()
+        # FBG-074: the frontend server cannot send another Host, so it names the visitor's domain.
+        asked = request.query_params.get('domain', '').strip().lower().split(':')[0].rstrip('.')
+        if asked:
+            if len(asked) > 253 or not _DOMAIN_RE.match(asked):
+                return Response(_PLATFORM_DEFAULTS)
+            host, org = asked, _org_for_domain(asked)
+        else:
+            host, org = request.get_host().split(':')[0].lower(), getattr(request, 'tenant_org', None)
+        if org is None:                          # checked first: a domain that moved keeps no old theme
+            return Response(_PLATFORM_DEFAULTS)
         cache_key = f'theme_cfg:{host}'
 
         cached = cache.get(cache_key)
         if cached is not None:
             return Response(cached)
-
-        org = getattr(request, 'tenant_org', None)
-        if org is None:
-            return Response(_PLATFORM_DEFAULTS)
 
         try:
             theme = org.theme

@@ -7,6 +7,7 @@ from .views import (
     PasswordResetRequestView, PasswordResetConfirmView, PasswordChangeView,
 )
 
+from .sessions import AuthSessionsView, AuthSessionView
 from .admin_views import PlatformRoleView, UserDeactivateView, UserMfaResetView
 from .mfa_views import (MfaStatusView, MfaVerifyView, RecoveryCodesView, TotpConfirmView,
                         TotpDisableView, TotpSetupView)
@@ -26,6 +27,8 @@ urlpatterns = [
     path('me/',            MeView.as_view(),                 name='me'),
     path('link-token/exchange/', views_link.LinkTokenExchangeView.as_view(), name='link-token-exchange'),  # FBG-014
     path('me/notification-preferences/', NotificationPreferencesView.as_view(), name='notification-preferences'),
+    path('sessions/',           AuthSessionsView.as_view(),  name='auth-sessions'),          # FBG-080
+    path('sessions/<uuid:pk>/', AuthSessionView.as_view(),   name='auth-session'),
     path('logout/',        LogoutView.as_view(),             name='logout'),
     path('users/',         UserCollectionView.as_view(),     name='user-list'),
     path('users/<uuid:pk>/', UserDetailView.as_view(),       name='user-detail'),

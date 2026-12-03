@@ -89,6 +89,13 @@ class AgentSeatLimitTest(_CacheTestCase):
 
 class WhatsAppTokenGuardTest(_CacheTestCase):
 
+    def setUp(self):
+        super().setUp()
+        # The organization is a mock here, so its WhatsApp switches cannot be read (FBG-066).
+        p = patch('apps.whatsapp.automation.ai_replies_to', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def _make_org_mock(self, plan='trial', org_id=None):
         org = MagicMock()
         org.id   = org_id or uuid.uuid4()

@@ -184,3 +184,20 @@ class MFARecoveryCode(models.Model):
     class Meta:
         db_table = 'user_mfa_recovery_codes'
         indexes  = [models.Index(fields=['user', 'code_hash'], name='mfa_recovery_lookup_idx')]
+
+
+class UserSession(models.Model):
+    """One sign-in on one device (FBG-080); ``apps.users.sessions``. Holds no token."""
+    id           = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user         = models.ForeignKey(User, on_delete=models.CASCADE, related_name='auth_sessions')
+    jti          = models.CharField(max_length=255, unique=True, help_text='Id of the current refresh token')
+    user_agent   = models.CharField(max_length=300, blank=True, default='')
+    ip           = models.GenericIPAddressField(null=True, blank=True)
+    created_at   = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(default=timezone.now)
+    expires_at   = models.DateTimeField()
+    ended_at     = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'user_sessions'
+        indexes  = [models.Index(fields=['user', 'expires_at'], name='user_sessions_live_idx')]

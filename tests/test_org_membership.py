@@ -87,13 +87,13 @@ class OrgMembershipInviteTest(TestCase):
         self.assertTrue(OrganizationMembership.objects.filter(user=self.invited, organization=self.org,
                                                               is_active=True).exists())
 
-    def test_invite_nonexistent_phone_returns_404(self):
+    def test_invite_unregistered_phone_is_saved(self):
         r = self.client.post('/api/v1/organizations/me/members/', {
             'phone': '+923009999999',
             'role': 'agent',
             'employment_type': 'internal',
         })
-        self.assertEqual(r.status_code, 404)
+        self.assertEqual(r.status_code, 201)                 # FBG-075: same answer as for an account
 
     def test_invite_duplicate_returns_409(self):
         OrganizationMembership.objects.create(

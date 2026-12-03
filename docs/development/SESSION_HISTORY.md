@@ -826,3 +826,14 @@
 1. `git status`: session 46 is uncommitted. **Do not commit.** New files are listed in IMPLEMENTATION_LOG; the staged org contract migration shows as deleted `0030_drop_admin_user.py` and untracked `0031_drop_admin_user.py`.
 2. Dev: nothing in the gap register is left except the Future items. The frontend adopts the new contracts (its KI‑FE list).
 3. Owner: GO_LIVE_CHECKLIST §84 (migrations, `create_personal_orgs`, `WHATSAPP_AGENT_TEMPLATES`, `PLAN_PRICES_JSON`, cookie domain/origins, staging schema flag, KI‑144 platform roles); the T‑5109 items from session 45 remain.
+
+## 2026-12-03 — Session 47: frontend backend gaps (FBG‑063…085)
+- **Objective:** close the 23 gaps that frontend sessions 10–20 added, per the owner's decisions of 2026‑12‑03 (ADR‑092).
+- **Completed:** FBG‑063…085. Frontend docs updated (gap register 1.8, API map, KI‑FE, changelog).
+- **Also found and fixed:** CSV exports, PII summary and erasure were not limited to the caller's organization (wider than FBG‑082); any organization admin could open another organization; a renewed session survived a password change.
+- **Reported, not changed:** KI‑145.
+- **Tests:** first full run 3091 passed, 1 skipped, **6 failed** (old expectations, mocks and staged migration numbering; fixed). Final run: see TESTING_STATUS. **Not committed.**
+
+### Handoff → session 48
+1. `git status`: session 47 is uncommitted. **Do not commit.** The staged contract migration is now `0033_drop_admin_user.py`.
+2. Owner: GO_LIVE_CHECKLIST §85.

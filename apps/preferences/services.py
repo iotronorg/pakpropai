@@ -46,7 +46,7 @@ def keep(user, listing: Property, *, kind: str = Favourite.Kind.SAVED, note: str
         infer(user)
         if kind == Favourite.Kind.SAVED and before != Favourite.Kind.SAVED:
             from apps.properties.analytics import SAVES, record_on_commit
-            record_on_commit(SAVES, listing)            # T-3060: a new save, not a note edit
+            record_on_commit(SAVES, listing, user)            # T-3060: a new save, not a note edit
     return fav
 
 

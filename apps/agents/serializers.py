@@ -22,7 +22,7 @@ class AgentSerializer(serializers.ModelSerializer):
             'id', 'name', 'agent_type', 'employment_type', 'phone', 'whatsapp_number', 'email',
             'company_name', 'designation', 'bio',
             'specializations', 'cities', 'areas', 'primary_city',
-            'national_id_number', 'tax_id_number',
+            'national_id_number', 'tax_id_number', 'license_number',
             'is_verified', 'is_active', 'is_featured',
             'availability_status',
             'registration_status', 'rejection_reason',
@@ -40,6 +40,25 @@ class AgentSerializer(serializers.ModelSerializer):
             'registration_status', 'rejection_reason',
         )
 
+    def validate_license_number(self, value):
+        """FBG-078: the number the listing check reads (AE: BRN), in the format of the agent's market."""
+        value = (value or '').strip()
+        from apps.markets.licensing import format_problem
+        org = getattr(self.instance, 'organization', None)
+        if value and org is not None and (msg := format_problem(org.market_id or org.country, 'agent', value)):
+            raise serializers.ValidationError(msg)
+        return value
+
+
+class AgentSelfSerializer(AgentSerializer):
+    """
+    ``agents/me/`` (FBG-079): an agent edits their own descriptive fields. Organization, employment,
+    featured, active and type are set by the organization/admin flows; availability has its own
+    endpoint (``agents/me/availability/``). Sent anyway, these are ignored.
+    """
+    class Meta(AgentSerializer.Meta):
+        read_only_fields = AgentSerializer.Meta.read_only_fields + (
+            'organization', 'agent_type', 'employment_type', 'is_active', 'is_featured', 'availability_status')
 
 
 class AgentRegistrationSerializer(serializers.Serializer):

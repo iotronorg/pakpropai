@@ -26,11 +26,12 @@ TYPES = ('leads', 'listings', 'threads', 'conversations')
 def _leads(user, q, digits, n):
     from apps.leads.privacy import withheld_q
     from apps.leads.scope import scoped_leads
-    cond = Q(user__name__istartswith=q)
+    from apps.leads.manual import name_q, person_name
+    cond = name_q(q)
     if len(digits) >= 3:
         cond |= (Q(user__phone__startswith='+' + digits) | Q(user__phone__startswith=digits)) & ~withheld_q()
     rows = scoped_leads(user).filter(cond).select_related('user', 'assigned_agent').order_by('-created_at')[:n]
-    return [{'id': str(l.pk), 'title': getattr(l.user, 'name', None) or 'Unnamed lead',
+    return [{'id': str(l.pk), 'title': person_name(l) or 'Unnamed lead',
              'subtitle': ' · '.join(x for x in (l.status, l.city_interest or '') if x),
              'path': f'/leads/{l.pk}'} for l in rows]
 

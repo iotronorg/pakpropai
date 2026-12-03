@@ -127,7 +127,8 @@ class FailOnInvalidWABATest(TestCase):
         org.refresh_from_db()
         self.assertEqual(org.operational_mode, 'failed')
         record = org.provisioning_record
-        self.assertIn('Invalid WABA ID', record.error_detail)
+        self.assertIn('100', record.error_detail)               # FBG-068: Meta's own text is not stored
+        self.assertNotIn('Invalid WABA ID', record.error_detail)
 
 
 class IdempotentRetryTest(TestCase):

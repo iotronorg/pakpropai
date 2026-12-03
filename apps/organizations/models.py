@@ -158,6 +158,9 @@ class Organization(models.Model):
             models.Index(fields=['country']),
             models.Index(fields=['is_active']),
         ]
+        constraints = [models.UniqueConstraint(fields=['wa_phone_number_id'],          # FBG-070
+                                               condition=~models.Q(wa_phone_number_id=''),
+                                               name='uniq_org_wa_phone_number_id')]
 
     # Countries where sqft (imperial) is the standard real-estate unit.
     _IMPERIAL_COUNTRIES = frozenset({
@@ -443,8 +446,11 @@ class OrganizationInvite(models.Model):
         EXPIRED  = 'expired',  'Expired'
 
     organization    = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='invites')
+    # FBG-075: null until the owner of ``phone`` signs up and proves the number
     invitee         = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
-                                        related_name='org_invites')
+                                        null=True, blank=True, related_name='org_invites')
+    phone           = models.CharField(max_length=20, blank=True, default='',
+                                       help_text='The number as the manager typed it (E.164)')
     invited_by      = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                         null=True, blank=True, related_name='+')
     role            = models.CharField(max_length=20, choices=OrganizationMembership.Role.choices)
@@ -461,8 +467,12 @@ class OrganizationInvite(models.Model):
         ordering    = ['-created_at']
         constraints = [models.UniqueConstraint(fields=['organization', 'invitee'],
                                                condition=models.Q(status='pending'),
-                                               name='uniq_pending_org_invite')]
-        indexes     = [models.Index(fields=['invitee', 'status'], name='org_invite_invitee_idx')]
+                                               name='uniq_pending_org_invite'),
+                       models.UniqueConstraint(fields=['organization', 'phone'],
+                                               condition=models.Q(status='pending') & ~models.Q(phone=''),
+                                               name='uniq_pending_org_invite_phone')]
+        indexes     = [models.Index(fields=['invitee', 'status'], name='org_invite_invitee_idx'),
+                       models.Index(fields=['phone', 'status'], name='org_invite_phone_idx')]
 
     @property
     def is_open(self) -> bool:

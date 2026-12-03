@@ -96,10 +96,10 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
         return
 
     # Resolve org early so all downstream calls use org-specific credentials.
-    from apps.organizations.models import Organization
     from apps.whatsapp.client import get_wa_client
+    from apps.whatsapp.numbers import org_for_number
     try:
-        org = Organization.objects.filter(wa_phone_number_id=phone_number_id).first()
+        org = org_for_number(phone_number_id)
     except TRANSIENT_DB_ERRORS as exc:
         # Falling back to org=None here would answer with the wrong tenant's credentials.
         return _retry_inbound(self, exc, message, phone_number_id, otel_context)
@@ -164,7 +164,8 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
     # ── WhatsApp AI token guard ────────────────────────────────────────────────
     try:
         from apps.billing.ledger import UsageLedger
-        if org is not None:
+        from apps.whatsapp import automation
+        if org is not None and automation.ai_replies_to(phone, org):     # else the router keeps it for the team
             plan = getattr(org, 'plan', 'trial')
             if not UsageLedger.within_limit(str(org.id), plan, 'wa_tokens'):
                 logger.warning(
@@ -262,7 +263,13 @@ def transcribe_audio_task(
         return
 
     # ── 2. Transcribe ─────────────────────────────────────────────────────────
+    from apps.whatsapp import automation
     from apps.whatsapp.router import MessageRouter
+    if not automation.ai_replies_to(phone, MessageRouter._resolve_org(phone_number_id)):
+        if result.cdn_url:                        # FBG-066/083: kept for the team, not read by the AI
+            message_data.setdefault('audio', {})['_cdn_url'] = result.cdn_url
+        _safe_route(message_data, phone, phone_number_id)
+        return
     transcript = STTService.transcribe(result.data, result.mime_type,
                                        organization=MessageRouter._resolve_org(phone_number_id))
     logger.info(
@@ -593,6 +600,9 @@ def process_copilot_recommendations(self, session_id: str):
         session = WhatsAppSession.objects.select_related('organization').get(id=session_id)
 
         if not session.copilot_active or session.conversation_mode != 'AGENT_MANAGED':
+            return
+        from apps.compliance import consent
+        if not consent.allows(session.user, consent.AI):       # FBG-083
             return
 
         # Get latest inbound message text

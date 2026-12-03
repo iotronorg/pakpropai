@@ -36,6 +36,13 @@ def transcribe_and_respond(self, call_sid: str) -> None:
     if not audio:
         return
 
+    # FBG-083: a caller who switched AI processing off is neither transcribed nor answered by the AI
+    from apps.compliance import consent
+    from apps.users.models import User
+    caller = User.objects.filter(phone='+' + (session.from_phone or '').lstrip('+')).first()
+    if not consent.allows(caller, consent.AI):
+        return
+
     # 2. STT: μ-law 8kHz → text
     try:
         from apps.whatsapp.stt_services import STTService

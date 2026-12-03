@@ -35,6 +35,7 @@ def lock_key(session_id) -> str:
 
 def visible_sessions(user, qs=None):
     from apps.core.scope import AGENTS, STAFF, org_role
+    from apps.leads.manual import known_people
     from apps.leads.models import Lead
     from .models import WhatsAppSession
     qs = WhatsAppSession.objects.all() if qs is None else qs
@@ -42,14 +43,17 @@ def visible_sessions(user, qs=None):
         return qs
     org, role = org_role(user)
     if org is not None and role in STAFF:
-        people = Lead.objects.filter(organization=org, user__isnull=False).values('user_id')
+        # FBG-065: a lead typed in by the team opens none of the person's other chats
+        people = known_people(Lead.objects.filter(organization=org))
         return qs.filter(Q(organization=org) | Q(user_id__in=people))
     agent = getattr(user, 'agent_profile', None)
     if agent is not None and (role in AGENTS or role is None and user.role == 'agent'):
         people = Lead.objects.filter(assigned_agent=agent, user__isnull=False)
         if org is not None:
             people = people.filter(organization=org)
-        return qs.filter(user_id__in=people.values('user_id'))
+        own_number = Q(organization_id__isnull=False, organization_id=getattr(agent, 'organization_id', None)
+                       if org is None else org.pk)
+        return qs.filter(Q(user_id__in=known_people(people)) | own_number & Q(user_id__in=people.values('user_id')))
     return qs.none()
 
 
@@ -204,9 +208,10 @@ def request_handoff(session, reason: str = 'talk_to_agent') -> None:
                   {'lead_id': str(lead.pk) if lead else None, 'session_id': str(session.pk), 'reason': reason},
                   users=realtime.lead_users(lead) if lead else ())
     if lead is not None and lead.assigned_agent_id and lead.assigned_agent.user_id:
+        from apps.leads.manual import person_name
         from apps.notifications.services import notify_user
         notify_user(lead.assigned_agent.user, title='A client asked for a person',
-                    message=f"{getattr(lead.user, 'name', '') or 'A client'} asked to talk to someone. "
+                    message=f"{person_name(lead) or 'A client'} asked to talk to someone. "
                             'Open the conversation to take over.',
                     send_whatsapp=False, event='handoff.requested', path=f'/inbox/whatsapp/{session.pk}',
                     entity=('whatsapp_session', session.pk), organization=lead.organization)

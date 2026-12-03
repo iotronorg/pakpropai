@@ -33,6 +33,19 @@ class InboxView(APIView):
         return Response(inbox.listing(request.user, request.query_params))
 
 
+class InboxConversationView(APIView):
+    permission_classes = [_IsInboxUser]
+
+    @extend_schema(responses={200: OpenApiResponse(description='One row, as in `inbox/` (FBG-064)'),
+                              404: OpenApiResponse(description='Unknown, or not yours to see')})
+    def get(self, request, pk):
+        row = inbox.one(request.user, pk)
+        if row is None:
+            from rest_framework.exceptions import NotFound
+            raise NotFound('Conversation not found.')
+        return Response(row)
+
+
 class InboxReadView(APIView):
     permission_classes = [_IsInboxUser]
 

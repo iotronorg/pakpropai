@@ -153,7 +153,8 @@ def apply(request, qs, *, annotate: bool = True):
     q = ' '.join((p.get('q') or '').split())[:80]
     if q:
         digits = ''.join(ch for ch in q if ch.isdigit())
-        cond = Q(user__name__istartswith=q)
+        from .manual import name_q
+        cond = name_q(q)
         if len(digits) >= 3:
             cond |= (Q(user__phone__startswith='+' + digits) | Q(user__phone__startswith=digits)) & ~withheld_q()
         qs = qs.filter(cond)

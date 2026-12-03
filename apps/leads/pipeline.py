@@ -17,7 +17,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.text import slugify
 
-from .models import Lead, LeadActivity, PipelineStage
+from .models import CRMContact, Lead, LeadActivity, PipelineStage
 
 K = PipelineStage.Kind
 DEFAULTS = (('new', 'New', K.OPEN), ('contacted', 'Contacted', K.OPEN), ('qualified', 'Qualified', K.OPEN),
@@ -294,14 +294,18 @@ def board(qs, org, *, per_stage: int = 20, offset: int = 0, only=None) -> list[d
         leads = list(in_stage(qs, org, stage).select_related('user', 'assigned_agent')
                      .order_by('-priority', '-score', '-created_at', 'pk')[offset:offset + per_stage])
         total = totals.get(stage.pk, 0)
+        names = dict(((org.pk, u), n or None) for u, n in CRMContact.objects.filter(
+            organization=org, user_id__in=[x.user_id for x in leads if x.source == Lead.Source.MANUAL])
+            .values_list('user_id', 'name'))
         out.append({**stage_dict(stage), 'position': stage.position, 'count': total, 'offset': offset,
-                    'has_more': offset + len(leads) < total, 'leads': [card(lead) for lead in leads]})
+                    'has_more': offset + len(leads) < total, 'leads': [card(lead, names) for lead in leads]})
     return out
 
 
-def card(lead: Lead) -> dict:
+def card(lead: Lead, names: dict | None = None) -> dict:
     """What a board card shows; no phone (the lead's own page applies the sharing rules)."""
-    return {'id': str(lead.pk), 'name': lead.user.name if lead.user_id else None, 'intent': lead.intent,
+    from .manual import person_name
+    return {'id': str(lead.pk), 'name': person_name(lead, names), 'intent': lead.intent,
             'status': lead.status, 'score': lead.score, 'priority': lead.priority,
             'routing_state': lead.routing_state, 'location_interest': lead.city_interest,
             'budget_min': lead.budget_min, 'budget_max': lead.budget_max, 'budget_currency': lead.budget_currency,

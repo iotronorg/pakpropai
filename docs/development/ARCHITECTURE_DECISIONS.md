@@ -1447,3 +1447,11 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Exports (FBG‑023):** lead and listing CSVs are streamed when downloaded and never uploaded, because they hold phone numbers (other reports still go to Cloudinary).
 - **Platform sub‑roles (FBG‑038):** platform views check sub‑roles, but an admin with no `platform_role` still passes as a legacy full admin, so nobody is locked out (KI‑144).
 - **Deploy (FBG‑027/028):** schema public on staging only (`OPENAPI_SCHEMA_PUBLIC`, release warning in production) plus an offline export; `AUTH_COOKIE_DOMAIN`, `ALLOWED_FRONTEND_ORIGINS` and a WebSocket origin check for web‑app origins.
+
+### ADR‑092 — Frontend backend gaps FBG‑063…085 (session 47)
+- **WhatsApp numbers (FBG‑070):** only `Organization.wa_phone_number_id` is trusted, and it is set only after Meta lists the number under the organization's account (`whatsapp/numbers.py`). Unique in the database.
+- **Automatic replies (FBG‑066):** `whatsapp/automation.py`. AI off: the message waits in the inbox. Auto-reply off: nothing automatic. STOP/START and sign-in codes always work.
+- **Consent (FBG‑083):** `compliance/consent.py`. Only an explicit "off" blocks. STOP records marketing off; a later explicit opt-in lifts it for campaigns.
+- **Manual leads (FBG‑065):** `leads/manual.py`. The team sees the name it typed, never the account name, and gets no access to the person's other chats or AI searches.
+- **Invites (FBG‑075):** the same answer for every number. `invitee` is null until the person proves the number; no message goes to unregistered numbers.
+- **Sessions (FBG‑080):** `users/sessions.py`, a `sid` claim in both tokens. Rotated refresh tokens are now listed, so revoking reaches them. Sign-in, refresh and sign-out ignore stale cookies (FBG‑085).
