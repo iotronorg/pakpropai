@@ -44,7 +44,7 @@ reportlab>=4.0.0
 qrcode[pil]>=7.4.2
 cloudinary>=1.40.0
 django-cloudinary-storage>=0.3.0
-sentry-sdk[django]>=2.0.0
+sentry-sdk[django]>=2.0.0,<3  # 3.x removed DjangoIntegration(transaction_style=...)
 python-json-logger>=3.0.0
 pydantic>=2.0.0
 stripe>=8.0.0

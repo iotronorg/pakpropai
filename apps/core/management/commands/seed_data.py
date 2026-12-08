@@ -2,7 +2,7 @@
 Management command: python manage.py seed_data
 
 Creates a minimal, reproducible local dev dataset:
-  - 1 admin user
+  - 1 admin user (platform_role=super_admin)
   - 1 agent user + Agent profile
   - 1 developer org user + Agent profile (agency type)
   - 1 client user (for WhatsApp flow testing)
@@ -39,6 +39,10 @@ class Command(BaseCommand):
 
         # ── Users ──────────────────────────────────────────────────────────────
         admin = self._make_user(User, PHONES['admin'],     'admin',     'RealTron Admin',   is_staff=True)
+        if admin.platform_role != 'super_admin':      # also upgrades an admin seeded by an older run
+            admin.platform_role = 'super_admin'
+            admin.save(update_fields=['platform_role'])
+            self.stdout.write(f"  {self.style.SUCCESS('set')}     platform_role=super_admin on {PHONES['admin']}")
         agent_user = self._make_user(User, PHONES['agent'], 'agent',    'Ahmed Khan')
         dev_user   = self._make_user(User, PHONES['developer'], 'developer', 'Bahria Developments')
         client     = self._make_user(User, PHONES['client'], 'user',    'Ali Hassan')
@@ -234,7 +238,7 @@ class Command(BaseCommand):
         # ── Summary ────────────────────────────────────────────────────────────
         self.stdout.write(self.style.SUCCESS('\n── Seed complete ──'))
         self.stdout.write('\nLogin credentials (use OTP — code logged at WARNING level):')
-        self.stdout.write(f"  Admin:     {PHONES['admin']}")
+        self.stdout.write(f"  Admin:     {PHONES['admin']} (super_admin)")
         self.stdout.write(f"  Agent:     {PHONES['agent']}")
         self.stdout.write(f"  Developer: {PHONES['developer']}")
         self.stdout.write(f"  Client:    {PHONES['client']}")
