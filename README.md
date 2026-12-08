@@ -1,578 +1,539 @@
 # RealTron AI — Backend API
 
-Django REST API powering RealTron AI — the trust infrastructure layer for Pakistani real estate.
+Django REST API powering RealTron AI — the trust infrastructure layer for real estate (Pakistan first; AE, GB, US and CA markets).
 
 WhatsApp-first · AI-powered · Modular Django monolith
+
+**Stack:** Python 3.12 · Django 5 + DRF · PostgreSQL 15 with **pgvector** (and PostGIS in dev/test) · Redis 7 (Celery broker, cache, Channels layer) · Celery worker + beat · gunicorn (HTTP) + daphne (WebSockets) · ClamAV (upload scanning) · Prometheus/Grafana (optional).
 
 ---
 
 ## Table of Contents
 
-- [Prerequisites](#prerequisites)
-- [Running Locally with Docker](#running-locally-with-docker)
-- [Environment Variables Reference](#environment-variables-reference)
-- [Useful Commands](#useful-commands)
-- [Deploying to Production](#deploying-to-production)
-  - [Option A — Render](#option-a--render)
-  - [Option B — Railway](#option-b--railway)
-  - [Option C — Any VPS with Docker](#option-c--any-vps-with-docker)
-- [Post-Deployment Checklist](#post-deployment-checklist)
+- [Repository layout](#repository-layout)
+- [Environment files](#environment-files)
+- [Local development](#local-development)
+  - [Option 1 — Docker Compose (recommended)](#option-1--docker-compose-recommended)
+  - [Option 2 — Run Django on your machine](#option-2--run-django-on-your-machine)
+  - [Admin login](#admin-login)
+  - [Useful commands](#useful-commands)
+- [Testing](#testing)
+- [Environment variables reference](#environment-variables-reference)
+- [Production deployment](#production-deployment)
+  - [How production is laid out](#how-production-is-laid-out)
+  - [1. Prepare the server](#1-prepare-the-server)
+  - [2. Create the production `.env`](#2-create-the-production-env)
+  - [3a. Deploy through CI (recommended)](#3a-deploy-through-ci-recommended)
+  - [3b. Deploy by hand](#3b-deploy-by-hand)
+  - [4. HTTPS reverse proxy](#4-https-reverse-proxy)
+  - [5. Backups and monitoring](#5-backups-and-monitoring)
+  - [Updating and rolling back](#updating-and-rolling-back)
+  - [About PaaS hosts (Render / Railway)](#about-paas-hosts-render--railway)
+- [Post-deployment checklist](#post-deployment-checklist)
+- [Further documentation](#further-documentation)
 
 ---
 
-## Prerequisites
+## Repository layout
 
-For local development you only need:
+| Path | What it is |
+|---|---|
+| `apps/` | Django apps (users, properties, leads, whatsapp, ai, billing, markets, …) |
+| `config/settings/` | `base.py` (shared), `dev.py`, `test.py`, `prod.py`, `e2e.py`, `loadtest.py` |
+| `Dockerfile` + `docker-compose.yml` | **Local development** image and stack (runserver, auto-reload) |
+| `docker/Dockerfile.web`, `docker/Dockerfile.worker` | **Production** images (multi-stage, non-root) |
+| `docker/Dockerfile.db` | Postgres 15 + pgvector (PostGIS base in dev/test) |
+| `docker/docker-compose.prod.yml` | **Production** stack (db, redis, clamav, migrate, web, ws, worker, worker-hr, beat) |
+| `docker/docker-compose.monitoring.yml` | Prometheus + Alertmanager + Grafana |
+| `scripts/dev/test.sh` | Runs the test suite in Docker (mirrors CI) |
+| `scripts/deploy/remote_deploy.sh` | Deploy script that runs on the server |
+| `scripts/ops/` | Backup / restore-drill scripts |
+| `.github/workflows/` | CI (`ci.yml`), deploy (`deploy.yml`), e2e, AI evals |
+| `docs/runbooks/` | Deploy, backups, capacity, incident runbooks |
+| `requirements/` | `base.txt`, `dev.txt`, `prod.txt` |
 
-| Tool | Version | Install |
+---
+
+## Environment files
+
+| File | Committed? | Purpose |
 |---|---|---|
-| Docker Desktop | 24+ | https://docs.docker.com/get-docker/ |
-| Docker Compose | v2 (bundled with Docker Desktop) | included |
+| `.env.example` | yes | Template for the app's `.env` (dev defaults; production notes inline) |
+| `.env` | **no** (git- and docker-ignored) | Your real settings. Read by every app container through `env_file` |
+| `.env.monitoring.example` | yes | Template for `.env.monitoring` (alert email, Grafana) |
+| `.env.monitoring` | **no** | Only needed if you run the monitoring stack |
+| `ops/dev-secrets/metrics_token` | yes | Dev-only, non-secret token for local Prometheus |
+| `ops/secrets/` | **no** (empty in git) | Production monitoring secrets: `metrics_token`, `smtp_password` |
 
-You do **not** need Python, PostgreSQL, or Redis installed locally — Docker provides everything.
+Never commit `.env`, `.env.monitoring` or anything in `ops/secrets/`.
 
 ---
 
-## Running Locally with Docker
+## Local development
 
-### 1. Clone and enter the directory
+### Option 1 — Docker Compose (recommended)
+
+You need only **Docker Desktop 24+** (Compose v2). Python, Postgres and Redis come from containers.
+
+> **Apple Silicon:** the database image is `linux/amd64` (PostGIS base) and runs under emulation. The first build takes a few minutes. After that it works normally.
+
+**1. Clone and create `.env`**
 
 ```bash
-git clone <your-repo-url>
+git clone git@github.com:iotronorg/pakpropai.git
 cd pakpropai
-```
-
-### 2. Create your `.env` file
-
-Copy the example and fill in the minimum required values:
-
-```bash
 cp .env.example .env
 ```
 
-Open `.env` and set at least these:
+The defaults in `.env.example` already work with Docker Compose. Check these:
 
 ```env
 SECRET_KEY=any-long-random-string-for-local-dev
 DEBUG=True
-ALLOWED_HOSTS=localhost,127.0.0.1
-DATABASE_URL=postgresql://pakprop:pakprop@db:5432/pakpropai
-REDIS_URL=redis://redis:6379/0
+DJANGO_SETTINGS_MODULE=config.settings.dev
+ENVIRONMENT=development
+DATABASE_URL=postgresql://realtron:realtron@db:5432/realtron   # host "db" = compose service
+REDIS_URL=redis://redis:6379/0                                  # host "redis" = compose service
+FRONTEND_URL=http://localhost:3000
 ```
 
-> The database host is `db` and Redis host is `redis` — these are Docker service names.
-> Do **not** use `localhost` for these when running inside Docker Compose.
+Pick an AI backend:
 
-### 3. Start all services
+- **Gemini (easiest):** `AI_BACKEND=gemini` and `GEMINI_API_KEY=<key from aistudio.google.com>`.
+- **Fully offline:** keep `AI_BACKEND=local` and run [Ollama](https://ollama.com) on your machine (`ollama pull qwen2.5:7b && ollama pull llava:7b`). The containers reach it at `OLLAMA_BASE_URL=http://host.docker.internal:11434`.
+
+Every other integration is optional in dev and switches off when its variables are blank: WhatsApp, Stripe, Safepay/bSecure, Cloudinary (falls back to `media/` on disk), Twilio, email (dev prints mail to the console), FCM push, ClamAV and OpenTelemetry. You don't need `FIELD_ENCRYPTION_KEYS` in dev, because a key is derived from `SECRET_KEY`.
+
+**2. Start the stack**
 
 ```bash
 docker compose up --build
 ```
 
-This starts 5 services in dependency order:
-
-| Service | Role | Local Port |
+| Service | Role | Port |
 |---|---|---|
-| `db` | PostgreSQL 15 | 5432 |
+| `db` | Postgres 15 + PostGIS + pgvector (`docker/Dockerfile.db`) | 5432 |
 | `redis` | Redis 7 | 6379 |
-| `web` | Django dev server (auto-migrates on start) | 8000 |
-| `worker` | Celery task worker | — |
-| `beat` | Celery periodic task scheduler | — |
+| `web` | `migrate`, then `runserver` (auto-reload, source bind-mounted) | 8000 |
+| `worker` | Celery worker (queues `default,high-resource,outbound`) | — |
+| `beat` | Celery beat (DB scheduler) | — |
+| `prometheus` / `alertmanager` / `grafana` | Optional observability | 9090 / 9093 / 3001 (admin/admin) |
 
-Wait for this line before using the API:
+To skip the observability containers, start only the app: `docker compose up --build db redis web worker beat`.
 
-```
-web-1  | Starting development server at http://0.0.0.0:8000/
-```
+> In dev settings, Celery tasks run **eagerly inside the web process** (`CELERY_TASK_ALWAYS_EAGER=True`), so the worker isn't strictly needed. It's included so the stack matches production.
 
-### 4. Verify it's running
-
-```bash
-curl http://localhost:8000/health/
-# expected: {"status": "ok"}
-```
-
-Django admin panel: http://localhost:8000/admin/
-
-### 5. Create a superuser (first time only)
+**3. Check it's running**
 
 ```bash
-docker compose exec web python manage.py shell -c "
-from apps.users.models import User
-User.objects.create_superuser(phone='+923001234567', password='admin123')
-"
+curl http://localhost:8000/health/          # JSON with database / redis / AI checks
 ```
 
-### 6. Stop everything
+- API root: `http://localhost:8000/api/v1/`
+- OpenAPI schema: `http://localhost:8000/api/v1/schema/` (open to staff unless `OPENAPI_SCHEMA_PUBLIC=True`)
+- Django admin: `http://localhost:8000/admin/`
+
+**4. Load demo data and an admin user**
 
 ```bash
-docker compose down          # stop containers, keep volumes (data preserved)
-docker compose down -v       # stop containers AND delete all data (clean slate)
+docker compose exec web python manage.py seed_data          # admin, agent, developer, clients, 5 listings, 10 leads
+docker compose exec web python manage.py ingest_knowledge --market-packs   # AI knowledge base (needs an embedding provider)
 ```
 
----
-
-## Environment Variables Reference
-
-### Required for all environments
-
-```env
-SECRET_KEY=           # Long random string — NEVER share or commit this
-DEBUG=                # True for local | False for production
-ALLOWED_HOSTS=        # Comma-separated list: localhost,127.0.0.1 (local) or yourdomain.com (prod)
-DATABASE_URL=         # Full PostgreSQL URL e.g. postgresql://user:pass@host:5432/dbname
-REDIS_URL=            # Full Redis URL e.g. redis://localhost:6379/0
-```
-
-### WhatsApp Cloud API
-
-```env
-WA_VERIFY_TOKEN=      # Any string you choose — entered in Meta webhook setup
-WA_APP_SECRET=        # Meta App Dashboard → Your App → App Secret
-WA_ACCESS_TOKEN=      # Meta WhatsApp → API Setup → Permanent Token
-WA_PHONE_NUMBER_ID=   # Meta WhatsApp → API Setup → Phone Number ID
-WA_OTP_TEMPLATE_NAME= # Name of your approved OTP message template in Meta
-```
-
-> All WhatsApp features are disabled gracefully if these are not set.
-
-### Gemini AI
-
-```env
-GEMINI_API_KEY=       # From Google AI Studio: aistudio.google.com
-GEMINI_MODEL=gemini-2.5-flash-lite    # Keep this for free tier
-AI_BACKEND=gemini     # gemini (cloud) | local (Ollama, for fully offline dev)
-```
-
-### Cloudinary (file storage)
-
-```env
-CLOUDINARY_CLOUD_NAME=   # Cloudinary dashboard → Product Environment
-CLOUDINARY_API_KEY=
-CLOUDINARY_API_SECRET=
-```
-
-> If not set, files are stored on local disk under `media/` (git‑ignored). Fine for development.
-
-### Field encryption (required in production)
-
-Secrets (WhatsApp/payment/voice credentials, sensitive `system_config` values) and national ID numbers are encrypted at rest.
-
-```env
-FIELD_ENCRYPTION_KEYS=   # Fernet key(s), comma-separated, newest first (rotation)
-FIELD_HASH_KEY=          # optional; HMAC key for lookup indexes (defaults to one derived from the first key)
-```
-
-Generate a key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-Production refuses to start without it (system check `core.E002`). **Back the key up in your secret manager — losing it makes encrypted data unrecoverable.** Local/dev settings derive a key from `SECRET_KEY` automatically.
-
-### Payment Gateways
-
-```env
-SAFEPAY_MERCHANT_KEY=    # From Safepay dashboard
-SAFEPAY_SECRET_KEY=
-SAFEPAY_ENVIRONMENT=sandbox    # sandbox | production
-
-BSECURE_CLIENT_ID=       # From bSecure dashboard
-BSECURE_CLIENT_SECRET=
-BSECURE_ENVIRONMENT=sandbox    # sandbox | production
-```
-
-### Production only
-
-```env
-FRONTEND_URL=         # e.g. https://app.pakpropai.com — controls CORS and CSRF
-BASE_URL=             # e.g. https://api.pakpropai.com — used in PDF/report download links
-SENTRY_DSN=           # Optional — from sentry.io for error tracking and alerting
-```
-
----
-
-## Useful Commands
-
-Run these via `docker compose exec web` when containers are up:
+Or create your own superuser (the login field is the phone number):
 
 ```bash
-# Apply database migrations
+docker compose exec web python manage.py createsuperuser
+```
+
+See [Admin login](#admin-login) for how to log in with each of them.
+
+**5. Stop**
+
+```bash
+docker compose down        # keep data
+docker compose down -v     # delete DB / media volumes too (clean slate)
+```
+
+**Receiving WhatsApp webhooks locally:** expose port 8000 with a tunnel (e.g. `ngrok http 8000`). Set `WA_*` in `.env`, then register `https://<tunnel>/api/v1/whatsapp/webhook/` in Meta.
+
+### Option 2 — Run Django on your machine
+
+Use this if you want a local virtualenv (for IDE debugging, for example). You still need Postgres **with the `vector` extension** (and `pg_trgm`, which ships with Postgres) and Redis. The simplest way is to run just those two from compose:
+
+```bash
+docker compose up -d db redis
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements/dev.txt
+```
+
+In `.env`, point at `localhost` instead of the compose service names:
+
+```env
+DATABASE_URL=postgresql://realtron:realtron@localhost:5432/realtron
+REDIS_URL=redis://localhost:6379/0
+OLLAMA_BASE_URL=http://localhost:11434
+```
+
+Then:
+
+```bash
+python manage.py migrate
+python manage.py runserver                 # http://localhost:8000
+# optional, in other terminals (dev runs tasks eagerly anyway):
+celery -A config worker -l info -Q default,high-resource,outbound
+celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+# WebSockets: runserver serves /ws/ through Channels (daphne is installed)
+```
+
+If you use your own Postgres instead of the compose one, install pgvector first (`brew install pgvector` or your distro's `postgresql-15-pgvector`). The migrations run `CREATE EXTENSION vector`, which needs superuser rights on that database.
+
+### Admin login
+
+There is **no default username or password**. The username is always a **phone number** (the user model has no separate username field). There are two ways to log in as admin.
+
+**1. Django admin panel (`/admin/`): phone + password**
+
+Create a superuser. You'll be asked for a phone number in international format (e.g. `+923001234567`) and a password you choose:
+
+```bash
+docker compose exec web python manage.py createsuperuser
+```
+
+Then open http://localhost:8000/admin/ and log in with that phone number and password.
+
+**2. App / API as admin: phone + one-time code (OTP)**
+
+The frontend and the API don't use passwords. You request a code (`POST /api/v1/auth/otp/send/`) and then verify it (`POST /api/v1/auth/otp/verify/`). With `DEBUG=True`, **the code is printed in the web logs**, so you don't need WhatsApp:
+
+```bash
+docker compose exec web python manage.py seed_data      # once: creates the demo users
+curl -X POST http://localhost:8000/api/v1/auth/otp/send/ \
+  -H "Content-Type: application/json" -d '{"phone": "+923000000001"}'
+docker compose logs web | grep "OTP for"                # copy the code
+```
+
+Enter the code in the frontend, or send it to `/api/v1/auth/otp/verify/`. A superuser created with `createsuperuser` can log in this way too, using its phone number.
+
+`seed_data` creates these users:
+
+| Role | Phone |
+|---|---|
+| Admin (staff) | `+923000000001` |
+| Agent | `+923000000002` |
+| Developer | `+923000000003` |
+| Clients | `+923000000004`, `+923000000005` |
+
+Seeded users have **no usable password**, so they can't log in to `/admin/`. Use them for OTP login only, or use `createsuperuser` for the admin panel.
+
+In **production**, the steps are the same, but the code arrives by WhatsApp, which needs the `WA_*` settings and an approved OTP template. Create the superuser with a strong password (see [Post-deployment checklist](#post-deployment-checklist)). Don't run `seed_data` in production.
+
+### Useful commands
+
+```bash
 docker compose exec web python manage.py migrate
-
-# Open the Django interactive shell
+docker compose exec web python manage.py makemigrations <app>
 docker compose exec web python manage.py shell
-
-# Run the test suite (Docker; throwaway Postgres + Redis — see docs/development/TESTING_STATUS.md)
-scripts/dev/test.sh
-
-# Check for configuration errors
 docker compose exec web python manage.py check
-
-# Collect static files (done automatically in Dockerfile for prod)
-docker compose exec web python manage.py collectstatic --noinput
-
-# Follow Celery worker logs
-docker compose logs worker -f
-
-# Follow Celery beat scheduler logs
-docker compose logs beat -f
-
-# Rebuild images after changing requirements
-docker compose up --build
+docker compose exec web python manage.py spectacular --file openapi.yaml   # export the API schema
+docker compose exec web python manage.py seed_staging --market AE          # per-market staging data (PK, AE, GB, US, CA, all)
+docker compose exec web python manage.py import_fx_rates                   # FX rates (ECB; PKR entered by hand)
+docker compose logs -f web worker beat
+docker compose up --build                                                  # after changing requirements
 ```
 
 ---
 
-## Deploying to Production
+## Testing
+
+The suite (over 3,000 tests in `tests/` and `apps/`) needs Postgres with pgvector and PostGIS, plus Redis. The script below creates throwaway containers for them and runs pytest inside the dev image. It's the same setup CI uses.
+
+```bash
+scripts/dev/test.sh                                # full suite
+scripts/dev/test.sh tests/test_listing_contract.py -x   # any pytest arguments
+scripts/dev/test.sh -k otp -q
+REBUILD=1 scripts/dev/test.sh                      # rebuild images after a requirements change
+```
+
+The env values in the script are CI placeholders, not secrets. To clean up afterwards:
+
+```bash
+docker rm -f pakpropai-test-pg pakpropai-test-redis && docker network rm pakpropai-test-net
+```
+
+**Running pytest from your own virtualenv** (with `docker compose up -d db redis` running):
+
+```bash
+pip install -r requirements/dev.txt pytest pytest-django pytest-cov
+export DJANGO_SETTINGS_MODULE=config.settings.test SECRET_KEY=test-only \
+       DATABASE_URL=postgresql://realtron:realtron@localhost:5432/realtron \
+       REDIS_URL=redis://localhost:6379/0 AI_BACKEND=local WA_VERIFY_TOKEN=ci-token DEBUG=False
+pytest tests/ apps/ -q
+```
+
+**What CI also checks** (`.github/workflows/ci.yml`). Run these before pushing:
+
+```bash
+python manage.py makemigrations --check --dry-run      # no missing migrations
+python manage.py spectacular --validate --file openapi.yaml
+bandit -r apps/ -ll                                    # CI fails on MEDIUM/HIGH
+pip-audit -r requirements/prod.txt
+```
+
+There are also an end-to-end journey (`scripts/dev/e2e.sh`), k6 load tests (`load_tests/`, see `docs/runbooks/load-test.md`) and a smoke test against a deployed URL (`STAGING_URL=https://… python scripts/smoke_test.py`).
 
 ---
 
-### Option A — Render
+## Environment variables reference
 
-> The repo does **not** include a `render.yaml` Blueprint; create the services manually. (The GitHub Actions workflow targets AWS ECS — see `.github/workflows/ci.yml`.)
+`.env.example` lists every variable with comments. These are the ones that matter most.
 
-#### Steps
+### Core (all environments)
 
-**1. Push your code to GitHub or GitLab.**
+| Variable | Dev | Production |
+|---|---|---|
+| `SECRET_KEY` | any string | **50+ random characters** (`python -c "import secrets; print(secrets.token_urlsafe(64))"`) |
+| `DEBUG` | `True` | `False` |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.dev` | `config.settings.prod` (the prod images set it) |
+| `ENVIRONMENT` | `development` | `production` or `staging` |
+| `ALLOWED_HOSTS` | ignored in dev (`*`) | `api.yourdomain.com,localhost`. **Keep `localhost`**: the in-container health probe uses it |
+| `DATABASE_URL` | `postgresql://realtron:realtron@db:5432/realtron` | `postgresql://realtron:<POSTGRES_PASSWORD>@db:5432/realtron` |
+| `REDIS_URL` | `redis://redis:6379/0` | `redis://redis:6379/0` |
+| `FRONTEND_URL` | `http://localhost:3000` | `https://app.yourdomain.com` (CORS + CSRF) |
+| `BASE_URL` | `http://localhost:8000` | `https://api.yourdomain.com` |
 
-**2. In Render, create these services from the repository:**
+### Required in production only
 
-- Web service — Docker, `docker/Dockerfile.web`
-- Background worker — Docker, `docker/Dockerfile.worker` (Celery worker)
-- Background worker — Celery beat
-- PostgreSQL and Redis instances
+`manage.py check_release` checks these. The deploy refuses to switch builds while any check FAILs.
 
-**3. Set the secret environment variables** on each service (never commit them):
+| Variable | How to generate / set |
+|---|---|
+| `POSTGRES_PASSWORD` (+ optional `POSTGRES_USER`, `POSTGRES_DB`, default `realtron`) | Read by the `db` container in `docker-compose.prod.yml`. Must match `DATABASE_URL` |
+| `FIELD_ENCRYPTION_KEYS` | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Comma-separated, newest first. **Back it up. If you lose it, the encrypted data can't be recovered** |
+| `FIELD_HASH_KEY` | A fixed random string (`secrets.token_urlsafe(48)`). Never change it |
+| `AUDIT_CHAIN_KEY` | A random string **different from `SECRET_KEY`** |
+| `PROMETHEUS_METRICS_TOKEN` | 16+ random characters (same value as `ops/secrets/metrics_token` for monitoring) |
+| `PROMETHEUS_ALLOWED_IPS` | Addresses allowed to scrape `/metrics/`. Must **not** contain `0.0.0.0` |
+| `DEFAULT_MARKET` | `PK` (default), `AE`, `GB`, `US` or `CA` |
+| AI provider | `AI_BACKEND=gemini` + `GEMINI_API_KEY` (or `AI_PROVIDER_ORDER` with OpenAI/Ollama keys). `local` must not point at the container itself |
+| `OPENAPI_SCHEMA_PUBLIC` | `False` in production (may be `True` on staging) |
 
-```
-WA_VERIFY_TOKEN
-WA_APP_SECRET
-WA_ACCESS_TOKEN
-WA_PHONE_NUMBER_ID
-WA_OTP_TEMPLATE_NAME
-GEMINI_API_KEY
-FIELD_ENCRYPTION_KEYS    (required)
-CLOUDINARY_CLOUD_NAME
-CLOUDINARY_API_KEY
-CLOUDINARY_API_SECRET
-SAFEPAY_MERCHANT_KEY
-SAFEPAY_SECRET_KEY
-BSECURE_CLIENT_ID
-BSECURE_CLIENT_SECRET
-SENTRY_DSN               (optional)
-```
+Recommended (the check only warns without them): `EMAIL_HOST` (+ SMTP settings), `SENTRY_DSN`, `CLOUDINARY_*`, Stripe keys with `STRIPE_WEBHOOK_SECRET` (live key `sk_live_…` in production). `APP_VERSION` is baked into the image by CI.
 
-**4. Update `ALLOWED_HOSTS` and `FRONTEND_URL`** to your actual domain names in the web service environment.
+### Integrations (optional, off when blank)
 
-**5. Trigger a manual redeploy** after adding secrets.
+| Area | Variables |
+|---|---|
+| WhatsApp Cloud API | `WA_VERIFY_TOKEN`, `WA_APP_SECRET`, `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_OTP_TEMPLATE_NAME`, `WHATSAPP_PUBLIC_NUMBER`, `WHATSAPP_AGENT_TEMPLATES` |
+| AI | `AI_BACKEND`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `LOCAL_MODEL`, `LOCAL_VISION_MODEL`, `OLLAMA_BASE_URL` |
+| Media storage | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` (blank = local `media/` volume) |
+| Billing | `STRIPE_*` (AE/GB/US/CA), `SAFEPAY_*`, `BSECURE_*` |
+| Email | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` |
+| Push | `FCM_PROJECT_ID`, `FCM_SERVICE_ACCOUNT_JSON` |
+| Voice | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` |
+| Geocoding | `GEOCODING_ENABLED`, `GOOGLE_MAPS_API_KEY` |
+| Upload scanning | `CLAMAV_HOST` (the prod compose sets `clamav`; blank = off) |
+| Cookies across subdomains | `AUTH_COOKIE_DOMAIN=.yourdomain.com`, `ALLOWED_FRONTEND_ORIGINS` |
+| Tracing / errors | `OTEL_*`, `SENTRY_DSN` |
+| Regional DBs | `EU_DATABASE_URL`, `UK_DATABASE_URL`, `UAE_DATABASE_URL` (blank = single DB) |
+| Server sizing | `PG_SHARED_BUFFERS`, `PG_EFFECTIVE_CACHE_SIZE`, `PG_WORK_MEM`, `PG_MAX_CONNECTIONS`, `GUNICORN_WORKERS`, `GUNICORN_THREADS`, `WEB_PORT` (8000), `WS_PORT` (8001). See `docs/runbooks/capacity.md` |
 
-Migrations run automatically as part of the start command. **Take a database backup before the first deploy of a release that contains data migrations** (e.g. the field‑encryption migrations).
-
-#### Cost on Render
-
-| Tier | Web service | Databases | Monthly |
-|---|---|---|---|
-| Free | Spins down after 15min inactivity | Free (limited) | $0 |
-| Starter | Always-on | Managed PostgreSQL | ~$14/month |
+You can also enter many credentials (WhatsApp, Gemini, Stripe, …) in the admin **Settings** page after deploy. Values stored in the database take precedence over env vars, and the secret ones are encrypted at rest.
 
 ---
 
-### Option B — Railway
+## Production deployment
 
-Railway uses the `Procfile` to start all three processes (web, worker, beat).
+The supported target is **one Linux server per environment (staging, production) running Docker Compose**. GitHub Actions deploys to it over SSH, and a reviewer approves each production deploy. The full runbook is [`docs/runbooks/deploy.md`](docs/runbooks/deploy.md), and the pre-launch list is [`docs/development/GO_LIVE_CHECKLIST.md`](docs/development/GO_LIVE_CHECKLIST.md).
 
-#### Steps
+### How production is laid out
 
-**1. Go to [railway.app](https://railway.app) → New Project → Deploy from GitHub.**
+`docker/docker-compose.prod.yml` runs:
 
-**2. Select your repository.**
+| Service | Image | Role |
+|---|---|---|
+| `db` | `realtron-db:current` (Postgres 15.20 + pgvector) | Database (volume `postgres_data`) |
+| `redis` | `redis:7-alpine` | Broker, cache, channel layer (AOF on, `volatile-lru`) |
+| `clamav` | `clamav/clamav:1.4` | Scans uploaded PDFs (fails closed) |
+| `migrate`, `migrate-eu`, `migrate-uk` | web image | One-shot migrations, run before the app starts |
+| `web` | `docker/Dockerfile.web` | gunicorn gthread (2×8), runs `collectstatic` on start, port `WEB_PORT` (8000) |
+| `ws` | web image, `WEB_SERVER=daphne` | WebSockets under `/ws/`, port `WS_PORT` (8001) |
+| `worker` | `docker/Dockerfile.worker` | Celery, queues `default,outbound` |
+| `worker-hr` | worker image | Celery, queue `high-resource` (WhatsApp processing, STT, ML). **Required**: without it, WhatsApp messages are never answered |
+| `beat` | worker image | Celery beat |
 
-**3. Add plugins from the Railway dashboard:**
-- Click **+ New** → **Database** → **PostgreSQL**
-- Click **+ New** → **Database** → **Redis**
+### 1. Prepare the server
 
-Railway injects `DATABASE_URL` and `REDIS_URL` into your service automatically.
+- Linux host with **Docker Engine + Compose plugin** (`curl -fsSL https://get.docker.com | sh`). Size it with `docs/runbooks/capacity.md`. 4 vCPU / 8 GB is a sensible start, and ClamAV alone needs about 2 GB.
+- Open only 80/443 to the public, plus SSH from where you need it. Keep 8000/8001 closed (the proxy reaches them on `127.0.0.1`).
+- Create a deploy user in the `docker` group, with a dedicated SSH key (`ssh-keygen -t ed25519 -f realtron-deploy`).
+- Create the deploy directory, e.g. `/srv/realtron`, owned by that user.
 
-**4. Set environment variables** (your service → Variables tab):
+### 2. Create the production `.env`
+
+In `/srv/realtron/.env` (mode 600), start from `.env.example` and set at least:
 
 ```env
-DJANGO_SETTINGS_MODULE=config.settings.prod
-SECRET_KEY=<generate a strong random key>
-ALLOWED_HOSTS=<your-project>.up.railway.app
-FRONTEND_URL=https://<your-frontend-domain>
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-REDIS_URL=${{Redis.REDIS_URL}}
-BASE_URL=https://<your-project>.up.railway.app
-
-# Then add all WhatsApp, Gemini, Cloudinary, FIELD_ENCRYPTION_KEYS and payment variables
-```
-
-**5. Railway reads your `Procfile` and starts:**
-
-```
-web:    gunicorn config.wsgi --worker-class gthread --workers 2 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT
-worker: celery -A config worker --loglevel=info --concurrency 2
-beat:   celery -A config beat --loglevel=info --scheduler django_celery_beat.schedulers:DatabaseScheduler
-```
-
-**6. Click Deploy.**
-
-#### Cost on Railway
-
-Starter plan: ~$5/month for the first service. Worker and beat each count as additional services.
-
----
-
-### Option C — Any VPS with Docker
-
-Use this for DigitalOcean Droplets, Hetzner Cloud, AWS EC2, or any Linux server.
-
-#### 1. Install Docker on the server
-
-```bash
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker $USER
-newgrp docker
-```
-
-#### 2. Clone the repository
-
-```bash
-git clone <your-repo-url> /opt/pakpropai
-cd /opt/pakpropai
-```
-
-#### 3. Create the production `.env` file
-
-```bash
-cp .env.example .env
-nano .env
-```
-
-Fill in all values. Important production settings:
-
-```env
-SECRET_KEY=<strong-random-key>
+SECRET_KEY=<50+ random chars>
 DEBUG=False
-ALLOWED_HOSTS=api.yourdomain.com
 DJANGO_SETTINGS_MODULE=config.settings.prod
-DATABASE_URL=postgresql://pakprop:<DB_PASSWORD>@db:5432/pakpropai
-REDIS_URL=redis://redis:6379/0
+ENVIRONMENT=production
+ALLOWED_HOSTS=api.yourdomain.com,localhost
 FRONTEND_URL=https://app.yourdomain.com
 BASE_URL=https://api.yourdomain.com
-# ... all other required vars
+AUTH_COOKIE_DOMAIN=.yourdomain.com
+
+POSTGRES_PASSWORD=<strong password>
+DATABASE_URL=postgresql://realtron:<same password>@db:5432/realtron
+REDIS_URL=redis://redis:6379/0
+
+FIELD_ENCRYPTION_KEYS=<fernet key>
+FIELD_HASH_KEY=<random, never changes>
+AUDIT_CHAIN_KEY=<random, not SECRET_KEY>
+PROMETHEUS_METRICS_TOKEN=<random, 16+ chars>
+PROMETHEUS_ALLOWED_IPS=127.0.0.1,::1
+DEFAULT_MARKET=PK
+OPENAPI_SCHEMA_PUBLIC=False
+
+AI_BACKEND=gemini
+GEMINI_API_KEY=<key>
+# + WhatsApp, Cloudinary, email, Sentry, Stripe/Safepay … as needed
 ```
 
-#### 4. Create `docker-compose.prod.yml`
+Store copies of `FIELD_ENCRYPTION_KEYS`, `FIELD_HASH_KEY`, `AUDIT_CHAIN_KEY` and the DB password in your password manager or secret store. **CI never copies `.env`**, so it only ever lives on the server.
 
-```yaml
-services:
-  db:
-    image: postgres:15-alpine
-    restart: always
-    environment:
-      POSTGRES_DB: pakpropai
-      POSTGRES_USER: pakprop
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pakprop -d pakpropai"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+### 3a. Deploy through CI (recommended)
 
-  redis:
-    image: redis:7-alpine
-    restart: always
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+Pipeline (`ci.yml` → `deploy.yml`): a push to `main` that passes the security scan and tests builds the images **once** and pushes them to GHCR (`ghcr.io/<repo>/{web,worker,db}:<sha>`). It then deploys them to **staging** and smoke-tests it, waits for a **reviewer to approve** `production`, and deploys the same images there.
 
-  web:
-    build: .
-    restart: always
-    command: >
-      sh -c "python manage.py migrate --noinput &&
-             gunicorn config.wsgi --worker-class gthread --workers 2 --threads 8 --timeout 120 --bind 0.0.0.0:8000"
-    volumes:
-      - media_files:/app/media
-    ports:
-      - "127.0.0.1:8000:8000"
-    env_file: .env
-    environment:
-      DJANGO_SETTINGS_MODULE: config.settings.prod
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+One-time GitHub setup (**Settings → Environments**), done for `staging` and `production`:
 
-  worker:
-    build: .
-    restart: always
-    command: celery -A config worker --loglevel=info --concurrency 2
-    volumes:
-      - media_files:/app/media
-    env_file: .env
-    environment:
-      DJANGO_SETTINGS_MODULE: config.settings.prod
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY` | Server and deploy key |
+| Secret | `SSH_KNOWN_HOSTS` | Output of `ssh-keyscan -t ed25519 <host>` (check the fingerprint) |
+| Secret | `DEPLOY_DIR` | e.g. `/srv/realtron` |
+| Secret | `REGISTRY_USER`, `REGISTRY_TOKEN` | GHCR token with `read:packages` only |
+| Secret | `SMOKE_WA_VERIFY_TOKEN` | Optional, for the webhook probe |
+| Variable | `PUBLIC_URL` | `https://api.yourdomain.com` |
+| Variable | `COMPOSE_EXTRA_FILES` | Optional, e.g. `docker/docker-compose.monitoring.yml` |
 
-  beat:
-    build: .
-    restart: always
-    command: >
-      celery -A config beat --loglevel=info
-      --scheduler django_celery_beat.schedulers:DatabaseScheduler
-    env_file: .env
-    environment:
-      DJANGO_SETTINGS_MODULE: config.settings.prod
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+On `production`, add **Required reviewers** (CI refuses to deploy production without them). If the gate can't read the environment, add the repository secret `ENVIRONMENTS_READ_TOKEN`.
 
-volumes:
-  postgres_data:
-  media_files:
-```
+On the server, `remote_deploy.sh` pulls the images, starts db and redis, migrates and runs `check_release`. It stops there with nothing switched if either fails. Next it refreshes the knowledge base, starts the new containers and waits for `/health/` to report the new version. **If health never comes, it rolls back** to the previous tag.
 
-#### 5. Build and start
+Before the first deploy, run the release check by hand:
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+cd /srv/realtron
+docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml \
+  run --rm --no-deps migrate python manage.py check_release
 ```
 
-#### 6. Set up Nginx as a reverse proxy
+To approve a production deploy: **Actions → RealTron AI — CI/CD → the run → Review deployments → production → Approve**.
 
-Install Nginx: `sudo apt install nginx`
+### 3b. Deploy by hand
 
-Create `/etc/nginx/sites-available/pakpropai-api`:
+Without CI (a first trial on a fresh server, for example), build from source on the server:
+
+```bash
+git clone git@github.com:iotronorg/pakpropai.git /srv/realtron && cd /srv/realtron
+# create .env as in step 2
+docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml build
+docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml up -d
+docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml ps
+curl -H "Host: localhost" http://127.0.0.1:8000/health/
+```
+
+`--env-file .env` is required. Without it, Compose looks for variables in `docker/`, and `POSTGRES_PASSWORD` comes out blank.
+
+### 4. HTTPS reverse proxy
+
+The proxy needs **two upstreams**: `/ws/` goes to `ws` (8001), and everything else goes to `web` (8000). gunicorn can't serve WebSockets.
 
 ```nginx
 server {
-    listen 80;
+    listen 443 ssl http2;
     server_name api.yourdomain.com;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    server_name api.yourdomain.com;
-
     ssl_certificate     /etc/letsencrypt/live/api.yourdomain.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/api.yourdomain.com/privkey.pem;
-
     client_max_body_size 20M;
 
+    location /ws/ {
+        proxy_pass http://127.0.0.1:8001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1h;
+    }
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;        # chat answers stream (text/event-stream)
+        proxy_read_timeout 130s;
     }
 }
+server { listen 80; server_name api.yourdomain.com; return 301 https://$host$request_uri; }
 ```
 
-```bash
-sudo ln -s /etc/nginx/sites-available/pakpropai-api /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
+Get a certificate with `sudo certbot --nginx -d api.yourdomain.com`. With Caddy, use `handle /ws/* { reverse_proxy 127.0.0.1:8001 }` and `handle { reverse_proxy 127.0.0.1:8000 }`. `X-Forwarded-Proto` is required: production redirects everything except `/health/` and `/metrics/` to HTTPS.
 
-#### 7. Get a free SSL certificate
+### 5. Backups and monitoring
 
-```bash
-sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d api.yourdomain.com
-```
+- **Backups:** CI copies `scripts/ops/*` and the systemd units to `DEPLOY_DIR/ops/`. Follow [`docs/runbooks/backups.md`](docs/runbooks/backups.md) to create the GPG passphrase, `backup.env` and the S3 upload, and to enable `realtron-backup.timer` (daily encrypted `pg_dump`) and `realtron-restore-drill.timer` (monthly). Targets: RPO 24 h, RTO 4 h.
+- **Monitoring:** copy `.env.monitoring.example` to `.env.monitoring`. Put `metrics_token` (same as `PROMETHEUS_METRICS_TOKEN`) and `smtp_password` in `ops/secrets/`, then run:
+  ```bash
+  docker compose -p realtron --env-file .env --env-file .env.monitoring \
+    -f docker/docker-compose.prod.yml -f docker/docker-compose.monitoring.yml up -d
+  ```
+  Only Grafana should be published, behind HTTPS. Set `COMPOSE_EXTRA_FILES` so CI deploys keep it running.
 
-Certbot auto-renews. Test renewal with: `sudo certbot renew --dry-run`
+### Updating and rolling back
 
-#### 8. View logs
+- **CI:** merge to `main`, and the pipeline does the rest. Migrations must stay expand-only so the previous build still runs on the new schema.
+- **Manual rollback:** run this on the server in `DEPLOY_DIR` (`cat .deployed_tag` shows the current build):
+  ```bash
+  IMAGE_TAG=<previous sha> WEB_IMAGE=ghcr.io/<repo>/web WORKER_IMAGE=ghcr.io/<repo>/worker sh remote_deploy.sh
+  ```
+- **Logs:** `docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml logs web --tail 200` (or `ws`, `worker`, `worker-hr`, `beat`).
+- Take a database backup before any release that contains data migrations.
 
-```bash
-docker compose -f docker-compose.prod.yml logs web -f
-docker compose -f docker-compose.prod.yml logs worker -f
-```
+### About PaaS hosts (Render / Railway)
 
-#### 9. Update to a new version
+The `Procfile` (web / worker / beat) still works on Heroku-style hosts, but that setup is **not** the supported one. To match production you'd also need to:
 
-```bash
-git pull
-docker compose -f docker-compose.prod.yml up -d --build
-```
-
-Migrations run automatically on restart.
+- add a separate **daphne** service for `/ws/` (`WEB_SERVER=daphne` with `docker/Dockerfile.web`) and route `/ws/` to it;
+- use a Postgres that has the **pgvector** extension;
+- run `python manage.py migrate` and `check_release` as a release step;
+- set every production variable listed above;
+- either provide ClamAV (`CLAMAV_HOST`) or accept unscanned uploads.
 
 ---
 
-## Post-Deployment Checklist
+## Post-deployment checklist
 
-Complete these steps after your first production deploy:
+1. **Health:** `curl https://api.yourdomain.com/health/`. All checks should be ok, and the version should be the deployed sha.
+2. **Admin user:**
+   ```bash
+   docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml run --rm --no-deps migrate python manage.py createsuperuser
+   ```
+3. **Platform settings:** log in to the frontend as admin → **Settings**. Enter the WhatsApp, Gemini and payment credentials, check the feature flags, and confirm `setup_complete` is `true`. Frozen MVP modules (deal lock, voice, syndication, portal scraping) must stay off in production.
+4. **Data:** `python manage.py ingest_knowledge --market-packs` (the deploy runs it too) and `python manage.py import_fx_rates` (enter PKR by hand).
+5. **WhatsApp webhook** (Meta → WhatsApp → Configuration): callback `https://api.yourdomain.com/api/v1/whatsapp/webhook/`, verify token = `WA_VERIFY_TOKEN`, subscribe to `messages`.
+6. **OTP template** (Meta → Message Templates): category *Authentication*, name = `WA_OTP_TEMPLATE_NAME`, body `Your RealTron AI code is {{1}}. Expires in 5 minutes.` Approval takes 1–24 h.
+7. **Stripe webhook:** `https://api.yourdomain.com/api/v1/billing/webhook/stripe/`, with its secret in `STRIPE_WEBHOOK_SECRET`.
+8. **End-to-end:** `curl -X POST https://api.yourdomain.com/api/v1/auth/otp/send/ -H "Content-Type: application/json" -d '{"phone":"+92300…"}'`, then run `python scripts/smoke_test.py` with `STAGING_URL` set.
+9. Work through the rest of [`docs/development/GO_LIVE_CHECKLIST.md`](docs/development/GO_LIVE_CHECKLIST.md), including running a backup restore drill.
 
-**1. Create the admin user**
+---
 
-```bash
-# Render/Railway: use their shell/console feature in the dashboard
-# VPS:
-docker compose -f docker-compose.prod.yml exec web python manage.py shell -c "
-from apps.users.models import User
-User.objects.create_superuser(phone='+923001234567', password='your-secure-password')
-"
-```
+## Further documentation
 
-**2. Verify deployment health**
-
-```bash
-curl https://api.yourdomain.com/health/
-# expected: {"status": "ok"}
-
-curl https://api.yourdomain.com/api/v1/config/
-# should return system configuration (after logging in as admin)
-```
-
-**3. Configure system settings via the Admin Dashboard**
-
-Log in to the frontend as admin → **Settings**:
-- Enter WhatsApp credentials
-- Enter Gemini API key
-- Select active payment gateway
-- Enable feature flags
-- Verify the `setup_complete` field shows `true`
-
-**4. Register the WhatsApp webhook with Meta**
-
-Meta Business Manager → WhatsApp → Configuration → Webhook:
-
-- **Callback URL:** `https://api.yourdomain.com/api/v1/whatsapp/webhook/`
-- **Verify Token:** the value you set in `WA_VERIFY_TOKEN`
-- **Subscribe to:** `messages`
-
-Click Verify — Meta sends a GET request to your webhook URL. It must return the challenge value, which the backend handles automatically.
-
-**5. Create the OTP message template in Meta**
-
-Meta Business Manager → WhatsApp → Message Templates → Create:
-
-- **Category:** Authentication
-- **Language:** English (or Urdu)
-- **Name:** (must match `WA_OTP_TEMPLATE_NAME` in your env)
-- **Body:** `Your RealTron AI code is {{1}}. Expires in 5 minutes.`
-
-Wait for Meta approval — typically 1 to 24 hours.
-
-**6. Test end-to-end**
-
-```bash
-# Test OTP (delivers via WhatsApp if configured, or returns error if not)
-curl -X POST https://api.yourdomain.com/api/v1/auth/otp/send/ \
-  -H "Content-Type: application/json" \
-  -d '{"phone": "+923001234567"}'
-```
+- `docs/runbooks/` — deploy, backups, capacity, load test, LLM outage, WhatsApp token expiry, data incident
+- `docs/development/ARCHITECTURE_DECISIONS.md` — ADRs referenced throughout the config
+- `docs/development/TESTING_STATUS.md` — latest test results
+- `docs/development/KNOWN_ISSUES.md`, `SECURITY_REVIEW.md`, `GO_LIVE_CHECKLIST.md`
