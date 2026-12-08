@@ -51,5 +51,10 @@ class SlaCircuitResetView(APIView):
                 {'detail': f'Unknown service: {service}. Valid: {list(_REGISTRY.keys())}'},
                 status=404,
             )
+        before = circuit.get_state()
         circuit.reset()
+        from apps.core.models import AuditLog
+        AuditLog.log(actor=request.user, action=AuditLog.Action.CONFIG, detail='circuit.reset',
+                     before={'service': service, 'state': before}, after={'service': service, 'state': circuit.get_state()},
+                     request=request)
         return Response({'service': service, 'state': circuit.get_state()})

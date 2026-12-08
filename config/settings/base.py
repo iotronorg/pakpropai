@@ -705,6 +705,10 @@ WA_PHONE_NUMBER_ID = env('WA_PHONE_NUMBER_ID', default='')
 # FBG-098: the platform's public WhatsApp number (E.164, e.g. +923001234567) for "Ask on WhatsApp" on
 # listings whose organization has no confirmed number of its own. Empty = no button.
 WHATSAPP_PUBLIC_NUMBER = env('WHATSAPP_PUBLIC_NUMBER', default='')
+# FBG-119 (owner decision 2026-12-08): frozen modules (release_checks.FROZEN_FLAGS) the platform config
+# API may switch on, comma-separated, e.g. "feature_voice_calls". Empty = none (MVP). Production
+# release checks still fail while a frozen module is on.
+CONFIG_UNFROZEN_FLAGS = env.list('CONFIG_UNFROZEN_FLAGS', default=[])
 # Pre-approved Meta template for OTP (required for users outside 24-h session window).
 # Create in Meta Business Manager → WhatsApp → Message Templates.
 # Body example: "Your RealTron AI code is {{1}}. Expires in 5 minutes."

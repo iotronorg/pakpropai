@@ -14,4 +14,4 @@ sla_status = extend_schema(responses={200: inline_serializer('SlaStatus', {
     'as_of': s.DateTimeField()}), 403: ERROR})
 circuit_reset = extend_schema(request=None, responses={200: inline_serializer('SlaCircuitReset', {
     'service': s.CharField(), 'state': s.CharField()}), 403: ERROR, 404: ERROR},
-    description='Forces a circuit back to CLOSED.')
+    description='Forces a circuit back to CLOSED. Audited as `circuit.reset` (FBG-120).')

@@ -34,10 +34,10 @@ generate = extend_schema(
     responses={202: inline_serializer('ReportQueued', {
         'id': s.UUIDField(), 'report_type': s.CharField(), 'status': s.CharField(), 'created_at': s.DateTimeField()}),
         400: ERROR, 404: ERROR})
-status_ = extend_schema(responses={200: inline_serializer('ReportState', REPORT), 403: ERROR, 404: ERROR})
+status_ = extend_schema(responses={200: inline_serializer('ReportState', {**REPORT}), 403: ERROR, 404: ERROR})
 download = extend_schema(responses={302: OpenApiResponse(description='Redirect to the PDF'), 403: ERROR, 404: ERROR,
                                     409: OpenApiResponse(description='Not ready yet')})
-mine = extend_schema(responses=inline_serializer('ReportHistoryItem', REPORT, many=True),
+mine = extend_schema(responses=inline_serializer('ReportHistoryItem', {**REPORT}, many=True),
                      description='The 50 most recent.')
 my_stats = extend_schema(parameters=[PERIOD], responses={200: inline_serializer('AgentPersonalStats', {
     'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(), 'hot_leads': s.IntegerField(),

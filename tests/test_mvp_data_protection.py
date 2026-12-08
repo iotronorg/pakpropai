@@ -108,7 +108,7 @@ class AtRestTest(TestCase):
         c = APIClient()
         c.force_authenticate(admin)
         url = '/api/v1/verification/fraud/blacklist/'
-        self.assertEqual(c.post(url, {'token': CNIC}, format='json').status_code, 201)
+        self.assertEqual(c.post(url, {'token': CNIC, 'reason': 'x'}, format='json').status_code, 201)
         self.assertEqual(c.post(url, {'token': CNIC.upper(), 'reason': 'x'}, format='json').status_code, 200)
         self.assertEqual(c.get(url).data['results'][0]['token'], CNIC)
         self.assertNotIn(CNIC, str(self.raw('fraud_blacklist', 'token')))
@@ -187,7 +187,7 @@ RELATIONS = {
     'agents.FreelanceAgentProfile.user': KEPT, 'campaigns.Campaign.created_by': KEPT,
     'compliance.ConsentRecord.user': KEPT, 'compliance.DataExportRequest.user': KEPT,
     'compliance.DataDeletionRequest.user': KEPT, 'compliance.DataDeletionRequest.requested_by': KEPT,
-    'compliance.ComplianceSanctionRecord.added_by': KEPT, 'compliance.PrivacyAuditLog.actor': KEPT,
+    'compliance.ComplianceSanctionRecord.added_by': KEPT, 'compliance.SanctionScreeningResult.reviewed_by': KEPT, 'compliance.PrivacyAuditLog.actor': KEPT,
     'inventory.SyncConflictAlert.resolved_by': KEPT, 'voice.VoiceCallSession.barge_in_agent': KEPT,
     'marketplace.BrokerNetworkPartnership.broker_agent': KEPT,
     'marketplace.SyndicationLeadSubmission.submitted_by_agent': KEPT,

@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+from datetime import datetime
+from datetime import timezone as dt_timezone
 from typing import Any, Callable, Literal
 
 logger = logging.getLogger(__name__)
@@ -119,7 +121,7 @@ class OutageFlagService:
             data = json.dumps({
                 'is_open': is_open,
                 'error_rate': round(error_rate, 4),
-                'updated_at': str(time.time()),
+                'updated_at': datetime.now(dt_timezone.utc).isoformat(),   # ISO 8601 (FBG-122)
             })
             _cache().set(f'outage_state:{service}', data, OutageFlagService._TTL)
         except Exception:

@@ -936,3 +936,12 @@
 - **Settings:** `CORS_EXPOSE_HEADERS` + `Retry-After`; throttle rates `login_account`, `login_ip`; `WHATSAPP_PUBLIC_NUMBER`; PII allow-list for `seen`.
 - **Tests changed:** `test_billing`, `test_fbg_whatsapp`, `test_user_admin_routes`, `test_admin_org_management`, `test_agent_handover`, `test_openapi_schema`, `test_viewings`.
 - **No migrations.**
+
+## 2026-12-08 — Session 49: frontend backend gaps FBG‑110…124 (ADR‑094)
+- **New files:** `ai/ops_schema.py`, `compliance/migrations/0007_screening_review.py`, `tests/test_fbg_session49.py`.
+- **Fraud:** `verification/views.py` (blacklist audit, reason, phrases), `verification/services.py` (phrase lookup), `verification/openapi.py`.
+- **Compliance:** `compliance/models.py` (review fields), `views.py` (shared list/export filters, review, `rtbf/` list, refusal codes, sanctions audit), `erasure.py` (`refusal_code`), `urls.py`, `openapi.py`.
+- **Config:** `config/views.py` (`PlatformSystem`, frozen flags, audit, effective values), `config/services.py` (`effective`), `config/models.py` (`ENV_ONLY_KEYS`, `openai_api_key`), `config/openapi.py`; setting `CONFIG_UNFROZEN_FLAGS`.
+- **Ops:** `resilience/views.py` (reset audit), `resilience/resilience_engine.py` (ISO time), `security/models.py` (`verify_recent`), `security/views.py` (count, `ip` check), `security/openapi.py`.
+- **Schema:** `ai/ops_views.py`, `markets/views.py`, `core/audit_views.py`, `whatsapp/inbox_schema.py`, shared-dict copies in `compliance`, `whatsapp`, `reports` openapi.
+- **Tests changed:** `test_verification_input`, `test_mvp_data_protection` (blacklist reason; `reviewed_by` relation kept), `test_query_param_validation` (chain-verify count). `security/permission_matrix.py` no longer imports the removed config `IsAdmin`.

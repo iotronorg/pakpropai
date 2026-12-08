@@ -17,6 +17,7 @@ from apps.core.permissions import IsAIAdmin, IsOpsAdmin
 from apps.core.query_params import limit_offset
 
 from . import ops
+from . import ops_schema as SCHEMA
 
 _PERIOD = [OpenApiParameter('from', str, description='First UTC day, YYYY-MM-DD (default: 6 days before "to")'),
            OpenApiParameter('to', str, description='Last UTC day (default: today)')]
@@ -37,8 +38,8 @@ class _OpsView(APIView):
 
 
 class OverviewView(_OpsView):
-    @extend_schema(parameters=_PERIOD, responses={200: OpenApiResponse(description='Turns by route, model, prompt; '
-                                                                         'grounding, errors, latency, cost')})
+    @extend_schema(parameters=_PERIOD, responses={200: SCHEMA.overview},
+                   description='Turns by route, model, prompt; grounding, errors, latency, cost')
     def get(self, request):
         from .models import AITrace
         since, until, first, last = self.period(request)
@@ -48,14 +49,14 @@ class OverviewView(_OpsView):
 
 class PromptListView(_OpsView):
     @extend_schema(operation_id='ai_ops_prompts_list', parameters=_PERIOD,
-                   responses={200: OpenApiResponse(description='Registered prompts with use')})
+                   responses={200: SCHEMA.prompts})
     def get(self, request):
         since, _, first, last = self.period(request, 30)
         return Response({'from': first, 'to': last, 'results': ops.prompts(since)})
 
 
 class PromptDetailView(_OpsView):
-    @extend_schema(responses={200: OpenApiResponse(description='Template and versions seen in use'),
+    @extend_schema(responses={200: SCHEMA.prompt,
                               404: OpenApiResponse(description='Unknown prompt')})
     def get(self, request, name):
         found = ops.prompt_detail(name)
@@ -65,7 +66,8 @@ class PromptDetailView(_OpsView):
 
 
 class ModelListView(_OpsView):
-    @extend_schema(parameters=_PERIOD, responses={200: OpenApiResponse(description='Providers in failover order')})
+    @extend_schema(parameters=_PERIOD, responses={200: SCHEMA.models},
+                   description='Providers in failover order')
     def get(self, request):
         since, _, first, last = self.period(request)
         return Response({'from': first, 'to': last, 'results': ops.models(since)})
@@ -91,7 +93,8 @@ class ModelPriceView(_OpsView):
     """Prices are history: a change is a new row from its effective day; rows are never edited."""
 
     @extend_schema(parameters=[OpenApiParameter('model', str)],
-                   responses={200: OpenApiResponse(description='Price rows, newest first per model')})
+                   responses={200: SCHEMA.prices},
+                   description='Price rows, newest first per model')
     def get(self, request):
         from .models import ModelPrice
         qs = ModelPrice.objects.all()
@@ -100,7 +103,7 @@ class ModelPriceView(_OpsView):
         return Response({'results': list(qs.values('id', 'model', 'effective_from', 'currency', 'input_per_mtok',
                                                    'cached_per_mtok', 'output_per_mtok')[:500])})
 
-    @extend_schema(request=OpenApiTypes.OBJECT, responses={201: OpenApiResponse(description='Price added'),
+    @extend_schema(request=OpenApiTypes.OBJECT, responses={201: SCHEMA.price_added,
                                                            400: OpenApiResponse(description='Field errors'),
                                                            409: OpenApiResponse(description='Same model and day')})
     def post(self, request):
@@ -143,14 +146,15 @@ class ModelPriceView(_OpsView):
 
 
 class ToolListView(_OpsView):
-    @extend_schema(parameters=_PERIOD, responses={200: OpenApiResponse(description='Tools, flags and calls')})
+    @extend_schema(parameters=_PERIOD, responses={200: SCHEMA.tools})
     def get(self, request):
         since, _, first, last = self.period(request)
         return Response({'from': first, 'to': last, 'results': ops.tools(since)})
 
 
 class EvalRunListView(_OpsView):
-    @extend_schema(operation_id='ai_ops_evals_list', responses={200: OpenApiResponse(description='Eval runs, newest first')})
+    @extend_schema(operation_id='ai_ops_evals_list', responses={200: SCHEMA.eval_runs},
+                   description='Eval runs, newest first')
     def get(self, request):
         from .models import AIEvalRun
         limit, offset = limit_offset(request.query_params, default=20, maximum=100)
@@ -159,7 +163,7 @@ class EvalRunListView(_OpsView):
                          'results': [ops.eval_run(r) for r in qs[offset:offset + limit]]})
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses={
-        201: OpenApiResponse(description='The run, with failures per suite'),
+        201: SCHEMA.eval_run,
         400: OpenApiResponse(description='Unknown suite or a live run asked for')})
     def post(self, request):
         self.writer(request)
@@ -177,7 +181,7 @@ class EvalRunListView(_OpsView):
 
 
 class EvalRunDetailView(_OpsView):
-    @extend_schema(responses={200: OpenApiResponse(description='One run with failures')})
+    @extend_schema(responses={200: SCHEMA.eval_run})
     def get(self, request, pk):
         from .models import AIEvalRun
         run = AIEvalRun.objects.filter(pk=pk).first()
@@ -194,7 +198,8 @@ class TraceListView(_OpsView):
     @extend_schema(operation_id='ai_ops_traces_list', parameters=_PERIOD + [OpenApiParameter(n, str) for n in FILTERS]
                    + [OpenApiParameter('fallback', bool), OpenApiParameter('limit', int),
                       OpenApiParameter('offset', int)],
-                   responses={200: OpenApiResponse(description='Turns, newest first; no message text, no person')})
+                   responses={200: SCHEMA.traces},
+                   description='Turns, newest first; no message text, no person')
     def get(self, request):
         import uuid
 
@@ -218,7 +223,7 @@ class TraceListView(_OpsView):
 
 
 class TraceDetailView(_OpsView):
-    @extend_schema(responses={200: OpenApiResponse(description='One turn')})
+    @extend_schema(responses={200: SCHEMA.trace})
     def get(self, request, pk):
         from .models import AITrace
         t = AITrace.objects.filter(pk=pk).first()

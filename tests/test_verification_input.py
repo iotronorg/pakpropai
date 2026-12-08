@@ -55,7 +55,7 @@ class FraudBlacklistInputTest(TestCase):
     def test_valid_ttl_days_accepted(self):
         r = self.client.post(
             '/api/v1/verification/fraud/blacklist/',
-            {'token': '+15550009999', 'ttl_days': 30},
+            {'token': '+15550009999', 'ttl_days': 30, 'reason': 'test'},
             format='json',
         )
         self.assertIn(r.status_code, (200, 201))
@@ -81,7 +81,7 @@ class FraudBlacklistInputTest(TestCase):
     def test_ttl_days_at_limit_accepted(self):
         r = self.client.post(
             '/api/v1/verification/fraud/blacklist/',
-            {'token': '+15550002222', 'ttl_days': 3650},
+            {'token': '+15550002222', 'ttl_days': 3650, 'reason': 'test'},
             format='json',
         )
         self.assertIn(r.status_code, (200, 201))

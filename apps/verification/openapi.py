@@ -64,13 +64,15 @@ fraud_alerts = extend_schema(parameters=[OpenApiParameter('limit', int, descript
 blacklist_list = extend_schema(responses={200: page_of('FraudBlacklistPage', inline_serializer('FraudBlacklistEntry', BLACKLIST_ENTRY, many=True))})
 blacklist_add = extend_schema(
     request=inline_serializer('FraudBlacklistAddRequest', {
-        'token': serializers.CharField(), 'reason': serializers.CharField(required=False),
+        'token': serializers.CharField(help_text='One to six words; matches the same words in a checked text'),
+        'reason': serializers.CharField(),
         'ttl_days': serializers.IntegerField(required=False, max_value=3650,
                                              help_text='0 or absent: never expires')}),
     responses={(201, 'application/json'): inline_serializer('FraudBlacklistAdded', {
         'id': serializers.IntegerField(), 'token': serializers.CharField(), 'reason': serializers.CharField(),
         'expires_at': serializers.DateTimeField(allow_null=True), 'created': serializers.BooleanField()}),
-        400: ERROR}, description='200 instead of 201 when the token was already listed (updated).')
+        400: ERROR}, description='200 instead of 201 when the token was already listed (reason and expiry '
+                                 'replaced). Every add, update and removal is audited (FBG-110).')
 blacklist_delete = extend_schema(responses={204: None, 404: ERROR})
 flagged_users = extend_schema(responses={200: page_of('FlaggedUserPage', inline_serializer('FlaggedUser', FLAGGED_USER, many=True))})
 bulk_reject = extend_schema(

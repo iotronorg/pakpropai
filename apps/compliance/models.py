@@ -197,6 +197,12 @@ class SanctionScreeningResult(models.Model):
                            max_length=20, choices=ScreeningStatus.choices,
                            default=ScreeningStatus.CLEAR)
     screened_at      = models.DateTimeField(auto_now_add=True)
+    # A compliance admin's review of a flagged result (FBG-113): the outcome is the new ``status``.
+    reviewed_by      = models.ForeignKey(
+                           settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                           null=True, blank=True, related_name='reviewed_screenings')
+    reviewed_at      = models.DateTimeField(null=True, blank=True)
+    review_note      = models.TextField(blank=True, default='')
 
     class Meta:
         db_table = 'compliance_screening_results'

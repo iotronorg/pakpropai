@@ -427,8 +427,10 @@ class FraudBlacklistView(APIView):
 
     @API.blacklist_add
     def post(self, request):
-        token      = (request.data.get('token') or '').strip().lower()
-        reason     = request.data.get('reason', '')
+        from apps.core.models import AuditLog
+        # Words, whitespace collapsed: a phrase matches the same words in a query (FBG-110).
+        token      = ' '.join(str(request.data.get('token') or '').lower().split())
+        reason     = str(request.data.get('reason') or '').strip()
         try:
             ttl_days = int(request.data.get('ttl_days') or 0)
         except (ValueError, TypeError):
@@ -439,15 +441,30 @@ class FraudBlacklistView(APIView):
 
         if not token:
             return Response({'detail': 'token is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(token.split()) > FraudCheckService.MAX_PHRASE_WORDS:
+            return Response({'detail': f'At most {FraudCheckService.MAX_PHRASE_WORDS} words.',
+                             'code': 'blacklist.too_many_words'}, status=status.HTTP_400_BAD_REQUEST)
+        if not reason:
+            return Response({'detail': 'reason is required.', 'code': 'blacklist.reason_required'},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         if ttl_days > 0:
             expires_at = timezone.now() + timedelta(days=ttl_days)
 
-        entry, created = FraudBlacklist.objects.update_or_create(
-            token_index=FraudBlacklist.index(token),
-            defaults={'token': token, 'reason': reason, 'added_by': request.user, 'expires_at': expires_at},
-        )
+        existing = FraudBlacklist.objects.filter(token_index=FraudBlacklist.index(token)).first()
+        before = _blacklist_state(existing) if existing else None
+        if existing is None:
+            entry, created = FraudBlacklist.objects.create(token=token, reason=reason, added_by=request.user,
+                                                           expires_at=expires_at), True
+        else:
+            # The first person to list it stays ``added_by``; who changed it is in the audit trail.
+            existing.reason, existing.expires_at = reason, expires_at
+            existing.save()
+            entry, created = existing, False
         # sync_to_cache is called by model.save()
+        AuditLog.log(actor=request.user, action=AuditLog.Action.CREATE if created else AuditLog.Action.UPDATE,
+                     target=entry, detail='fraud_blacklist.added' if created else 'fraud_blacklist.updated',
+                     before=before, after=_blacklist_state(entry), request=request)
 
         return Response({
             'id':         entry.id,
@@ -456,6 +473,11 @@ class FraudBlacklistView(APIView):
             'expires_at': entry.expires_at.isoformat() if entry.expires_at else None,
             'created':    created,
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+def _blacklist_state(entry) -> dict:
+    """What the audit keeps of an entry: never the token itself (a phone or CNIC is personal data)."""
+    return {'reason': entry.reason, 'expires_at': entry.expires_at.isoformat() if entry.expires_at else None}
 
 
 class FraudBlacklistDeleteView(APIView):
@@ -468,6 +490,9 @@ class FraudBlacklistDeleteView(APIView):
             entry = FraudBlacklist.objects.get(pk=pk)
         except FraudBlacklist.DoesNotExist:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        from apps.core.models import AuditLog
+        AuditLog.log(actor=request.user, action=AuditLog.Action.DELETE, target=entry,
+                     detail='fraud_blacklist.removed', before=_blacklist_state(entry), request=request)
         entry.delete()  # removes from Redis cache via model.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

@@ -667,3 +667,9 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] Check that each organization's agent templates are approved in its own Meta account: `whatsapp/templates/` no longer lists names from `WHATSAPP_AGENT_TEMPLATES` alone.
 - **Behaviour changes:** `auth/users/` and `verification/queue/` are paged; user hard delete is gone (405); organization suspend/activate need a reason; WebSocket refusals open, then close with 4003; `error_info.code` for token refusals is the specific simplejwt code.
 - No migrations.
+
+## 87. Session-49 changes: frontend backend gaps FBG‑110…124 (ADR‑094)
+- [ ] Run migrations: `compliance 0007_screening_review` (three nullable/defaulted columns; no backfill).
+- [ ] Leave `CONFIG_UNFROZEN_FLAGS` empty for the MVP. Listing a frozen module there lets super/ops admins switch it on from the config page; production `check_release` still fails while it is on.
+- [ ] Assign platform roles (KI‑144, §86): `config/` is now super/ops only, so billing, AI, support and compliance admins lose the platform configuration page.
+- **Behaviour changes:** fraud blacklist POST needs `reason` and accepts phrases of up to six words; `config/` adds `sources` and `read_only` and refuses frozen modules; `ai_backend` and `gemini_model` are shown from the environment and skipped on PATCH; outage `updated_at` is ISO 8601; `security/chain-verify/` checks the newest events.

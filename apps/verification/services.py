@@ -58,6 +58,7 @@ class VerificationSignalService:
 
 
 class FraudCheckService:
+    MAX_PHRASE_WORDS = 6   # a blacklist entry is one to six words (FBG-110)
 
     @staticmethod
     def _key(token: str) -> str:
@@ -70,9 +71,10 @@ class FraudCheckService:
 
     @classmethod
     def check(cls, query: str, user=None) -> dict:
-        # 1. Quick blacklist lookup (fast path, no AI cost)
-        for token in query.lower().split():
-            if cache.get(cls._key(token)):
+        # 1. Quick blacklist lookup (fast path, no AI cost): every run of 1-6 words, so a
+        # multi-word entry such as a society name matches too (FBG-110).
+        for token in cls._listed(query):
+            if token:
                 return {
                     'risk': 'high',
                     'flags': [f'"{token}" is on the known fraud blacklist.'],
@@ -97,6 +99,15 @@ class FraudCheckService:
 
         ai_result['source'] = 'ai'
         return ai_result
+
+    @classmethod
+    def _listed(cls, query: str) -> list[str]:
+        words = (query or '').lower().split()
+        phrases = {' '.join(words[i:i + n]): None for n in range(1, cls.MAX_PHRASE_WORDS + 1)
+                   for i in range(len(words) - n + 1)}
+        keys = {cls._key(p): p for p in phrases}
+        found = cache.get_many(list(keys))
+        return [p for p in phrases if found.get(cls._key(p))]   # query order, shortest first
 
     @classmethod
     def add_to_blacklist(cls, token: str, ttl_days: int = 7):

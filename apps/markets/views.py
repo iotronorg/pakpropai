@@ -9,7 +9,8 @@ units, time zone, number grouping, rent conventions (T-5015), the listing attrib
 from __future__ import annotations
 
 from django.utils.cache import patch_cache_control
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import serializers as s
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -61,6 +62,29 @@ def market_payload(info) -> dict:
     }
 
 
+# Response shape of ``market_payload``, for the OpenAPI schema only (FBG-112).
+MARKET = inline_serializer('Market', {
+    'code': s.CharField(), 'name': s.CharField(), 'status': s.CharField(),
+    'default_currency': s.CharField(), 'currencies': s.ListField(child=s.CharField()),
+    'currency_symbol': s.CharField(), 'languages': s.ListField(child=s.CharField()),
+    'default_language': s.CharField(), 'area_units': s.ListField(child=s.CharField()),
+    'default_area_unit': s.CharField(), 'time_zones': s.ListField(child=s.CharField()),
+    'number_format': inline_serializer('MarketNumberFormat', {
+        'grouping': s.ChoiceField(choices=['lakh_crore', 'standard']), 'price_words': s.CharField()}),
+    'rent_period': s.CharField(), 'rent_cheques': s.BooleanField(),
+    'listing_schema': s.JSONField(help_text='Listing attribute schema (T-1070e)'),
+    'licence': inline_serializer('MarketLicence', {
+        'required_for_publish': s.BooleanField(),
+        'fields': inline_serializer('MarketLicenceField', {
+            'kind': s.ChoiceField(choices=['permit', 'agent', 'org']), 'field': s.CharField(),
+            'label': s.CharField(), 'pattern': s.CharField(), 'example': s.CharField()}, many=True)}),
+    'disclaimers': inline_serializer('MarketDisclaimers', {
+        'price_context': s.CharField(), 'investment': s.CharField(), 'ai': s.CharField()}),
+    'phone': inline_serializer('MarketPhone', {'country_code': s.CharField(allow_null=True)}),
+})
+MARKETS = inline_serializer('MarketList', {'count': s.IntegerField(), 'results': type(MARKET)(many=True)})
+
+
 def _codes() -> list[str]:
     from .models import Market
     from .registry import MARKET_REGISTRY
@@ -78,7 +102,7 @@ class MarketListView(APIView):
     authentication_classes = []
 
     @extend_schema(operation_id='markets_list', auth=[],
-                   responses={200: OpenApiResponse(description='Every market that is not inactive (FBG-004)')})
+                   responses={200: MARKETS}, description='Every market that is not inactive (FBG-004)')
     def get(self, request):
         from .services import get_market
         rows = [market_payload(info) for info in (get_market(code) for code in _codes()) if info is not None]
@@ -90,7 +114,7 @@ class MarketDetailView(APIView):
     authentication_classes = []
 
     @extend_schema(operation_id='markets_retrieve', auth=[],
-                   responses={200: OpenApiResponse(description='One market (FBG-004)'),
+                   description='One market (FBG-004)', responses={200: MARKET,
                               404: OpenApiResponse(description='Unknown market')})
     def get(self, request, code):
         from apps.core.errors import ApiError

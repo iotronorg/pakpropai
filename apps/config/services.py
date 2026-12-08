@@ -46,6 +46,27 @@ class SystemConfigService:
 
         return SystemConfig.DEFAULTS.get(key, default)
 
+    @classmethod
+    def effective(cls, key: str) -> tuple[str, str]:
+        """
+        The value ``get`` would use and where it comes from: ``db``, ``env`` or ``default`` (FBG-124).
+        Read without the cache, so the admin page shows a change at once. Keys the app reads from the
+        environment only (``ENV_ONLY_KEYS``) report the setting, whatever the database holds.
+        """
+        from django.conf import settings as _s
+        if key in SystemConfig.ENV_ONLY_KEYS:
+            value = getattr(_s, SystemConfig.ENV_KEY_MAP[key], '') or ''
+            return (str(value), 'env') if value else (SystemConfig.DEFAULTS.get(key, ''), 'default')
+        row = SystemConfig.objects.filter(key=key).first()
+        if row is not None:
+            return row.value, 'db'
+        env_attr = SystemConfig.ENV_KEY_MAP.get(key)
+        if env_attr:
+            value = getattr(_s, env_attr, '') or ''
+            if value:
+                return str(value), 'env'
+        return SystemConfig.DEFAULTS.get(key, ''), 'default'
+
     @staticmethod
     def _cache_value(key: str, value: str):
         # Secrets never sit in Redis as plaintext (ADR-008).

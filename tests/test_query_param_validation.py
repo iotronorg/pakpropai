@@ -95,7 +95,10 @@ class EndpointCastsTest(TestCase):
     def test_security_chain_verify_is_bounded(self):
         url = '/api/v1/security/chain-verify/'
         self._assert_field_400(self._get(self.admin, url, limit='lots'), 'limit')
-        self.assertEqual(self._get(self.admin, url, limit='10000000').json()['records_checked'], 10_000)
+        from unittest.mock import patch
+        with patch('apps.security.models.ApiSecurityEvent.verify_recent', return_value=(True, 'OK', 0)) as v:
+            self.assertEqual(self._get(self.admin, url, limit='10000000').status_code, 200)
+        self.assertEqual(v.call_args.kwargs['limit'], 10_000)   # clamped; records_checked is the real count (FBG-123)
 
     def test_notifications(self):
         url = '/api/v1/notifications/'

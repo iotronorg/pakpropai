@@ -12,8 +12,9 @@ from apps.core.permissions import PlatformAudit
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_tz
 
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import exceptions
+from rest_framework import serializers as s
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,6 +24,22 @@ from .permissions import IsAdminUser
 
 _ORG_ROLES = ('owner', 'org_admin')
 _HIDDEN_FOR_ORGS = ('ip', 'user_agent')
+
+
+# Response shapes, for the OpenAPI schema only (FBG-121).
+AUDIT_PAGE = inline_serializer('AuditEventPage', {
+    'count': s.IntegerField(), 'limit': s.IntegerField(), 'offset': s.IntegerField(),
+    'results': inline_serializer('AuditEvent', {
+        'seq': s.IntegerField(), 'at': s.DateTimeField(), 'category': s.ChoiceField(choices=list(CATEGORIES)),
+        'action': s.CharField(), 'actor_id': s.CharField(allow_null=True),
+        'organization_id': s.CharField(allow_null=True), 'target_type': s.CharField(), 'target_id': s.CharField(),
+        'meta': s.DictField(help_text='No personal data'),
+        'details': s.DictField(help_text='Personal part (detail, before, after; ip and user_agent for platform '
+                                         'admins only); empty once redacted'),
+        'redacted': s.BooleanField(), 'hash': s.CharField()}, many=True)})
+AUDIT_VERDICT = inline_serializer('AuditChainVerdict', {
+    'ok': s.BooleanField(), 'checked': s.IntegerField(), 'head_seq': s.IntegerField(allow_null=True),
+    'head_hash': s.CharField(), 'broken_at': s.IntegerField(allow_null=True), 'reason': s.CharField()})
 
 
 def _day(value, name):
@@ -42,7 +59,8 @@ class AuditEventListView(APIView):
                     OpenApiParameter('from', str, description='First UTC day'),
                     OpenApiParameter('to', str, description='Last UTC day'),
                     OpenApiParameter('limit', int), OpenApiParameter('offset', int)],
-        responses={200: OpenApiResponse(description='Events, newest first'),
+        description='Events, newest first',
+        responses={200: AUDIT_PAGE,
                    403: OpenApiResponse(description='Not an admin of the platform or the organization')})
     def get(self, request):
         from .models import AuditEvent
@@ -90,7 +108,7 @@ class AuditEventListView(APIView):
 class AuditChainVerifyView(APIView):
     permission_classes = [PlatformAudit]
 
-    @extend_schema(responses={200: OpenApiResponse(description='ok, rows checked, head, first broken row')})
+    @extend_schema(responses={200: AUDIT_VERDICT}, description='Walks the whole chain; stops at the first broken row.')
     def get(self, request):
         from .audit import verify
         return Response(verify().as_dict())

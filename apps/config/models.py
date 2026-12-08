@@ -6,11 +6,15 @@ from apps.core.crypto import EncryptedTextField
 class SystemConfig(models.Model):
 
     SENSITIVE_KEYS = {
-        'wa_access_token', 'wa_app_secret', 'gemini_api_key',
+        'wa_access_token', 'wa_app_secret', 'gemini_api_key', 'openai_api_key',
         'safepay_merchant_key', 'safepay_secret_key',
         'bsecure_client_id', 'bsecure_client_secret',
         'stripe_secret_key', 'stripe_webhook_secret',
     }
+
+    # Read from the environment when the app starts (apps/ai); a database value has no effect, so the
+    # admin page shows them read only and PATCH skips them (FBG-124).
+    ENV_ONLY_KEYS = {'ai_backend', 'gemini_model'}
 
     REQUIRED_KEYS = {
         'wa_access_token', 'wa_phone_number_id', 'wa_verify_token', 'gemini_api_key',
@@ -63,6 +67,8 @@ class SystemConfig(models.Model):
         'wa_otp_template_name':       'otp_verification',
         'wa_waba_id':                 '',
         'gemini_api_key':             '',
+        # FBG-124: listed so the page shows it and PATCH keeps it (it was in ENV_KEY_MAP only).
+        'openai_api_key':             '',
         'gemini_model':               'gemini-2.5-flash-lite',
         'ai_backend':                 'gemini',
         'base_url':                   'http://localhost:8000',

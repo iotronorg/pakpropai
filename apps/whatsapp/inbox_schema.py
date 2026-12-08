@@ -9,7 +9,14 @@ class _Person(serializers.Serializer):
 
 
 class _Ref(serializers.Serializer):
+    """A user: ``id`` is the user's UUID."""
     id = serializers.CharField()
+    name = serializers.CharField(allow_null=True)
+
+
+class _AgentRef(serializers.Serializer):
+    """An agent profile: ``id`` is the agent's numeric id, as ``agent=`` filters take it (FBG-111)."""
+    id = serializers.IntegerField()
     name = serializers.CharField(allow_null=True)
 
 
@@ -26,7 +33,7 @@ class InboxRowSerializer(serializers.Serializer):
     subject = serializers.CharField(required=False, help_text='Threads only')
     status = serializers.CharField(required=False, help_text='Threads only')
     contact = _Person()
-    assigned_agent = _Ref(allow_null=True)
+    assigned_agent = _AgentRef(allow_null=True)
     controller = serializers.CharField()
     controlled_by = _Ref(allow_null=True)
     needs_reply = serializers.BooleanField()

@@ -848,3 +848,15 @@
 1. `git status`: session 48 is uncommitted on top of `c045d69`. **Do not commit.** New: `apps/whatsapp/inbox_schema.py`, `tests/test_fbg_session48.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session-48 contracts.
 3. Owner: GO_LIVE_CHECKLIST §86 (`WHATSAPP_PUBLIC_NUMBER`, platform roles) and §85.
+
+## 2026-12-08 — Session 49: frontend backend gaps (FBG‑110…124)
+- **Objective:** close the 15 gaps that frontend sessions 40 and 42 added (ADR‑094). The owner decided FBG‑110 (phrases match), FBG‑113 (super/compliance review only), FBG‑119 (frozen modules only through `CONFIG_UNFROZEN_FLAGS`).
+- **Completed:** FBG‑110…124. Frontend docs updated (gap register 1.13, API map "Contracts shipped in backend session 49", changelog).
+- **Follow-up:** FBG‑125 (frontend s43): the overview breakdowns shared one field instance, so the schema kept only `errors`; a fresh field per key now. No other reused field instance found.
+- **Also found and fixed:** the same empty-schema bug as FBG‑118 in `WhatsAppSessionHeader` and `ReportHistoryItem`; `security/events/?ip=` with a bad address; `screenings/?date_from=` with a bad date (both 400 now).
+- **Tests:** first full run 3132 passed, **2 failed, 5 errors** (old expectations; fixed). Final run **3139 passed, 1 skipped, 0 failed**. One migration (`compliance 0007`). **Not committed.**
+
+### Handoff → session 50
+1. `git status`: session 49 is uncommitted on top of `14b6d73`. **Do not commit.** New: `apps/ai/ops_schema.py`, `apps/compliance/migrations/0007_screening_review.py`, `tests/test_fbg_session49.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session-48 and session-49 contracts.
+3. Owner: GO_LIVE_CHECKLIST §87, §86, §85.

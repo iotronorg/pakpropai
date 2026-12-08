@@ -14,6 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
+from apps.core.models import AuditLog
 from apps.core.permissions import PlatformCompliance, IsAdminOrOrgAdmin, get_admin_org
 
 from . import openapi as API
@@ -180,19 +181,64 @@ def _org_rows(request, qs):
     return qs.filter(org=org) if org is not None else qs.none()
 
 
+def _privacy_rows(request):
+    """The privacy log rows the caller may read, with the list's filters (the export uses the same, FBG-114)."""
+    qs = _org_rows(request, PrivacyAuditLog.objects.order_by('-created_at'))
+    action = request.query_params.get('action')
+    if action:
+        qs = qs.filter(action=action)
+    jurisdiction = request.query_params.get('jurisdiction')
+    if jurisdiction:
+        qs = qs.filter(jurisdiction=jurisdiction)
+    return qs
+
+
+def _screening_rows(request):
+    """The screening results the caller may read, with the list's filters (the export uses the same, FBG-114)."""
+    from datetime import date
+    from rest_framework.exceptions import ValidationError
+    qs = _org_rows(request, SanctionScreeningResult.objects.order_by('-screened_at'))
+    status_filter = request.query_params.get('status')
+    if status_filter:
+        qs = qs.filter(status=status_filter)
+    date_from = request.query_params.get('date_from')
+    if date_from:
+        try:
+            qs = qs.filter(screened_at__date__gte=date.fromisoformat(date_from))
+        except ValueError:
+            raise ValidationError({'date_from': 'YYYY-MM-DD.'}) from None
+    return qs
+
+
+SCREENING_FIELDS = ('screening_id', 'screened_name', 'id_number_prefix', 'list_source', 'match_type', 'risk_score',
+                    'deal_lock_id', 'org_id', 'status', 'screened_at', 'reviewed_by_id', 'reviewed_at',
+                    'review_note')
+
+
+def _screening(sr) -> dict:
+    return {
+        'screening_id':     str(sr.screening_id),
+        'screened_name':    sr.screened_name,
+        'id_number_prefix': sr.id_number_prefix,
+        'list_source':      sr.list_source,
+        'match_type':       sr.match_type,
+        'risk_score':       sr.risk_score,
+        'deal_lock_id':     str(sr.deal_lock_id) if sr.deal_lock_id else None,
+        'org_id':           str(sr.org_id) if sr.org_id else None,
+        'status':           sr.status,
+        'screened_at':      sr.screened_at,
+        'reviewed_by_id':   str(sr.reviewed_by_id) if sr.reviewed_by_id else None,
+        'reviewed_at':      sr.reviewed_at,
+        'review_note':      sr.review_note,
+    }
+
+
 class PrivacyAuditLogView(APIView):
     permission_classes = [IsAdminOrOrgAdmin]
 
     @API.privacy_log
     def get(self, request):
-        qs = _org_rows(request, PrivacyAuditLog.objects.order_by('-created_at'))
-
-        action = request.query_params.get('action')
-        if action:
-            qs = qs.filter(action=action)
-        jurisdiction = request.query_params.get('jurisdiction')
-        if jurisdiction:
-            qs = qs.filter(jurisdiction=jurisdiction)
+        qs = _privacy_rows(request)
 
         data = list(qs.values(
             'id', 'action', 'actor_id', 'subject_identifier',
@@ -211,22 +257,90 @@ class RightToBeForgottenView(APIView):
         reason = request.data.get('reason', '')
 
         if not re.match(r'^\+\d{7,15}$', phone):
-            return Response({'detail': 'Invalid E.164 phone number.'}, status=status.HTTP_400_BAD_REQUEST)
+            return _refused('rtbf.invalid_phone', 'Invalid E.164 phone number.')
 
         org = get_admin_org(request.user)
         if request.user.role != 'admin' and org is None:
-            return Response({'detail': 'No organization found.'}, status=status.HTTP_400_BAD_REQUEST)
+            return _refused('rtbf.no_organization', 'No organization found.')
 
         try:
-            from apps.compliance.erasure import RTBFOrchestrator
+            from apps.compliance.erasure import RTBFOrchestrator, refusal_code
             req = RTBFOrchestrator().initiate(phone, org, requested_by_user=request.user)
         except ValueError as e:
-            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            return _refused(refusal_code(str(e)), str(e))
 
         from apps.compliance.tasks import execute_rtbf_erasure
         execute_rtbf_erasure.delay(str(req.id))
 
         return Response({'request_id': str(req.id)}, status=status.HTTP_202_ACCEPTED)
+
+
+def _refused(code: str, detail: str):
+    """400 with a stable ``code`` beside the English ``detail`` (FBG-115)."""
+    return Response({'detail': detail, 'code': code, 'error_info': {'status': 400, 'code': code, 'message': detail}},
+                    status=status.HTTP_400_BAD_REQUEST)
+
+
+def _erasure(req) -> dict:
+    return {
+        'id': str(req.id),
+        'status': req.status,
+        'regulation': req.regulation,
+        'request_source': req.request_source,
+        'requested_at': req.requested_at,
+        'completed_at': req.completed_at,
+        'erasure_scope': req.erasure_scope,
+    }
+
+
+class RTBFListView(APIView):
+    """
+    GET /compliance/rtbf/ — erasure requests, newest first (FBG-116). No personal data: who the
+    request was about stays out. Platform admins see every request (``?org=`` narrows to those an
+    organization started); an organization's owner sees the requests their organization started.
+    """
+    permission_classes = [IsAdminOrOrgAdmin]
+
+    @API.rtbf_list
+    def get(self, request):
+        import uuid
+        from apps.core.permissions import _membership_role_by_id
+        from apps.core.query_params import limit_offset
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+        qs = DataDeletionRequest.objects.order_by('-requested_at')
+        started = PrivacyAuditLog.objects.filter(action=PrivacyAuditLog.Action.ERASURE_INITIATED)
+        if request.user.role == 'admin':
+            if (org_id := request.query_params.get('org')):
+                try:
+                    started = started.filter(org_id=uuid.UUID(org_id))
+                except ValueError:
+                    raise ValidationError({'org': 'Must be an organization id.'}) from None
+                qs = qs.filter(id__in=_request_ids(started))
+        else:
+            org = get_admin_org(request.user)
+            # Same rule as one request (RTBFStatusView): the organization's owner.
+            if org is None or _membership_role_by_id(request.user, org.pk) != 'owner':
+                raise PermissionDenied("Only the organization's owner sees its erasure requests.")
+            qs = qs.filter(id__in=_request_ids(started.filter(org=org)))
+        S = DataDeletionRequest.Status
+        if (wanted := request.query_params.get('status')):
+            if wanted not in S.values:
+                raise ValidationError({'status': f'One of {", ".join(S.values)}.'})
+            qs = qs.filter(status=wanted)
+        limit, offset = limit_offset(request.query_params, default=50, maximum=200)
+        return Response({'count': qs.count(), 'limit': limit, 'offset': offset,
+                         'results': [_erasure(r) for r in qs[offset:offset + limit]]})
+
+
+def _request_ids(log_rows) -> list:
+    import uuid
+    ids = []
+    for value in log_rows.values_list('details__request_id', flat=True):
+        try:
+            ids.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return ids
 
 
 class RTBFStatusView(APIView):
@@ -246,15 +360,7 @@ class RTBFStatusView(APIView):
             if org is None or _membership_role_by_id(req.user, org.pk) != 'owner':
                 return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
 
-        return Response({
-            'id': str(req.id),
-            'status': req.status,
-            'regulation': req.regulation,
-            'request_source': req.request_source,
-            'requested_at': req.requested_at,
-            'completed_at': req.completed_at,
-            'erasure_scope': req.erasure_scope,
-        })
+        return Response(_erasure(req))
 
 
 class PrivacyAuditExportView(APIView):
@@ -262,7 +368,7 @@ class PrivacyAuditExportView(APIView):
 
     @API.privacy_export
     def get(self, request):
-        qs = _org_rows(request, PrivacyAuditLog.objects.order_by('-created_at'))
+        qs = _privacy_rows(request)
 
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -302,22 +408,7 @@ class ComplianceScreeningListView(APIView):
 
     @API.screenings
     def get(self, request):
-        qs = _org_rows(request, SanctionScreeningResult.objects.order_by('-screened_at'))
-
-        status_filter = request.query_params.get('status')
-        if status_filter:
-            qs = qs.filter(status=status_filter)
-
-        date_from = request.query_params.get('date_from')
-        if date_from:
-            qs = qs.filter(screened_at__date__gte=date_from)
-
-        data = list(qs.values(
-            'screening_id', 'screened_name', 'id_number_prefix',
-            'list_source', 'match_type', 'risk_score',
-            'deal_lock_id', 'org_id', 'status', 'screened_at',
-        )[:200])
-        return Response(data)
+        return Response([_screening(sr) for sr in _screening_rows(request)[:200]])
 
 
 class ComplianceScreeningDetailView(APIView):
@@ -329,19 +420,62 @@ class ComplianceScreeningDetailView(APIView):
         sr = _org_rows(request, SanctionScreeningResult.objects.all()).filter(screening_id=screening_id).first()
         if sr is None:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(_screening(sr))
 
-        return Response({
-            'screening_id':     str(sr.screening_id),
-            'screened_name':    sr.screened_name,
-            'id_number_prefix': sr.id_number_prefix,
-            'list_source':      sr.list_source,
-            'match_type':       sr.match_type,
-            'risk_score':       sr.risk_score,
-            'deal_lock_id':     str(sr.deal_lock_id) if sr.deal_lock_id else None,
-            'org_id':           str(sr.org_id) if sr.org_id else None,
-            'status':           sr.status,
-            'screened_at':      sr.screened_at,
-        })
+
+class ComplianceScreeningReviewView(APIView):
+    """
+    POST /compliance/screenings/<uuid:screening_id>/review/ — a compliance admin clears or confirms a
+    flagged (or automatically blocked) result, with a note (FBG-113, owner decision 2026-12-08). Super
+    and compliance admins only. The outcome becomes the result's status; nothing else changes. A
+    reviewed result may be reviewed again (a mistake is corrected the same way); a result that was
+    clear from the start is refused.
+    """
+    permission_classes = [PlatformCompliance]
+    OUTCOMES = (SanctionScreeningResult.ScreeningStatus.CLEAR, SanctionScreeningResult.ScreeningStatus.BLOCKED)
+
+    @API.screening_review
+    def post(self, request, screening_id):
+        from django.db import transaction
+        from apps.core.errors import ApiError
+        from apps.core.models import AuditLog
+        outcome = str(request.data.get('outcome') or '')
+        note = str(request.data.get('note') or '').strip()
+        errors = {}
+        if outcome not in self.OUTCOMES:
+            errors['outcome'] = 'clear or blocked.'
+        if not note:
+            errors['note'] = 'Required.'
+        elif len(note) > 2000:
+            errors['note'] = 'At most 2000 characters.'
+        if errors:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError(errors)
+        with transaction.atomic():
+            sr = SanctionScreeningResult.objects.select_for_update().filter(screening_id=screening_id).first()
+            if sr is None:
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+            if sr.status == SanctionScreeningResult.ScreeningStatus.CLEAR and sr.reviewed_at is None:
+                raise ApiError('Only a flagged or blocked result is reviewed.', 'screening.not_flagged', 409)
+            before = {'status': sr.status, 'review_note': sr.review_note}
+            sr.status, sr.review_note = outcome, note
+            sr.reviewed_by, sr.reviewed_at = request.user, timezone.now()
+            sr.save(update_fields=['status', 'review_note', 'reviewed_by', 'reviewed_at'])
+            AuditLog.log(actor=request.user, action=AuditLog.Action.UPDATE, target=sr,
+                         detail='screening.reviewed', before=before,
+                         after={'status': outcome, 'review_note': note}, request=request)
+        return Response(_screening(sr))
+
+
+def _sanction_state(rec) -> dict:
+    return {'name': rec.name, 'id_number_prefix': rec.id_number_prefix, 'id_type': rec.id_type,
+            'list_source': rec.list_source, 'risk_level': rec.risk_level, 'is_active': rec.is_active}
+
+
+def _audit_sanction(request, rec, action, code, before):
+    """Every change to the sanctions list (FBG-117). Names are personal: they go in the redactable part."""
+    AuditLog.log(actor=request.user, action=action, target=rec, detail=code, before=before,
+                 after=_sanction_state(rec), request=request)
 
 
 class ComplianceSanctionListView(APIView):
@@ -381,6 +515,7 @@ class ComplianceSanctionListView(APIView):
             risk_level=risk_level,
             added_by=request.user,
         )
+        _audit_sanction(request, record, AuditLog.Action.CREATE, 'sanction.added', None)
         return Response({'id': str(record.id)}, status=status.HTTP_201_CREATED)
 
 
@@ -395,10 +530,12 @@ class ComplianceSanctionDetailView(APIView):
         except ComplianceSanctionRecord.DoesNotExist:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        before = _sanction_state(rec)
         for field in ('name', 'list_source', 'risk_level', 'id_type'):
             if field in request.data:
                 setattr(rec, field, request.data[field])
         rec.save()
+        _audit_sanction(request, rec, AuditLog.Action.UPDATE, 'sanction.updated', before)
         return Response({'id': str(rec.id), 'is_active': rec.is_active})
 
     @API.sanction_delete
@@ -407,8 +544,10 @@ class ComplianceSanctionDetailView(APIView):
             rec = ComplianceSanctionRecord.objects.get(id=record_id)
         except ComplianceSanctionRecord.DoesNotExist:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        before = _sanction_state(rec)
         rec.is_active = False
         rec.save(update_fields=['is_active'])
+        _audit_sanction(request, rec, AuditLog.Action.DELETE, 'sanction.deactivated', before)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -418,7 +557,7 @@ class ComplianceReportExportView(APIView):
 
     @API.screenings_export
     def get(self, request):
-        qs = _org_rows(request, SanctionScreeningResult.objects.order_by('-screened_at'))
+        qs = _screening_rows(request)
 
         buf = io.StringIO()
         writer = csv.writer(buf)

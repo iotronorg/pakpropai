@@ -30,13 +30,13 @@ sessions = extend_schema(
                 LIMIT, OFFSET],
     responses={200: inline_serializer('WhatsAppSessionPage', {
         'count': s.IntegerField(), 'limit': s.IntegerField(), 'offset': s.IntegerField(),
-        'results': inline_serializer('WhatsAppSessionSummary', SESSION, many=True)}), 403: ERROR},
+        'results': inline_serializer('WhatsAppSessionSummary', {**SESSION}, many=True)}), 403: ERROR},
     description='Admins: all; agents: their leads; organization owners: their organization\'s leads. '
                 'Limit 50 by default, at most 200.')
 session = extend_schema(
     parameters=[OpenApiParameter('direction', str, enum=['inbound', 'outbound']), LIMIT, OFFSET],
     responses={200: inline_serializer('WhatsAppSessionThread', {
-        'session': inline_serializer('WhatsAppSessionHeader', SESSION),
+        'session': inline_serializer('WhatsAppSessionHeader', {**SESSION}),
         'messages': inline_serializer('WhatsAppMessagePage', {
             'count': s.IntegerField(), 'limit': s.IntegerField(), 'offset': s.IntegerField(),
             'results': inline_serializer('WhatsAppThreadMessage', {

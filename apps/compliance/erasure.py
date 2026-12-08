@@ -140,6 +140,15 @@ def blocked_code(reason: str) -> str:
     return _BLOCKED_CODES.get(reason, 'account.blocked')
 
 
+def refusal_code(reason: str) -> str:
+    """Machine code of an ``RTBFOrchestrator.initiate`` refusal (FBG-115)."""
+    if reason == 'No such customer.':
+        return 'rtbf.unknown_customer'
+    if reason.startswith('Invalid E.164'):
+        return 'rtbf.invalid_phone'
+    return _BLOCKED_CODES.get(reason, 'rtbf.refused')
+
+
 def only_customer_of(user, org) -> bool:
     """The person is known to this organization only; the platform holds nothing else about them."""
     from apps.conversations.models import Conversation

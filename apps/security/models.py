@@ -104,18 +104,33 @@ class ApiSecurityEvent(models.Model):
 
     @classmethod
     def verify_chain(cls, limit: int = 1000) -> tuple:
-        events = list(cls.objects.order_by('created_at')[:limit])
-        if not events:
-            return True, 'OK — empty log'
-        prev = cls.GENESIS_HASH
+        """
+        Check the newest ``limit`` events (FBG-123): each row's hash and its link to the row before.
+        The oldest row in the window is linked to the row just before it (or to the genesis hash when
+        it is the first event). Returns ``(ok, message)``; the message gives the real count.
+        """
+        ok, msg, _ = cls.verify_recent(limit)
+        return ok, msg
+
+    @classmethod
+    def verify_recent(cls, limit: int = 1000) -> tuple:
+        """Like ``verify_chain``, with the number of rows checked as a third value."""
+        window = list(cls.objects.order_by('-created_at')[:limit + 1])[::-1]
+        if not window:
+            return True, 'OK — empty log', 0
+        if len(window) > limit:
+            anchor, events = window[0], window[1:]
+            prev = anchor.record_hash
+        else:
+            events, prev = window, cls.GENESIS_HASH
         for evt in events:
             expected = _compute_record_hash(evt._canonical_data(), evt.prev_hash)
             if evt.record_hash != expected:
-                return False, f'Chain broken at record {evt.id}: hash mismatch'
+                return False, f'Chain broken at record {evt.id}: hash mismatch', len(events)
             if evt.prev_hash != prev:
-                return False, f'Chain broken at record {evt.id}: prev_hash mismatch'
+                return False, f'Chain broken at record {evt.id}: prev_hash mismatch', len(events)
             prev = evt.record_hash
-        return True, f'OK — {len(events)} records verified'
+        return True, f'OK — {len(events)} records verified', len(events)
 
     def __str__(self):
         return f'[{self.get_severity_display()}] {self.event_type} — {self.ip_address}'

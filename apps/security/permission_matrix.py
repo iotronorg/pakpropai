@@ -63,7 +63,6 @@ def _classes():
         'api_key': [],
     }
     from apps.audit.views import IsAdmin as AuditAdmin
-    from apps.config.views import IsAdmin as ConfigAdmin
     from apps.escrow.views import IsAdmin as EscrowAdmin, IsDashboardUser as EscrowDashboard
     from apps.inventory.views import _IsOrgAdminOrAdmin
     from apps.leads.views import IsDashboardUser as LeadsDashboard
@@ -71,7 +70,7 @@ def _classes():
     from apps.organizations.external_api import HasApiKeyScope
     from apps.verification.views import IsAdmin as VerificationAdmin
     from apps.whatsapp.views import _IsDashboard
-    groups['staff'] += [AuditAdmin, ConfigAdmin, EscrowAdmin, VerificationAdmin]
+    groups['staff'] += [AuditAdmin, EscrowAdmin, VerificationAdmin]
     groups['org_admin'] += [_IsOrgAdminOrAdmin]
     groups['dashboard'] += [EscrowDashboard, LeadsDashboard, _IsDashboard]
     groups['moderator'] += [IsModerator, IsGlobalModerator]
