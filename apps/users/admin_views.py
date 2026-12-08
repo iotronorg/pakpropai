@@ -4,6 +4,7 @@ Platform user management depth (FBG-021, FBG-039).
 * ``GET  auth/users/{id}/``               — account, platform role, MFA state, memberships (any admin; views.py)
 * ``POST auth/users/{id}/mfa-reset/``      — remove MFA, end sessions, audited (super/ops admin)
 * ``POST auth/users/{id}/deactivate/``     — deactivate with a reason, end sessions, audited (super/ops admin)
+* ``POST auth/users/{id}/reactivate/``     — reactivate with a reason, audited (super/ops admin, FBG-107)
 * ``PATCH auth/users/{id}/platform-role/`` — grant or revoke a platform sub-role, audited (super admin)
 """
 from __future__ import annotations
@@ -85,6 +86,24 @@ class UserDeactivateView(APIView):
                          detail=f'Account deactivated: {reason}', before={'is_active': True},
                          after={'is_active': False}, request=request)
             revoke_sessions(user)
+        return Response(UserAdminDetailSerializer(user).data)
+
+
+class UserReactivateView(APIView):
+    """FBG-107: the way back from ``deactivate/``, with a reason and an audit entry."""
+    permission_classes = [IsOpsAdmin]
+
+    @extend_schema(request=REASON, responses={200: UserAdminDetailSerializer, 400: ERROR, 404: ERROR})
+    def post(self, request, pk):
+        from apps.core.models import AuditLog
+        user = _user(pk)
+        reason = _reason(request, required=True)
+        if not user.is_active:
+            User.objects.filter(pk=user.pk).update(is_active=True)
+            user.is_active = True
+            AuditLog.log(actor=request.user, action=AuditLog.Action.UPDATE, target=user,
+                         detail=f'Account reactivated: {reason}', before={'is_active': False},
+                         after={'is_active': True}, request=request)
         return Response(UserAdminDetailSerializer(user).data)
 
 

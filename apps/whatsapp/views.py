@@ -6,7 +6,8 @@ import time
 from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpResponse
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import serializers
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -597,11 +598,25 @@ class ReleaseControlView(APIView):
 
 
 
+class AgentTemplateSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    language = serializers.CharField()
+    category = serializers.CharField()
+    body = serializers.CharField()
+    value_count = serializers.IntegerField(help_text='How many {{n}} values the template needs')
+    components = serializers.ListField(child=serializers.DictField())
+
+
 class AgentTemplateListView(APIView):
-    """GET /whatsapp/templates/ — Meta-approved templates team members may send from a lead (FBG-017)."""
+    """
+    GET /whatsapp/templates/ — templates team members may send from a lead (FBG-017, FBG-091):
+    the active organization's Meta-approved templates without the marketing category.
+    """
     permission_classes = [_IsDashboard]
 
-    @extend_schema(responses={200: OpenApiResponse(description='{results: [{name}]}')})
+    @extend_schema(responses={200: inline_serializer('AgentTemplateList', {
+        'results': AgentTemplateSerializer(many=True)})})
     def get(self, request):
-        from apps.leads.messaging import approved_templates
-        return Response({'results': [{'name': n} for n in approved_templates()]})
+        from apps.core.permissions import get_user_org
+        from apps.leads.messaging import agent_templates
+        return Response({'results': agent_templates(get_user_org(request.user))})

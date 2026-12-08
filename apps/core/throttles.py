@@ -22,6 +22,23 @@ class OtpDailyThrottle(AnonRateThrottle):
         return super().get_cache_key(request, view)
 
 
+class LoginAccountThrottle(AnonRateThrottle):
+    """FBG-089: password sign-in attempts per account identifier (phone or e-mail), not per network."""
+    scope = 'login_account'
+
+    def get_cache_key(self, request, view):
+        ident = str(request.data.get('identifier') or '').strip().lower()
+        if not ident:
+            return super().get_cache_key(request, view)
+        import hashlib
+        return f'throttle_login_{hashlib.sha256(ident.encode()).hexdigest()[:32]}'
+
+
+class LoginIPThrottle(AnonRateThrottle):
+    """FBG-089: a higher cap per IP address, so one office (shared NAT) can sign in on the same morning."""
+    scope = 'login_ip'
+
+
 class AiQueryThrottle(UserRateThrottle):
     scope = 'ai_query'
 

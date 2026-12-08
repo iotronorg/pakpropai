@@ -23,6 +23,10 @@ def security_exception_handler(exc, context):
     if response.status_code in (401, 403) and not isinstance(exc, ApiError):
         _record_auth_failure(context.get('request'))
 
+    from rest_framework.exceptions import Throttled
+    if isinstance(exc, Throttled) and exc.wait is not None and isinstance(response.data, dict):
+        import math
+        response.data['retry_after'] = max(1, math.ceil(exc.wait))   # FBG-088: readable without CORS headers
     return attach_envelope(response, exc)  # ADR-017
 
 

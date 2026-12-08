@@ -175,6 +175,18 @@ class OrgRegistrationSerializer(serializers.Serializer):
     def validate_country(self, value):
         return value.upper()
 
+    def validate(self, attrs):
+        # FBG-087: the same password rules as agent sign-up and password reset.
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from apps.users.models import User
+        probe = User(phone=attrs.get('phone', ''), email=attrs.get('email', ''), name=attrs.get('admin_name', ''))
+        try:
+            validate_password(attrs.get('password', ''), user=probe)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({'password': list(exc.messages)})
+        return attrs
+
 
 class OrgRegistrationOTPVerifySerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=20)

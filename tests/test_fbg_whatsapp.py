@@ -93,12 +93,24 @@ class TemplateAndListingTest(Base):
         body = {'template_name': 'follow_up_v1', 'variables': ['Sara']}
         c = api(self.owner)
         self.assertEqual(c.post(url, body, format='json').status_code, 400)                 # key required
-        r = c.post(url, body, format='json', HTTP_IDEMPOTENCY_KEY='t1')
+        from apps.campaigns.campaign_manager import TemplateInfo
+        approved = [TemplateInfo('follow_up_v1', 'en_US', 'UTILITY', [{'type': 'BODY', 'text': 'Hi {{1}}'}], 'Hi {{1}}'),
+                    TemplateInfo('promo', 'en_US', 'MARKETING', [{'type': 'BODY', 'text': 'Sale'}], 'Sale')]
+        with patch('apps.campaigns.campaign_manager.MetaTemplateFetcher.list_templates', return_value=[]):
+            r = c.post(url, body, format='json', HTTP_IDEMPOTENCY_KEY='t1')
         self.assertEqual(r.json()['error_info']['code'], 'whatsapp.template_not_approved')
-        with self.settings(WHATSAPP_AGENT_TEMPLATES=['follow_up_v1']):
+        with patch('apps.campaigns.campaign_manager.MetaTemplateFetcher.list_templates', return_value=approved):
+            listed = c.get('/api/v1/whatsapp/templates/').json()['results']             # FBG-091: no marketing
+            self.assertEqual([(t['name'], t['language'], t['value_count']) for t in listed],
+                             [('follow_up_v1', 'en_US', 1)])
+            r = c.post(url, {**body, 'variables': []}, format='json', HTTP_IDEMPOTENCY_KEY='t0')
+            self.assertEqual(r.json()['error_info']['code'], 'whatsapp.template_values')
+            r = c.post(url, {**body, 'template_name': 'promo', 'variables': []}, format='json', HTTP_IDEMPOTENCY_KEY='t2')
+            self.assertEqual(r.json()['error_info']['code'], 'whatsapp.template_not_approved')
+            with self.settings(WHATSAPP_AGENT_TEMPLATES=['other']):                        # the platform list narrows
+                self.assertEqual(c.get('/api/v1/whatsapp/templates/').json()['results'], [])
             r = c.post(url, body, format='json', HTTP_IDEMPOTENCY_KEY='t1')
             self.assertEqual((r.status_code, r.json()['status']), (201, 'queued'), r.content)
-            self.assertEqual(c.get('/api/v1/whatsapp/templates/').json()['results'], [{'name': 'follow_up_v1'}])
         from apps.core.models import OutboxMessage
         box = OutboxMessage.objects.get(kind='whatsapp.template')
         from apps.whatsapp.delivery import deliver_template

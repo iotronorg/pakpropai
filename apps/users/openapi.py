@@ -77,11 +77,20 @@ reset_confirm = extend_schema(request=PasswordResetConfirmSerializer, descriptio
 password_change = extend_schema(request=PasswordChangeSerializer,
                                 responses={200: message('PasswordChanged'), 400: ERROR})
 
-users_list = extend_schema(
+def _admin_list():
+    from .serializers import UserAdminListSerializer
+    return UserAdminListSerializer
+
+
+users_list = extend_schema(                                                  # FBG-106: paged, no national ID/tax
     operation_id='auth_users_list',
-    parameters=[OpenApiParameter('role', str), OpenApiParameter('search', str, description='Phone or name')],
+    parameters=[OpenApiParameter('role', str), OpenApiParameter('search', str, description='Phone, name or e-mail'),
+                OpenApiParameter('is_active', bool), OpenApiParameter('page', int),
+                OpenApiParameter('page_size', int, description='1–100, default 20')],
     responses={200: inline_serializer('UserPage', {'count': serializers.IntegerField(),
-                                                   'results': UserListSerializer(many=True)}), 403: ERROR})
+                                                   'next': serializers.URLField(allow_null=True),
+                                                   'previous': serializers.URLField(allow_null=True),
+                                                   'results': _admin_list()(many=True)}), 403: ERROR})
 users_create = extend_schema(request=UserCreateSerializer, responses={201: UserListSerializer, 400: ERROR, 403: ERROR})
 user_update = extend_schema(request=UserListSerializer,
                             responses={200: UserListSerializer, 400: ERROR, 403: ERROR, 404: ERROR})

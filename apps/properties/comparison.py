@@ -178,6 +178,7 @@ def compare(listings: list[Property], *, currency: str = '', criteria: SearchCri
     now = timezone.now()
     matches = match(listings, criteria, viewer_org) if criteria is not None else {}
     shared = set.intersection(*({a.key for a in p.amenities.all() if a.is_active} for p in listings))
+    labels = {a.key: a.labels or {} for p in listings for a in p.amenities.all() if a.is_active}   # FBG-103
 
     items = []
     for p in listings:
@@ -210,7 +211,7 @@ def compare(listings: list[Property], *, currency: str = '', criteria: SearchCri
         return [(i['purpose'], i[name]['basis'] if i[name] else None) for i in items]
     return {
         'currency': target, 'fx': rates.describe(converted_from | {target}) if converted_from else None,
-        'items': items, 'shared_amenities': sorted(shared),
+        'items': items, 'shared_amenities': sorted(shared), 'amenity_labels': labels,
         'best': {'lowest_price': _best(money('price'), min, same('price')),
                  'lowest_price_per_m2': _best(money('price_per_m2'), min, same('price_per_m2')),
                  'largest': _best({i['id']: i['size_m2'] for i in items}, max),

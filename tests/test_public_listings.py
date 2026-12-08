@@ -48,7 +48,8 @@ class DetailTest(Base):
             'country', 'size_m2', 'plot_size_m2', 'floor', 'total_floors', 'year_built', 'parking_spaces',
             'pets_allowed', 'furnishing', 'completion', 'installments', 'price_on_request', 'price_negotiable',
             'deposit', 'service_charge', 'amenities', 'attributes', 'images', 'latitude', 'longitude',
-            'location_precision', 'location_path', 'lister', 'published_at', 'updated_at', 'nearby'}
+            'location_precision', 'location_path', 'lister', 'published_at', 'updated_at', 'nearby',
+            'attribute_labels', 'contact'}                                    # FBG-099, FBG-098
 
     def test_exact_field_list(self):
         self.assertEqual(set(self.get(self.make()).data), self.KEYS)

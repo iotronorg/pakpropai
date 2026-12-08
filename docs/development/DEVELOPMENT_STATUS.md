@@ -1,10 +1,10 @@
 # Development Status
 
-_Last updated: 2026-12-03 (session 47; git commit subjects number sessions differently: `7f42bbf` "session 83" is session 42 here, `838beed`–`8a13643` "sessions 84–86" are session 43, `0918270` "session 87" is session 44, `0dc22d9` "session 88" is session 45)_
+_Last updated: 2026-12-08 (session 48; git commit subjects number sessions differently: `7f42bbf` "session 83" is session 42 here, `838beed`–`8a13643` "sessions 84–86" are session 43, `0918270` "session 87" is session 44, `0dc22d9` "session 88" is session 45)_
 
 | Item | Value |
 |---|---|
-| Branch | `development`. The owner committed through session 45 (`0dc22d9`, "session 88"). **Uncommitted:** session 47 |
+| Branch | `development`. The owner committed through session 45 (`0dc22d9`, "session 88"). **Uncommitted:** session 48 (sessions 46–47 are in `c045d69`) |
 | Current milestone | **M5 — Marketplace expansion** ([MILESTONE_05](milestones/MILESTONE_05_EXPANSION.md)), started session 43 (UAE track first). M6 is code complete (owner items remain); M0–M4 are done apart from owner-gated and release-gated tasks |
 | M0 progress | All 17 tasks complete. Remaining exit criterion: CI green on GitHub Actions (owner pushes) |
 | M1 progress | 16 of 18 tasks done; T‑1032b‑2 and T‑1070g‑2 staged (release‑gated) |
@@ -13,9 +13,9 @@ _Last updated: 2026-12-03 (session 47; git commit subjects number sessions diffe
 | M4 progress | 9 of 10 tasks done + T‑4051 and T‑4040d (T‑4070, T‑4080, T‑4100 in session 44). T‑4090 needs volume |
 | M5 progress | **Global launch backlog implemented** (session 44, ADR‑089): T‑5101…T‑5108, T‑5014, T‑5016; Session 45 (ADR‑090): non-owner backlog done; packs and Arabic sheet reviewed by the owner-authorised AI specialist review; T‑5013b closed. Markets: PK, AE, GB, US, CA. Remaining: owner launch inputs (T‑5109) |
 | M6 progress | **5 of 5** (T‑6010 ADR‑071, T‑6040 ADR‑072, T‑6030 ADR‑073, T‑6020 ADR‑074, T‑6050 ADR‑075 + [capacity runbook](../runbooks/capacity.md)). Owner: off-host backups and first drill (§71), `ENVIRONMENT` + `check_release` per server (§72), pentest vendor (§73), **proxy `/ws/` rule before the next deploy (§75)**, Postgres sizing, staging load test |
-| Test suite | Last full run (session 47): **3098 passed, 1 skipped, 0 failed** (737.16 s). Migrations clean; `manage.py check` clean |
-| Last completed task | Session 47 (ADR‑092): FBG‑063…085 closed. Before that: Session 46 (ADR‑091): frontend backend gaps FBG‑001…061 closed except the Future items (003, 019, 029, 031–033): session bootstrap, membership scoping, lead filters, unified inbox, realtime events, WhatsApp control/templates/statuses/opt‑out, plans, personal orgs, market API, exports, admin depth, deploy config |
-| Next task | **Owner:** GO_LIVE_CHECKLIST §85 (number confirmation, token rotation) and §84 (session‑46 migrations, `create_personal_orgs`, `WHATSAPP_AGENT_TEMPLATES`, `PLAN_PRICES_JSON`, cookie domain/origins, staging schema flag, KI‑144) and **T‑5109** launch inputs (legal review, Stripe prices, Firebase, Google Maps key, `OSM_POI_AREAS`, PKR rate, `LICENCE_REQUIRED_MARKETS=AE`, encryption key backup, T‑2072); then `seed_staging --market all` and `check_release --market all --strict` on staging. **Frontend:** adopt the new contracts |
+| Test suite | Last full run (session 48): **3118 passed, 1 skipped, 0 failed** (782.91 s). Migrations clean; `manage.py check` clean |
+| Last completed task | Session 48 (ADR‑093): FBG‑086…109 closed (owner decisions 2026‑12‑08). Session 47 (ADR‑092): FBG‑063…085 closed. Before that: Session 46 (ADR‑091): frontend backend gaps FBG‑001…061 closed except the Future items (003, 019, 029, 031–033): session bootstrap, membership scoping, lead filters, unified inbox, realtime events, WhatsApp control/templates/statuses/opt‑out, plans, personal orgs, market API, exports, admin depth, deploy config |
+| Next task | **Owner:** GO_LIVE_CHECKLIST §86 (`WHATSAPP_PUBLIC_NUMBER`, assign platform roles — KI‑144), §85 (number confirmation, token rotation) and §84 (session‑46 migrations, `create_personal_orgs`, `WHATSAPP_AGENT_TEMPLATES`, `PLAN_PRICES_JSON`, cookie domain/origins, staging schema flag, KI‑144) and **T‑5109** launch inputs (legal review, Stripe prices, Firebase, Google Maps key, `OSM_POI_AREAS`, PKR rate, `LICENCE_REQUIRED_MARKETS=AE`, encryption key backup, T‑2072); then `seed_staging --market all` and `check_release --market all --strict` on staging. **Frontend:** adopt the new contracts |
 
 ## Owner decisions (2026-12-02, session 46)
 - Close all P0–P2 frontend gaps that need no owner input (skip Future items); personal orgs for solo agents with a backfill; plans from env until prices are set; `auth/me/` extended; membership‑first scoping with `X-Organization-ID`; send‑message 409/502 with Idempotency‑Key; WhatsApp config owner/admin only (overrides s5); schema public on staging only; managers edit agent routing fields; verification requests de‑duplicated (ADR‑091).

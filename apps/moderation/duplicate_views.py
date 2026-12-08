@@ -2,7 +2,7 @@
 from django.db.models import Count
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
-from rest_framework import exceptions
+from rest_framework import exceptions, serializers
 from rest_framework.generics import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -15,13 +15,48 @@ from apps.properties.models import DuplicateCluster
 from .views import IsGlobalModerator as IsModerator  # T-5105: not market-scoped
 
 
+# ── Response shapes for the schema (FBG-097); the rows are built by ``duplicates.cluster_dict`` ──
+
+class _ClusterListing(serializers.Serializer):
+    id = serializers.CharField()
+    title = serializers.CharField()
+    status = serializers.CharField()
+    price = serializers.IntegerField(allow_null=True)
+    currency = serializers.CharField(allow_null=True)
+    size_m2 = serializers.FloatField(allow_null=True)
+    city = serializers.CharField(allow_null=True)
+    location = serializers.CharField(allow_null=True)
+    lister = serializers.ListField(child=serializers.CharField(allow_null=True), help_text='[type, id]')
+    organization = serializers.CharField(allow_null=True)
+    canonical = serializers.BooleanField()
+    created_at = serializers.DateTimeField()
+
+
+class ClusterSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    status = serializers.ChoiceField(choices=DuplicateCluster.Status.values)
+    canonical = serializers.CharField(allow_null=True)
+    evidence = serializers.DictField(child=serializers.IntegerField())
+    listings = _ClusterListing(many=True)
+    updated_at = serializers.DateTimeField()
+    distinct_listers = serializers.IntegerField()
+
+
+class ClusterPageSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = ClusterSerializer(many=True)
+
+
 class DuplicateClusterListView(APIView):
     permission_classes = [IsAuthenticated, IsModerator]
 
     @extend_schema(operation_id='moderation_duplicates_list', parameters=[
         OpenApiParameter('status', str, enum=list(DuplicateCluster.Status.values)),
-        OpenApiParameter('evidence', str, enum=['image', 'fingerprint'])],
-        responses={200: OpenApiResponse(description='Clusters, largest first')})
+        OpenApiParameter('evidence', str, enum=['image', 'fingerprint']),
+        OpenApiParameter('page', int)],
+        responses={200: ClusterPageSerializer}, description='Clusters, largest first')
     def get(self, request):
         qs = DuplicateCluster.objects.annotate(n=Count('listings')).filter(n__gte=2)
         if request.query_params.get('status') in DuplicateCluster.Status.values:
@@ -39,7 +74,7 @@ class DuplicateClusterDetailView(APIView):
     permission_classes = [IsAuthenticated, IsModerator]
 
     @extend_schema(operation_id='moderation_duplicates_retrieve',
-                   responses={200: OpenApiResponse(description='One cluster')})
+                   responses={200: ClusterSerializer})
     def get(self, request, pk):
         return Response(D.cluster_dict(get_object_or_404(DuplicateCluster, pk=pk)))
 
@@ -49,7 +84,7 @@ class DuplicateClusterActionView(APIView):
     permission_classes = [IsAuthenticated, IsModerator]
 
     @extend_schema(operation_id='moderation_duplicates_action', request=OpenApiTypes.OBJECT,
-                   responses={200: OpenApiResponse(description='The cluster (null when it dissolved)'),
+                   responses={200: ClusterSerializer(allow_null=True),   # null when the cluster dissolved
                               400: OpenApiResponse(description='Invalid action')})
     def post(self, request, pk):
         c = get_object_or_404(DuplicateCluster, pk=pk)

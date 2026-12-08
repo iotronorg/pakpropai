@@ -238,7 +238,8 @@ class LeadViewSet(viewsets.ModelViewSet):
     @extend_schema(request=LeadSendTemplateSerializer, parameters=[OpenApiParameter(
         'Idempotency-Key', str, location=OpenApiParameter.HEADER, required=True)],
         responses={201: OpenApiResponse(description='{message_id, status: queued}'),
-                   409: OpenApiResponse(description='whatsapp.template_not_approved / whatsapp.opted_out'),
+                   400: OpenApiResponse(description='whatsapp.template_values (wrong number of values)'),
+                   409: OpenApiResponse(description='whatsapp.template_not_approved / whatsapp.template_language / whatsapp.opted_out'),
                    429: OpenApiResponse(description='whatsapp.rate_limited')})
     @action(detail=True, methods=['post'], url_path='send-template')
     def send_template(self, request, pk=None):
@@ -249,7 +250,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         body.is_valid(raise_exception=True)
         d = body.validated_data
         msg, created = messaging.queue_template(lead, request.user, name=d['template_name'],
-                                                language=d.get('language') or 'en', variables=d.get('variables'),
+                                                language=d.get('language') or '', variables=d.get('variables'),
                                                 key=messaging.idempotency_key(request, required=True))
         return Response({'message_id': str(msg.pk), 'status': msg.delivery_status or 'queued'},
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

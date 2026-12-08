@@ -19,20 +19,13 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
 
     async def connect(self):
         user = self.scope.get("user")
-        scope_org_id = self.scope.get("org_id")
         url_org_id = self.scope["url_route"]["kwargs"]["org_id"]
 
-        # Org mismatch or unauthenticated — close before accepting
-        if not user or not getattr(user, "is_authenticated", False):
-            await self.close(code=4003)
-            return
-        if scope_org_id != url_org_id:
-            await self.close(code=4003)
-            return
-
-        # Role check — agent, developer, or platform admin only
-        allowed = await self._is_allowed(user, url_org_id)
-        if not allowed:
+        # FBG-092: any organization the person is an active member of (not only the primary one).
+        # Refusals are accepted first and then closed with 4003, so the browser can tell
+        # "refused" from "server down" (a close before accept() is an HTTP 403 handshake failure).
+        if not user or not getattr(user, "is_authenticated", False) or not await self._is_allowed(user, url_org_id):
+            await self.accept()
             await self.close(code=4003)
             return
 

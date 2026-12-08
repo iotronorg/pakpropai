@@ -30,8 +30,18 @@ logger = logging.getLogger(__name__)
 
 
 class IsAdmin(IsAuthenticated):
+    """Verification and fraud desk: super, ops and compliance admins (FBG-109, matrix §5.2 Marketplace)."""
     def has_permission(self, request, view):
-        return super().has_permission(request, view) and request.user.role == 'admin'
+        from apps.core.permissions import is_platform_role
+        return super().has_permission(request, view) and is_platform_role(request.user, 'ops_admin',
+                                                                          'compliance_admin')
+
+
+def _audit_decision(request, verification, old_status, detail):
+    from apps.core.models import AuditLog
+    action = AuditLog.Action.APPROVE if verification.status == Verification.Status.PASSED else AuditLog.Action.REJECT
+    AuditLog.log(actor=request.user, action=action, target=verification, detail=detail,
+                 before={'status': old_status}, after={'status': verification.status}, request=request)
 
 
 # ── Fraud check (existing, unchanged) ────────────────────────────────────────
@@ -56,44 +66,62 @@ class FraudCheckView(APIView):
 class VerificationQueueView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def _is_dashboard(self, user):
-        return user.role in ('admin', 'agent', 'developer')
-
     @API.queue
     def get(self, request):
-        role = request.user.role
-        if not self._is_dashboard(request.user):
-            raise ApiError('Not authorized.', 'verification.not_authorized', 403)
-
-        qs = (
-            Verification.objects
-            .select_related('property', 'requested_by', 'reviewer')
-            .prefetch_related('document_scans')
-        )
-
-        # Scope by role: agents see only their own property verifications;
-        # developers see only their org's; admins see all.
-        if role == 'agent':
-            try:
-                qs = qs.filter(property__assigned_agent=request.user.agent_profile)
-            except Exception:
-                qs = qs.none()
-        elif role == 'developer':
-            org = _admin_org(request.user)
-            qs = qs.filter(property__organization=org) if org else qs.none()
-        # admin: no additional filter
-
+        from rest_framework.pagination import PageNumberPagination
+        qs = _queue_for(request)
         s = request.query_params.get('status')
         if s:
             qs = qs.filter(status=s)
+        page = PageNumberPagination()                                                  # FBG-109: paged
+        page.page_size_query_param, page.max_page_size = 'page_size', 100
+        rows = page.paginate_queryset(qs.order_by('-created_at', '-pk'), request, view=self)
+        return page.get_paginated_response(VerificationSerializer(rows, many=True).data)
 
-        serializer = VerificationSerializer(qs, many=True)
-        return Response({'count': qs.count(), 'results': serializer.data})
+
+def _queue_for(request):
+    """Verifications the caller may read: agents their listings', organizations theirs, platform desk all."""
+    role = request.user.role
+    if role not in ('admin', 'agent', 'developer'):
+        raise ApiError('Not authorized.', 'verification.not_authorized', 403)
+    if role == 'admin' and not IsAdmin().has_permission(request, None):
+        raise ApiError('Not authorized.', 'verification.not_authorized', 403)
+
+    qs = (
+        Verification.objects
+        .select_related('property', 'requested_by', 'reviewer')
+        .prefetch_related('document_scans')
+    )
+
+    # Scope by role: agents see only their own property verifications;
+    # developers see only their org's; admins see all.
+    if role == 'agent':
+        try:
+            qs = qs.filter(property__assigned_agent=request.user.agent_profile)
+        except Exception:
+            qs = qs.none()
+    elif role == 'developer':
+        org = _admin_org(request.user)
+        qs = qs.filter(property__organization=org) if org else qs.none()
+    # admin: no additional filter
+    return qs
 
 
 class VerificationReviewView(APIView):
-    """Admin-only: approve or reject a verification and update property legal_status."""
-    permission_classes = [IsAdmin]
+    """GET: one queue entry (FBG-109). PATCH (verification desk): decide it and update the listing's legal_status."""
+    permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        return [IsAdmin()] if self.request.method != 'GET' else super().get_permissions()
+
+    @extend_schema(operation_id='verification_queue_item', responses={200: VerificationSerializer,
+                                                                      403: OpenApiResponse(description='Not yours'),
+                              404: OpenApiResponse(description='Unknown')})
+    def get(self, request, pk):
+        v = _queue_for(request).filter(pk=pk).first()
+        if v is None:
+            raise ApiError('Not found.', 'verification.not_found', 404)
+        return Response(VerificationSerializer(v).data)
 
     @API.review
     def patch(self, request, pk):
@@ -112,6 +140,7 @@ class VerificationReviewView(APIView):
                                Verification.Status.DISPUTED):
             raise ApiError('status must be passed, failed, or disputed.', 'verification.invalid_status', 400)
 
+        old_status = verification.status
         verification.status      = new_status
         verification.notes       = request.data.get('notes', verification.notes)
         verification.reviewer    = request.user
@@ -128,6 +157,8 @@ class VerificationReviewView(APIView):
         elif new_status == Verification.Status.DISPUTED:
             prop.legal_status = 'disputed'
         prop.save(update_fields=['legal_status'])
+        _audit_decision(request, verification, old_status,                              # FBG-109
+                        f'Verification {new_status}' + (f': {verification.notes[:300]}' if verification.notes else ''))
 
         notify_verification_status_change.delay(str(verification.pk))
 
@@ -550,6 +581,8 @@ class BulkRejectVerificationsView(APIView):
             if v.property:
                 v.property.legal_status = 'unverified'
                 v.property.save(update_fields=['legal_status'])
+            _audit_decision(request, v, Verification.Status.PENDING,                    # FBG-109
+                            'Verification failed (bulk reject)' + (f': {str(notes)[:300]}' if notes else ''))
 
             notify_verification_status_change.delay(str(v.pk))
             count += 1

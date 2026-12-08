@@ -111,6 +111,9 @@ def _code_for(exc, status_code: int) -> str:
         codes = exc.get_codes()
         if isinstance(codes, str):
             return codes
+        # FBG-104: simplejwt puts its specific code (``user_inactive``, ``token_not_valid``) next to ``detail``.
+        if isinstance(exc.detail, dict) and isinstance(exc.detail.get('code'), str):
+            return str(exc.detail['code'])
         if isinstance(codes, dict) and isinstance(codes.get('detail'), str):
             return codes['detail']
         return exc.default_code

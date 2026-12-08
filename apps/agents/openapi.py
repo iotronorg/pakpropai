@@ -29,7 +29,9 @@ availability = extend_schema(
                400: ERROR, 403: ERROR, 404: ERROR},
     description='`me/`: the caller\'s own profile; `{id}/`: platform admins only.')
 companies_house = extend_schema(
-    request=inline_serializer('CompaniesHouseVerifyRequest', {'companies_house_number': s.CharField()}),
+    request=inline_serializer('CompaniesHouseVerifyRequest', {
+        'companies_house_number': s.CharField(),
+        'agent_id': s.IntegerField(required=False, help_text='Check this agent (FBG-108); default: your own profile')}),
     responses={200: inline_serializer('CompaniesHouseVerifyResult', {
         'companies_house_number': s.CharField(required=False), 'company_name': s.CharField(required=False),
         'is_active': s.BooleanField(required=False), 'verified': s.BooleanField(required=False),

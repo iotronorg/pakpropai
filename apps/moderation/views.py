@@ -2,7 +2,7 @@
 from django.db.models import Count, Q
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_field
 from rest_framework import exceptions, serializers, status
 from rest_framework.generics import ListAPIView, get_object_or_404
 from rest_framework.permissions import BasePermission, IsAuthenticated
@@ -70,17 +70,68 @@ class ModerationItemSerializer(serializers.ModelSerializer):
         return i.status == ModerationItem.Status.OPEN and i.due_at < timezone.now()
 
 
+class ModerationPhotoSerializer(serializers.Serializer):
+    url = serializers.CharField()
+    thumbnail_url = serializers.CharField()
+    alt_text = serializers.CharField(allow_blank=True)
+    width = serializers.IntegerField(allow_null=True)
+    height = serializers.IntegerField(allow_null=True)
+
+
+class ModerationFactsSerializer(serializers.Serializer):
+    city = serializers.CharField(allow_null=True)
+    location = serializers.CharField(allow_null=True)
+    location_path = serializers.CharField(allow_null=True)
+    purpose = serializers.CharField(allow_null=True)
+    category = serializers.CharField(allow_null=True)
+    subtype = serializers.CharField(allow_null=True)
+    size = serializers.CharField(allow_null=True, help_text='As buyers see it, in the market unit')
+    size_m2 = serializers.FloatField(allow_null=True)
+    bedrooms = serializers.IntegerField(allow_null=True)
+    bathrooms = serializers.IntegerField(allow_null=True)
+    attributes = serializers.JSONField()
+
+
 class ModerationDetailSerializer(ModerationItemSerializer):
+    """FBG-095: the listing as buyers will see it (photos, place, size, type), for every moderator."""
     description = serializers.CharField(source='listing.description', read_only=True)
     price = serializers.IntegerField(source='listing.price', read_only=True, allow_null=True)
     currency = serializers.CharField(source='listing.currency', read_only=True)
     digest = serializers.SerializerMethodField(help_text='Send it back as "seen" with the decision')
     reports = ReportSummarySerializer(many=True, read_only=True)
+    photos = serializers.SerializerMethodField()
+    facts = serializers.SerializerMethodField()
 
     class Meta(ModerationItemSerializer.Meta):
         fields = [*ModerationItemSerializer.Meta.fields, 'description', 'price', 'currency', 'appeal_text', 'digest',
-                  'reports']
+                  'reports', 'photos', 'facts']
         read_only_fields = fields
+
+    @extend_schema_field(ModerationPhotoSerializer(many=True))
+    def get_photos(self, i) -> list:
+        from apps.properties.models import PropertyImage
+        from apps.properties.public_listings import image
+        request = self.context.get('request')
+        rows = PropertyImage.objects.filter(property=i.listing).exclude(sha256='').order_by('order', 'created_at')
+        out = []
+        for img in rows:                    # only re-encoded images (no GPS metadata), as on the public page
+            d = image(img, i.listing, request) if request is not None else {
+                'url': img.image.url if img.image else None,
+                'thumbnail_url': (img.thumbnail or img.image).url if (img.thumbnail or img.image) else None,
+                'alt_text': img.alt_text or img.caption or '', 'width': img.width, 'height': img.height}
+            out.append(d)
+        return out
+
+    @extend_schema_field(ModerationFactsSerializer)
+    def get_facts(self, i) -> dict:
+        from apps.properties.listing_search import size_text
+        from apps.properties.public_listings import _attributes
+        p = i.listing
+        return {'city': p.city, 'location': p.location,
+                'location_path': p.location_ref.path if p.location_ref_id and p.location_ref.is_active else None,
+                'purpose': p.purpose, 'category': p.category, 'subtype': p.subtype, 'size': size_text(p),
+                'size_m2': float(p.size_m2) if p.size_m2 is not None else None,
+                'bedrooms': p.bedrooms, 'bathrooms': p.bathrooms, 'attributes': _attributes(p)}
 
     def get_digest(self, i) -> str:
         return M.digest(i.listing)
@@ -137,7 +188,8 @@ class ItemDetailView(APIView):
 
     @extend_schema(responses=ModerationDetailSerializer)
     def get(self, request, pk):
-        return Response(ModerationDetailSerializer(get_object_or_404(M.scope_items(_items(), request.user), pk=pk)).data)
+        item = get_object_or_404(M.scope_items(_items(), request.user), pk=pk)
+        return Response(ModerationDetailSerializer(item, context={'request': request}).data)
 
 
 class DecisionSerializer(serializers.Serializer):
@@ -164,7 +216,7 @@ class DecisionView(APIView):
         s = DecisionSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         _call(lambda: M.decide(pk, request.user, **s.validated_data))
-        return Response(ModerationDetailSerializer(_items().get(pk=pk)).data)
+        return Response(ModerationDetailSerializer(_items().get(pk=pk), context={'request': request}).data)
 
 
 class ReportSerializer(serializers.Serializer):

@@ -112,7 +112,7 @@ class OrgCreateTest(_Base):
 class OrgSuspendTest(_Base):
 
     def test_admin_can_suspend_active_org(self):
-        resp = self._auth(self.admin).post(SUSPEND_URL(self.org.pk))
+        resp = self._auth(self.admin).post(SUSPEND_URL(self.org.pk), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.org.refresh_from_db()
         self.assertFalse(self.org.is_active)
@@ -120,16 +120,16 @@ class OrgSuspendTest(_Base):
     def test_suspend_already_suspended_returns_400(self):
         self.org.is_active = False
         self.org.save(update_fields=['is_active'])
-        resp = self._auth(self.admin).post(SUSPEND_URL(self.org.pk))
+        resp = self._auth(self.admin).post(SUSPEND_URL(self.org.pk), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('already suspended', resp.data['detail'])
 
     def test_developer_cannot_suspend_org(self):
-        resp = self._auth(self.dev_user).post(SUSPEND_URL(self.org.pk))
+        resp = self._auth(self.dev_user).post(SUSPEND_URL(self.org.pk), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_suspend_nonexistent_org_returns_404(self):
-        resp = self._auth(self.admin).post(SUSPEND_URL('00000000-0000-0000-0000-000000000000'))
+        resp = self._auth(self.admin).post(SUSPEND_URL('00000000-0000-0000-0000-000000000000'), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
 
 
@@ -140,20 +140,20 @@ class OrgActivateTest(_Base):
     def test_admin_can_activate_suspended_org(self):
         self.org.is_active = False
         self.org.save(update_fields=['is_active'])
-        resp = self._auth(self.admin).post(ACTIVATE_URL(self.org.pk))
+        resp = self._auth(self.admin).post(ACTIVATE_URL(self.org.pk), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.org.refresh_from_db()
         self.assertTrue(self.org.is_active)
 
     def test_activate_already_active_returns_400(self):
-        resp = self._auth(self.admin).post(ACTIVATE_URL(self.org.pk))
+        resp = self._auth(self.admin).post(ACTIVATE_URL(self.org.pk), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('already active', resp.data['detail'])
 
     def test_developer_cannot_activate_org(self):
         self.org.is_active = False
         self.org.save(update_fields=['is_active'])
-        resp = self._auth(self.dev_user).post(ACTIVATE_URL(self.org.pk))
+        resp = self._auth(self.dev_user).post(ACTIVATE_URL(self.org.pk), {'reason': 'test'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
 
 

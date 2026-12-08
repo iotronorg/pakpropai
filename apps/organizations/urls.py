@@ -6,7 +6,7 @@ from .views import (
     AdminOrgConfigView, AdminOrgConfigKeyView, OrgConfigKeyView, OrgRegistrationView, OrgRegistrationOTPVerifyView,
     OrgMembershipView,
     OrgMembershipDetailView,
-    OrgOwnershipTransferView,
+    OrgOwnershipTransferView, AdminOrgMembersView,
     OrgInviteListView, OrgInviteRevokeView, MyInvitesView, InviteRespondView,
 )
 from .theme_views import OrgThemeView
@@ -30,6 +30,7 @@ urlpatterns = [
     path('invites/<int:invite_id>/decline/', InviteRespondView.as_view(accept=False), name='invite-decline'),
     path('me/ownership/transfer/',        OrgOwnershipTransferView.as_view(), name='org-ownership-transfer'),
     path('<uuid:pk>/ownership/transfer/', OrgOwnershipTransferView.as_view(), name='admin-org-ownership-transfer'),
+    path('<uuid:pk>/members/',            AdminOrgMembersView.as_view(),      name='admin-org-members'),
     path('<uuid:pk>/suspend/',            OrganizationSuspendView.as_view(),  name='org-suspend'),
     path('<uuid:pk>/activate/',           OrganizationActivateView.as_view(), name='org-activate'),
     path('<uuid:pk>/config/',             AdminOrgConfigView.as_view(),       name='admin-org-config'),

@@ -90,9 +90,10 @@ class TestWebSocketConsumer(TransactionTestCase):
             token = _make_jwt(other_dev)
             url = f"/ws/agent/org/{self.org.id}/?token={token}"
             comm = WebsocketCommunicator(application, url)
-            connected, code = await comm.connect()
-            self.assertFalse(connected)
-            self.assertEqual(code, 4003)
+            connected, _ = await comm.connect()
+            self.assertTrue(connected)                       # FBG-092: accepted, then closed with 4003
+            closed = await comm.receive_output(timeout=2)
+            self.assertEqual((closed["type"], closed.get("code")), ("websocket.close", 4003))
 
         async_to_sync(_run)()
 
@@ -106,9 +107,10 @@ class TestWebSocketConsumer(TransactionTestCase):
             token = _make_jwt(client_user)
             url = f"/ws/agent/org/{self.org.id}/?token={token}"
             comm = WebsocketCommunicator(application, url)
-            connected, code = await comm.connect()
-            self.assertFalse(connected)
-            self.assertEqual(code, 4003)
+            connected, _ = await comm.connect()
+            self.assertTrue(connected)                       # FBG-092: accepted, then closed with 4003
+            closed = await comm.receive_output(timeout=2)
+            self.assertEqual((closed["type"], closed.get("code")), ("websocket.close", 4003))
 
         async_to_sync(_run)()
 

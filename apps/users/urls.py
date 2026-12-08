@@ -8,7 +8,7 @@ from .views import (
 )
 
 from .sessions import AuthSessionsView, AuthSessionView
-from .admin_views import PlatformRoleView, UserDeactivateView, UserMfaResetView
+from .admin_views import PlatformRoleView, UserDeactivateView, UserMfaResetView, UserReactivateView
 from .mfa_views import (MfaStatusView, MfaVerifyView, RecoveryCodesView, TotpConfirmView,
                         TotpDisableView, TotpSetupView)
 
@@ -35,6 +35,7 @@ urlpatterns = [
     # FBG-021 / FBG-039: platform user management
     path('users/<uuid:pk>/mfa-reset/',     UserMfaResetView.as_view(),   name='user-mfa-reset'),
     path('users/<uuid:pk>/deactivate/',    UserDeactivateView.as_view(), name='user-deactivate'),
+    path('users/<uuid:pk>/reactivate/',    UserReactivateView.as_view(), name='user-reactivate'),
     path('users/<uuid:pk>/platform-role/', PlatformRoleView.as_view(),   name='user-platform-role'),
     # Password auth
     path('login/',                      PasswordLoginView.as_view(),        name='password-login'),

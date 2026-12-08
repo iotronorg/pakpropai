@@ -659,3 +659,11 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] Rotate the WhatsApp access tokens of organizations whose provisioning ever failed (they may be in old logs).
 - [ ] Review memberships that agents may have given themselves (FBG‑079).
 - **Behaviour changes:** WhatsApp AI and auto-reply switches and consents now take effect; `GET compliance/export/` only lists; inviting an unknown number is 201.
+
+## 86. Session-48 changes: frontend backend gaps FBG‑086…109 (ADR‑093)
+- [ ] Set `WHATSAPP_PUBLIC_NUMBER` (E.164) if public listings should offer "Ask on WhatsApp" for organizations without a confirmed number. Empty = no button for them.
+- [ ] Optional: `LOGIN_ACCOUNT_RATE` (default `20/hour`) and `LOGIN_IP_RATE` (default `100/hour`).
+- [ ] Assign platform roles to admin accounts (KI‑144): billing, AI, support and compliance admins lose listing, organization-write and agent-approval access with this release; admins with no role keep everything until then.
+- [ ] Check that each organization's agent templates are approved in its own Meta account: `whatsapp/templates/` no longer lists names from `WHATSAPP_AGENT_TEMPLATES` alone.
+- **Behaviour changes:** `auth/users/` and `verification/queue/` are paged; user hard delete is gone (405); organization suspend/activate need a reason; WebSocket refusals open, then close with 4003; `error_info.code` for token refusals is the specific simplejwt code.
+- No migrations.

@@ -39,9 +39,13 @@ FLAGGED_USER = {
 fraud_check = extend_schema(
     request=inline_serializer('FraudCheckRequest', {'query': serializers.CharField(max_length=500)}),
     responses={200: OpenApiResponse(OpenApiTypes.OBJECT, description='FraudCheckService result'), 400: ERROR})
-queue = extend_schema(
-    parameters=[OpenApiParameter('status', str)],
-    responses={200: page_of('VerificationPage', VerificationSerializer(many=True)), **DENIED})
+queue = extend_schema(                                                           # FBG-109: paged
+    parameters=[OpenApiParameter('status', str), OpenApiParameter('page', int),
+                OpenApiParameter('page_size', int, description='1–100, default 20')],
+    responses={200: inline_serializer('VerificationPage', {
+        'count': serializers.IntegerField(), 'next': serializers.URLField(allow_null=True),
+        'previous': serializers.URLField(allow_null=True), 'results': VerificationSerializer(many=True)}),
+        **DENIED})
 review = extend_schema(
     request=inline_serializer('VerificationReviewRequest', {
         'status': serializers.ChoiceField(['passed', 'failed', 'disputed']),

@@ -469,20 +469,26 @@ class PropertyViewSet(viewsets.ModelViewSet):
             'reason': v.notes if v.status != Verification.Status.PENDING else '',
         } for v in rows])
 
+    @extend_schema(request=None, responses={200: inline_serializer('RescoreQueued', {                 # FBG-109
+        'queued': drf_serializers.BooleanField(), 'property_id': drf_serializers.CharField()})})
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated],
             url_path='rescore', throttle_classes=[ScorePropertyThrottle])
     def rescore(self, request, pk=None):
-        if request.user.role != 'admin':
+        from .lifecycle import is_staff
+        if not is_staff(request.user):                                                  # FBG-109: super/ops
             raise ApiError('Admin only.', 'listing.admin_only', 403)
         prop = self.get_object()
         from apps.properties.tasks import score_property_task
         score_property_task.delay(str(prop.id))
         return Response({'queued': True, 'property_id': str(prop.id)})
 
+    @extend_schema(request=None, responses={200: inline_serializer('RescoreAllQueued', {
+        'queued': drf_serializers.BooleanField()})})
     @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated],
             url_path='rescore-all', throttle_classes=[ScorePropertyThrottle])
     def rescore_all(self, request):
-        if request.user.role != 'admin':
+        from .lifecycle import is_staff
+        if not is_staff(request.user):                                                  # FBG-109: super/ops
             raise ApiError('Admin only.', 'listing.admin_only', 403)
         from apps.properties.tasks import rescore_all_properties_task
         rescore_all_properties_task.delay()

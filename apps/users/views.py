@@ -11,8 +11,8 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
-from apps.core.throttles import OtpSendThrottle, OtpDailyThrottle
-from apps.core.permissions import PlatformUsersRead
+from apps.core.throttles import LoginAccountThrottle, LoginIPThrottle, OtpSendThrottle, OtpDailyThrottle
+from apps.core.permissions import PlatformUsersRead, PlatformUsersWrite
 
 _ACCESS_LIFETIME  = int(settings.SIMPLE_JWT.get('ACCESS_TOKEN_LIFETIME',  timedelta(minutes=15)).total_seconds())
 _REFRESH_LIFETIME = int(settings.SIMPLE_JWT.get('REFRESH_TOKEN_LIFETIME', timedelta(days=7)).total_seconds())
@@ -82,10 +82,19 @@ def _claim_invites(user) -> None:
     claim_invites(user)
 
 
+def _awaiting_org_verification(phone: str) -> bool:
+    """FBG-086: the number belongs to an organization owner whose sign-up code was never confirmed."""
+    from apps.organizations.models import OrganizationMembership
+    return OrganizationMembership.objects.filter(
+        user__phone=phone, user__is_phone_verified=False, user__is_active=True,
+        role='owner', is_active=True,
+    ).exists()
+
+
 class SendOTPView(APIView):
     authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
-    ALLOWED_PURPOSES = ('otp_login', 'registration_verify')
+    ALLOWED_PURPOSES = ('otp_login', 'registration_verify', 'org_registration')
     throttle_classes = [OtpSendThrottle, OtpDailyThrottle]
 
     @API.send_otp
@@ -100,6 +109,10 @@ class SendOTPView(APIView):
         if purpose not in self.ALLOWED_PURPOSES:
             from rest_framework.exceptions import ValidationError
             raise ValidationError({'purpose': f"Must be one of: {', '.join(self.ALLOWED_PURPOSES)}."})
+        if purpose == 'org_registration' and not _awaiting_org_verification(phone):
+            # FBG-086: a new code only for an organization sign-up that waits for it. Same answer
+            # otherwise, so the endpoint does not reveal which numbers have registered.
+            return Response({'message': 'OTP sent to your WhatsApp.', 'phone': phone}, status=status.HTTP_200_OK)
         try:
             otp = OTPService.issue(phone, purpose=purpose)
         except ValueError as exc:
@@ -198,7 +211,12 @@ class CookieTokenRefreshView(APIView):
             return response
         # T-1011: a session that skipped the second factor cannot be renewed.
         from .mfa import token_acceptable
-        owner = User.objects.filter(pk=refresh.get(jwt_settings.USER_ID_CLAIM), is_active=True).first()
+        owner = User.objects.filter(pk=refresh.get(jwt_settings.USER_ID_CLAIM)).first()
+        if owner is not None and not owner.is_active:                      # FBG-104: its own code
+            response = Response({'error': 'User is inactive', 'code': 'user_inactive'},
+                                status=status.HTTP_401_UNAUTHORIZED)
+            _clear_auth_cookies(response)
+            return response
         if owner is None or not token_acceptable(owner, refresh):
             response = Response({'error': 'Multi-factor authentication required. Log in again.', 'code': 'auth.mfa_required'},
                                 status=status.HTTP_401_UNAUTHORIZED)
@@ -271,7 +289,17 @@ class LogoutView(APIView):
 
 
 class UserListView(APIView):
+    """
+    Platform user management. Reads: super, ops, compliance and support admins. Writes (create, edit):
+    super and ops admins only (FBG-107, matrix §5.2). Activation changes go through ``deactivate/`` and
+    ``reactivate/`` (reason + audit); there is no hard delete (owner 2026-12-08).
+    """
     permission_classes = [PlatformUsersRead]
+
+    def get_permissions(self):
+        if self.request.method in ('POST', 'PATCH', 'PUT', 'DELETE'):
+            return [PlatformUsersWrite()]
+        return super().get_permissions()
 
     def _require_admin(self, request):
         if request.user.role != User.Role.ADMIN:
@@ -279,48 +307,79 @@ class UserListView(APIView):
 
     @API.users_list
     def get(self, request):
+        from rest_framework.pagination import PageNumberPagination
+        from .serializers import UserAdminListSerializer
         self._require_admin(request)
-        qs = User.objects.all().order_by('-created_at')
+        qs = User.objects.all().order_by('-created_at', '-pk')
         role = request.query_params.get('role')
         if role:
             qs = qs.filter(role=role)
+        active = (request.query_params.get('is_active') or '').lower()
+        if active in ('true', 'false', '1', '0'):                               # FBG-106
+            qs = qs.filter(is_active=active in ('true', '1'))
         search = request.query_params.get('search')
         if search:
-            qs = qs.filter(Q(phone__icontains=search) | Q(name__icontains=search))
-        serializer = UserListSerializer(qs, many=True)
-        return Response({'count': qs.count(), 'results': serializer.data})
+            qs = qs.filter(Q(phone__icontains=search) | Q(name__icontains=search) | Q(email__icontains=search))
+        page = PageNumberPagination()
+        page.page_size_query_param, page.max_page_size = 'page_size', 100
+        rows = page.paginate_queryset(qs, request, view=self)
+        return page.get_paginated_response(UserAdminListSerializer(rows, many=True).data)
 
     @API.users_create
     def post(self, request):
+        from apps.core.models import AuditLog
         self._require_admin(request)
         serializer = UserCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get('role') == User.Role.ADMIN and not _is_super(request.user):
+            raise ApiError('Only a super admin creates admin accounts.', 'users.admin_role_super_only', 403)
         user = serializer.save()
+        AuditLog.log(actor=request.user, action=AuditLog.Action.CREATE, target=user,
+                     detail=f'Account created with role {user.role}', after={'role': user.role}, request=request)
         return Response(UserListSerializer(user).data, status=status.HTTP_201_CREATED)
 
     @API.user_update
     def patch(self, request, pk):
+        from apps.core.models import AuditLog
         self._require_admin(request)
         try:
             user = User.objects.get(pk=pk)
         except User.DoesNotExist:
             raise ApiError('Not found.', 'users.not_found', 404)
+        if 'is_active' in request.data and _as_bool(request.data.get('is_active')) != user.is_active:
+            raise ApiError('Use deactivate/ or reactivate/ with a reason.', 'users.use_activation_action', 400)
+        new_role = request.data.get('role')
+        if new_role is not None and new_role != user.role:
+            if User.Role.ADMIN in (new_role, user.role) and not _is_super(request.user):
+                raise ApiError('Only a super admin grants or removes the admin account type.',
+                               'users.admin_role_super_only', 403)
+            if str(user.pk) == str(request.user.pk):
+                raise ApiError('You cannot change your own account type.', 'users.cannot_change_own_role', 400)
+        old_role = user.role
         serializer = UserListSerializer(user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if user.role != old_role:
+            from .mfa import revoke_sessions
+            AuditLog.log(actor=request.user, action=AuditLog.Action.CONFIG, target=user,
+                         detail=f'Account type {old_role} → {user.role}', before={'role': old_role},
+                         after={'role': user.role}, request=request)
+            revoke_sessions(user)                     # the new account type applies from the next sign-in
         return Response(serializer.data)
 
-    @API.user_delete
+    @extend_schema(exclude=True)
     def delete(self, request, pk):
-        self._require_admin(request)
-        try:
-            user = User.objects.get(pk=pk)
-        except User.DoesNotExist:
-            raise ApiError('Not found.', 'users.not_found', 404)
-        if str(user.pk) == str(request.user.pk):
-            raise ApiError('Cannot delete your own account.', 'users.cannot_delete_self', 400)
-        user.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        raise ApiError('Accounts are not deleted here. Use deactivate/ (erasure is a privacy request).',
+                       'users.hard_delete_removed', 405)
+
+
+def _is_super(user) -> bool:
+    from apps.core.permissions import is_platform_role
+    return is_platform_role(user)                     # super admin (or a legacy admin with no platform role yet)
+
+
+def _as_bool(value) -> bool:
+    return str(value).lower() in ('true', '1') if not isinstance(value, bool) else value
 
 
 class UserCollectionView(UserListView):
@@ -329,7 +388,7 @@ class UserCollectionView(UserListView):
 
 
 class UserDetailView(UserListView):
-    """``/auth/users/<pk>/``: read (FBG-039: memberships, MFA, platform role), update and delete one account."""
+    """``/auth/users/<pk>/``: read (FBG-039: memberships, MFA, platform role) and update one account."""
     http_method_names = ['get', 'patch', 'delete', 'options']
 
     @API.user_detail
@@ -380,7 +439,7 @@ class CsrfTokenView(APIView):
 class PasswordLoginView(APIView):
     authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
-    throttle_classes   = [OtpSendThrottle]
+    throttle_classes   = [LoginAccountThrottle, LoginIPThrottle]   # FBG-089 (was the OTP limit, per IP)
 
     @API.password_login
     def post(self, request):

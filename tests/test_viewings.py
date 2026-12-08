@@ -290,12 +290,15 @@ class VisitorTest(Base):
     def test_feedback(self):
         a = self.booked()
         self.assertEqual(self.call(a, 'feedback', rating=5).status_code, 409)      # not yet
+        self.assertEqual(self.api(self.buyer).get(f'{API}viewings/{a.pk}/feedback/').status_code, 404)  # FBG-101
         Appointment.objects.update(scheduled_at=timezone.now() - timedelta(hours=3))
         for bad in (0, 6, 'x'):
             self.assertEqual(self.call(a, 'feedback', rating=bad).status_code, 400)
         self.call(a, 'feedback', rating=2)
         r = self.call(a, 'feedback', rating=4, interested=True, notes='Nice')
         self.assertEqual((r.data['rating'], ViewingFeedback.objects.count()), (4, 1))
+        r = self.api(self.buyer).get(f'{API}viewings/{a.pk}/feedback/')               # FBG-101: read back
+        self.assertEqual((r.status_code, r.data['rating'], r.data['notes']), (200, 4, 'Nice'))
         agent = self.api(self.ua)
         self.assertEqual(agent.post(f'{APPT}{a.pk}/feedback/', {'rating': 3}, format='json').data['side'], 'agent')
         self.assertEqual([f['side'] for f in agent.get(f'{APPT}{a.pk}/feedback/').data], ['agent', 'user'])

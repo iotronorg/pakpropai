@@ -259,7 +259,8 @@ class ThreadMessagesView(ThreadView):
         rows = e.messages.prefetch_related(safety.attachment_meta()).order_by('-created_at', '-id')[offset:offset + limit]
         return Response(ThreadMessageSerializer(rows, many=True, context={'enquiry': e, 'side': side}).data)
 
-    @extend_schema(request=PostMessageSerializer, parameters=[IDEMPOTENCY_PARAMETER],
+    @extend_schema(request={'multipart/form-data': PostMessageSerializer,                   # FBG-102: photos
+                            'application/json': PostMessageSerializer}, parameters=[IDEMPOTENCY_PARAMETER],
                    responses={201: ThreadMessageSerializer, 409: OpenApiResponse(description='Closed')})
     @idempotent
     def post(self, request, pk):
@@ -344,7 +345,7 @@ class ThreadBlockView(ThreadView):
             raise EnquiryRefused(exc) from exc
         return self.answer(request, e)
 
-    @extend_schema(request=None, responses=ThreadSerializer)
+    @extend_schema(request=None, responses={200: ThreadSerializer})                          # FBG-102
     def delete(self, request, pk):
         e, side = self.thread(request, pk)
         safety.unblock(e, side)

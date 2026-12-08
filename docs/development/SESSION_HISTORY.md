@@ -837,3 +837,14 @@
 ### Handoff → session 48
 1. `git status`: session 47 is uncommitted. **Do not commit.** The staged contract migration is now `0033_drop_admin_user.py`.
 2. Owner: GO_LIVE_CHECKLIST §85.
+
+## 2026-12-08 — Session 48: frontend backend gaps (FBG‑086…109)
+- **Objective:** close the 24 gaps that frontend sessions 23–39 added (ADR‑093). The owner decided FBG‑091 (org's own approved templates, no marketing), FBG‑098 (org's confirmed number, else platform number), FBG‑107 (no hard delete), FBG‑090 (published, under offer and pending listings count).
+- **Completed:** FBG‑086…109. Frontend docs updated (gap register 1.9, API map "Contracts shipped in backend session 48", KI‑FE statuses, changelog).
+- **Notable:** listing staff (`lifecycle.is_staff`) is now super/ops admins only; billing, AI, support and compliance admins lose listing, organization-write and agent-approval access (admins with no platform role keep everything, KI‑144).
+- **Tests:** first full run 3117 passed, 1 skipped, **2 failed** (guard tests; fixed). Final run **3118 passed, 1 skipped, 0 failed**. No migrations. **Not committed.**
+
+### Handoff → session 49
+1. `git status`: session 48 is uncommitted on top of `c045d69`. **Do not commit.** New: `apps/whatsapp/inbox_schema.py`, `tests/test_fbg_session48.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session-48 contracts.
+3. Owner: GO_LIVE_CHECKLIST §86 (`WHATSAPP_PUBLIC_NUMBER`, platform roles) and §85.

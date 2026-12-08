@@ -924,3 +924,15 @@
 - **New files:** `leads/manual.py`, `whatsapp/{numbers,automation}.py`, `whatsapp/management/commands/confirm_wa_numbers.py`, `compliance/consent.py`, `users/sessions.py`, `tests/test_fbg_session47.py`.
 - **Migrations:** `users 0017`, `organizations 0031` (stops if two organizations share a number), `organizations 0032` (data), `leads 0032` (message view).
 - **Staged contract migration** renumbered to `0033_drop_admin_user`.
+
+## 2026-12-08 — Session 48: frontend backend gaps FBG‑086…109 (ADR‑093)
+- **New files:** `whatsapp/inbox_schema.py`, `tests/test_fbg_session48.py`.
+- **Auth:** `users/views.py` (org sign-up resend through `otp/send/`, login throttles, refresh `user_inactive`, user admin paging/writes/no delete), `users/admin_views.py` (`reactivate/`), `users/serializers.py` (`UserAdminListSerializer`), `organizations/serializers.py` (password validators), `core/throttles.py`, `core/errors.py`, `security/exception_handler.py` (`retry_after`).
+- **Billing:** `billing/ledger.py` (database counts).
+- **WhatsApp:** `leads/messaging.py`, `whatsapp/views.py` (templates), `whatsapp/consumers.py` (any membership, 4003 after accept), `whatsapp/inbox_views.py`.
+- **Listings and public pages:** `properties/{public_listings,public_views,comparison,comparison_views,lifecycle,views}.py`, `preferences/views.py`, `viewings/views.py`.
+- **Moderation:** `moderation/views.py` (photos, facts), `moderation/duplicate_views.py` (schema).
+- **Admin:** `core/permissions.py`, `organizations/{views,urls,openapi}.py` (roles, reasons, audit, members), `agents/{views,openapi}.py`, `verification/{views,openapi}.py`.
+- **Settings:** `CORS_EXPOSE_HEADERS` + `Retry-After`; throttle rates `login_account`, `login_ip`; `WHATSAPP_PUBLIC_NUMBER`; PII allow-list for `seen`.
+- **Tests changed:** `test_billing`, `test_fbg_whatsapp`, `test_user_admin_routes`, `test_admin_org_management`, `test_agent_handover`, `test_openapi_schema`, `test_viewings`.
+- **No migrations.**

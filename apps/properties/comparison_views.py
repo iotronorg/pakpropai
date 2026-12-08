@@ -60,6 +60,8 @@ class ComparisonSerializer(serializers.Serializer):
     fx = FxBasisSerializer(allow_null=True)
     items = ComparedListingSerializer(many=True)
     shared_amenities = serializers.ListField(child=serializers.CharField())
+    amenity_labels = serializers.DictField(child=serializers.DictField(child=serializers.CharField()),
+                                           help_text='Amenity key → {language: label} (FBG-103)')
     best = serializers.DictField(child=serializers.CharField(allow_null=True))
     unavailable = serializers.ListField(child=serializers.UUIDField())
     criteria_echo = serializers.JSONField(allow_null=True)

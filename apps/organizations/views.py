@@ -20,8 +20,9 @@ from .serializers import (
     OrgRegistrationSerializer, OrgRegistrationOTPVerifySerializer,
 )
 from apps.core.errors import ApiError
-from apps.core.permissions import IsAdminOrOrgAdmin, PlatformOrgsWrite
-from drf_spectacular.utils import extend_schema
+from apps.core.permissions import IsAdminOrOrgAdmin, PlatformOrgsRead, PlatformOrgsWrite
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import serializers as drf_serializers
 from . import openapi as API
 from .services import OrgConfigService
 
@@ -40,6 +41,8 @@ class OrganizationListView(APIView):
     def get(self, request):
         role = request.user.role
         if role == 'admin':
+            if err := _platform_refusal(request.user, *_ORG_READ_ROLES):
+                return err
             qs = Organization.objects.all()
         else:
             # FBG-001: every organization the caller is an active member of, whatever the
@@ -72,11 +75,41 @@ class OrganizationListView(APIView):
                 {'detail': 'Only platform admins can create organizations.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if err := _platform_refusal(request.user, 'ops_admin'):                            # FBG-108
+            return err
         serializer = OrganizationDetailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         org = serializer.save()
+        from apps.core.models import AuditLog
+        _org_audit(request, org, AuditLog.Action.CREATE, f'Organization created: {org.name}')
         logger.info(f"Organization created: {org.id} '{org.name}' by admin {request.user.id}")
         return Response(OrganizationDetailSerializer(org).data, status=status.HTTP_201_CREATED)
+
+
+_ORG_READ_ROLES = ('ops_admin', 'compliance_admin', 'billing_admin', 'support_admin')   # matrix §5.2 (FBG-108)
+
+
+def _platform_refusal(user, *roles):
+    """403 for a platform admin whose sub-role may not do this (FBG-108); None otherwise."""
+    from apps.core.permissions import is_platform_role
+    if user.role == 'admin' and not is_platform_role(user, *roles):
+        return Response({'detail': 'Your platform role does not allow this.', 'code': 'platform.role_refused'},
+                        status=status.HTTP_403_FORBIDDEN)
+    return None
+
+
+def _org_audit(request, org, action, detail, before=None, after=None):
+    from apps.core.models import AuditLog
+    AuditLog.log(actor=request.user, action=action, target=org, detail=detail, before=before, after=after,
+                 request=request)
+
+
+def _reason(request, *, required=True):
+    reason = ' '.join(str((request.data or {}).get('reason') or '').split())[:500]
+    if required and not reason:
+        return None, Response({'detail': 'Give a reason.', 'code': 'organizations.reason_required'},
+                              status=status.HTTP_400_BAD_REQUEST)
+    return reason, None
 
 
 # Ownership and verification were always refused; the others used to be writable (FBG-073) and are ignored.
@@ -93,6 +126,13 @@ def _platform_fields_refused(request):
 def _org_serializer(request):
     """Platform admins write every field; an organization's own people its profile only (FBG-073)."""
     return OrganizationDetailSerializer if request.user.role == 'admin' else OrganizationSelfSerializer
+
+
+_AUDITED_ORG_FIELDS = {'is_verified', 'is_active', 'plan', 'org_type', 'country', 'admin_user', 'name'}
+
+
+def _org_values(org, fields) -> dict:
+    return {f: str(org.admin_user_id if f == 'admin_user' else getattr(org, f)) for f in fields}
 
 
 class OrganizationDetailView(APIView):
@@ -120,6 +160,8 @@ class OrganizationDetailView(APIView):
 
     @API.org_detail
     def get(self, request, pk):
+        if err := _platform_refusal(request.user, *_ORG_READ_ROLES):                       # FBG-108
+            return err
         org, err = self._get_org(pk, request.user)
         if err:
             return err
@@ -127,6 +169,8 @@ class OrganizationDetailView(APIView):
 
     @API.org_update
     def patch(self, request, pk):
+        if err := _platform_refusal(request.user, 'ops_admin'):                            # FBG-108
+            return err
         org, err = self._get_org(pk, request.user)
         if err:
             return err
@@ -135,7 +179,15 @@ class OrganizationDetailView(APIView):
             return err
         serializer = _org_serializer(request)(org, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        tracked = [f for f in serializer.validated_data if f in _AUDITED_ORG_FIELDS]
+        before = _org_values(org, tracked)
         serializer.save()
+        if request.user.role == 'admin' and tracked:
+            after = _org_values(org, tracked)
+            if after != before:
+                from apps.core.models import AuditLog
+                _org_audit(request, org, AuditLog.Action.UPDATE,
+                           f'Organization changed by platform admin: {", ".join(sorted(tracked))}', before, after)
         logger.info(f"Organization updated: {org.id} by user {request.user.id}")
         return Response(OrganizationDetailSerializer(org).data)
 
@@ -146,10 +198,14 @@ class OrganizationDetailView(APIView):
                 {'detail': 'Only platform admins can delete organizations.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if err := _platform_refusal(request.user, 'ops_admin'):                            # FBG-108
+            return err
         org, err = self._get_org(pk, request.user)
         if err:
             return err
         org_name = org.name
+        from apps.core.models import AuditLog
+        _org_audit(request, org, AuditLog.Action.DELETE, f'Organization deleted: {org_name}')
         org.delete()
         logger.info(f"Organization deleted: '{org_name}' by admin {request.user.id}")
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -537,8 +593,14 @@ class OrganizationSuspendView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        reason, err = _reason(request)                                                   # FBG-108
+        if err:
+            return err
         org.is_active = False
         org.save(update_fields=['is_active'])
+        from apps.core.models import AuditLog
+        _org_audit(request, org, AuditLog.Action.BAN, f'Organization suspended: {reason}',
+                   {'is_active': True}, {'is_active': False})
         logger.info(f"Organization suspended: {org.id} '{org.name}' by admin {request.user.id}")
         return Response(OrganizationDetailSerializer(org).data)
 
@@ -560,8 +622,14 @@ class OrganizationActivateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        reason, err = _reason(request)                                                   # FBG-108
+        if err:
+            return err
         org.is_active = True
         org.save(update_fields=['is_active'])
+        from apps.core.models import AuditLog
+        _org_audit(request, org, AuditLog.Action.UPDATE, f'Organization activated: {reason}',
+                   {'is_active': False}, {'is_active': True})
         logger.info(f"Organization activated: {org.id} '{org.name}' by admin {request.user.id}")
         return Response(OrganizationDetailSerializer(org).data)
 
@@ -680,6 +748,40 @@ def _member_payload(m, user=None, *, contact=True):
         'joined_at': m.joined_at.isoformat(),
         'agent_id': getattr(agent, 'pk', None),
     }
+
+
+class AdminOrgMembersView(APIView):
+    """
+    GET /organizations/{id}/members/ — platform admins read another organization's members, so the
+    console can pick a ``membership_id`` for ``{id}/ownership/transfer/`` (FBG-108). Phone numbers
+    only for super/ops admins.
+    """
+    permission_classes = [IsAuthenticated, PlatformOrgsRead]
+
+    @extend_schema(parameters=[OpenApiParameter('page', int)],
+                   responses={200: inline_serializer('AdminOrgMemberPage', {
+                       'count': drf_serializers.IntegerField(),
+                       'next': drf_serializers.URLField(allow_null=True),
+                       'previous': drf_serializers.URLField(allow_null=True),
+                       'results': inline_serializer('AdminOrgMember', {
+                           'id': drf_serializers.CharField(), 'user_id': drf_serializers.CharField(),
+                           'user_phone': drf_serializers.CharField(allow_null=True),
+                           'user_name': drf_serializers.CharField(allow_null=True),
+                           'role': drf_serializers.CharField(), 'employment_type': drf_serializers.CharField(),
+                           'is_active': drf_serializers.BooleanField(), 'joined_at': drf_serializers.DateTimeField(),
+                           'agent_id': drf_serializers.CharField(allow_null=True)}, many=True)}),
+                       404: OpenApiResponse(description='Unknown organization')})
+    def get(self, request, pk):
+        from rest_framework.pagination import PageNumberPagination
+        from apps.core.permissions import is_platform_role
+        if not Organization.objects.filter(pk=pk).exists():
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        qs = (OrganizationMembership.objects.filter(organization_id=pk).select_related('user', 'user__agent_profile')
+              .order_by('-is_active', 'joined_at', 'pk'))
+        contact = is_platform_role(request.user, 'ops_admin')
+        page = PageNumberPagination()
+        rows = page.paginate_queryset(qs, request, view=self)
+        return page.get_paginated_response([_member_payload(m, contact=contact) for m in rows])
 
 
 class _IsOrgStaff(IsAdminOrOrgAdmin):

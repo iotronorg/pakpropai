@@ -372,7 +372,15 @@ class ViewingRescheduleView(ViewingView):
 
 
 class ViewingFeedbackView(ViewingView):
-    """The visitor's own feedback; sending it again replaces it."""
+    """The visitor's own feedback; sending it again replaces it. GET reads it back (FBG-101)."""
+
+    @extend_schema(responses={200: FeedbackSerializer, 404: OpenApiResponse(description='No feedback yet')})
+    def get(self, request, pk):
+        appt = self.viewing(request, pk)
+        fb = ViewingFeedback.objects.filter(appointment=appt, side=ViewingFeedback.Side.USER).first()
+        if fb is None:
+            raise exceptions.NotFound('No feedback yet.')
+        return Response(FeedbackSerializer(fb).data)
 
     @extend_schema(request=FeedbackSerializer, responses=FeedbackSerializer)
     def post(self, request, pk):

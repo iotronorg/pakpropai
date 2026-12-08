@@ -1,6 +1,7 @@
 import logging
 from django.db import transaction
 from django.utils import timezone
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
@@ -37,6 +38,28 @@ class AgentMeView(generics.RetrieveUpdateAPIView):
             raise NotFound("No agent profile linked to this account.")
 
 
+_AGENT_READ_ROLES = ('ops_admin', 'compliance_admin', 'support_admin')     # matrix §5.2 People (FBG-108)
+
+
+def _platform_gate(request, *roles):
+    """FBG-108: a platform admin needs one of these sub-roles (super admin always; legacy no-role admins too)."""
+    from apps.core.permissions import is_platform_role
+    if request.user.role == 'admin' and not is_platform_role(request.user, *roles):
+        raise PermissionDenied('Your platform role does not allow this.')
+
+
+def _gate_by_method(request):
+    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+        _platform_gate(request, *_AGENT_READ_ROLES)
+    else:
+        _platform_gate(request, 'ops_admin')
+
+
+def _audit_agent(request, agent, action, detail):
+    from apps.core.models import AuditLog
+    AuditLog.log(actor=request.user, action=action, target=agent, detail=detail, request=request)
+
+
 class AgentAdminSerializer(AgentSerializer):
     """Extends AgentSerializer to allow admins to write all status + identity fields."""
     class Meta(AgentSerializer.Meta):
@@ -55,6 +78,15 @@ class AgentListView(generics.ListCreateAPIView):
     """
     serializer_class   = AgentAdminSerializer
     permission_classes = [IsAdminOrDeveloper, WithinAgentSeatLimit]
+
+    @extend_schema(parameters=[OpenApiParameter('status', str, enum=Agent.RegistrationStatus.values,   # FBG-105
+                                                description='Registration status')])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        _gate_by_method(request)                                                       # FBG-108
 
     def get_queryset(self):
         role = self.request.user.role
@@ -118,6 +150,24 @@ class AgentAdminDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class   = AgentAdminSerializer
     permission_classes = [IsAdminOrDeveloper]
     queryset           = Agent.objects.select_related('user', 'organization').all()
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        _gate_by_method(request)                                                       # FBG-108
+
+    def perform_update(self, serializer):
+        before = {f: getattr(serializer.instance, f) for f in serializer.validated_data}
+        agent = serializer.save()
+        changed = {f: (str(before[f]), str(getattr(agent, f))) for f in before if before[f] != getattr(agent, f)}
+        if changed:
+            from apps.core.models import AuditLog
+            _audit_agent(self.request, agent, AuditLog.Action.UPDATE,
+                         'Agent record changed: ' + ', '.join(sorted(changed)))
+
+    def perform_destroy(self, instance):
+        from apps.core.models import AuditLog
+        _audit_agent(self.request, instance, AuditLog.Action.DELETE, f'Agent record deleted: {instance.name}')
+        instance.delete()
 
     def get_object(self):
         role = self.request.user.role
@@ -232,6 +282,8 @@ class AgentApproveView(APIView):
 
         if agent.organization:
             UsageLedger.increment_agents(str(agent.organization_id))
+        from apps.core.models import AuditLog
+        _audit_agent(request, agent, AuditLog.Action.APPROVE, 'Agent application approved')   # FBG-108
 
         if agent.user:
             agent.user.is_active = True
@@ -245,6 +297,7 @@ class AgentApproveView(APIView):
                          'personal_organization_id': str(personal.pk) if personal else None})
 
     def _get_approvable_agent(self, request, pk):
+        _platform_gate(request, 'ops_admin')                                           # FBG-108
         try:
             agent = Agent.objects.select_related('user', 'organization').get(pk=pk)
         except Agent.DoesNotExist:
@@ -306,10 +359,13 @@ class AgentRejectView(APIView):
             agent.user.is_active = False
             agent.user.save(update_fields=['is_active'])
             self._notify_agent(agent, reason)
+        from apps.core.models import AuditLog
+        _audit_agent(request, agent, AuditLog.Action.REJECT, f'Agent application rejected: {reason[:300]}')
 
         return Response({'detail': 'Agent application rejected.'})
 
     def _get_rejectable_agent(self, request, pk):
+        _platform_gate(request, 'ops_admin')                                           # FBG-108
         try:
             agent = Agent.objects.select_related('user', 'organization').get(pk=pk)
         except Agent.DoesNotExist:
@@ -590,11 +646,25 @@ class AgentCompaniesHouseVerifyView(APIView):
         if request.user.role not in ('developer', 'admin'):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
+        # FBG-108: ``agent_id`` checks that agent (platform ops/super admins: any agent; an
+        # organization: its own agents). Without it, the caller's own agent profile, as before.
+        target = None
+        if agent_id := request.data.get('agent_id'):
+            target = Agent.objects.select_related('organization').filter(pk=agent_id).first()
+            if target is None:
+                raise NotFound('Agent not found.')
+            if request.user.role == 'admin':
+                _platform_gate(request, 'ops_admin')
+            else:
+                own = _get_developer_org(request.user)
+                if target.organization_id != getattr(own, 'id', None):
+                    raise PermissionDenied('You can only check agents in your own organisation.')
+
         # Resolve org country
         org_country = ''
         try:
             from apps.core.permissions import get_user_org
-            org = get_user_org(request.user)
+            org = target.organization if target is not None else get_user_org(request.user)
             org_country = (getattr(org, 'country', '') or '').upper()
         except Exception:
             pass
@@ -623,11 +693,12 @@ class AgentCompaniesHouseVerifyView(APIView):
             )
 
         # Try to find the agent profile and update it
-        agent = None
-        try:
-            agent = request.user.agent_profile
-        except Exception:
-            pass
+        agent = target
+        if agent is None:
+            try:
+                agent = request.user.agent_profile
+            except Exception:
+                pass
 
         if agent and result['is_active']:
             agent.companies_house_number = number

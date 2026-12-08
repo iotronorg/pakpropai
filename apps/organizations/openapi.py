@@ -42,8 +42,9 @@ me = extend_schema(operation_id='organizations_me_retrieve',
                    responses={200: OrganizationDetailSerializer, 403: ERROR, 404: ERROR})
 me_update = extend_schema(request=OrganizationSelfSerializer,
                           responses={200: OrganizationDetailSerializer, 400: ERROR, 403: ERROR, 404: ERROR})
-suspend = extend_schema(request=None, responses={200: OrganizationDetailSerializer, 400: ERROR, 404: ERROR})
-activate = extend_schema(request=None, responses={200: OrganizationDetailSerializer, 400: ERROR, 404: ERROR})
+_REASON = inline_serializer('OrgActionReason', {'reason': s.CharField()})          # FBG-108: required
+suspend = extend_schema(request=_REASON, responses={200: OrganizationDetailSerializer, 400: ERROR, 404: ERROR})
+activate = extend_schema(request=_REASON, responses={200: OrganizationDetailSerializer, 400: ERROR, 404: ERROR})
 
 # ── Feature flags ─────────────────────────────────────────────────────────────
 

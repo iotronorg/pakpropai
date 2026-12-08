@@ -199,7 +199,7 @@ AUTH_USER_MODEL = 'users.User'
 # ADR-017: browsers may send and read the request id cross-origin.
 from corsheaders.defaults import default_headers as _cors_default_headers  # noqa: E402
 CORS_ALLOW_HEADERS = (*_cors_default_headers, 'x-request-id', 'idempotency-key', 'x-organization-id')
-CORS_EXPOSE_HEADERS = ['X-Request-ID', 'Idempotent-Replayed']
+CORS_EXPOSE_HEADERS = ['X-Request-ID', 'Idempotent-Replayed', 'Retry-After']   # FBG-088
 # ADR-018: how long a stored Idempotency-Key outcome is replayed.
 IDEMPOTENCY_TTL_HOURS = env.int('IDEMPOTENCY_TTL_HOURS', default=24)
 CORS_ALLOW_CREDENTIALS = True
@@ -252,6 +252,8 @@ REST_FRAMEWORK = {
         'user':            '120/min',
         'api_key':         '300/min',   # external developer API keys
         'otp_send':        '3/hour',
+        'login_account':   env('LOGIN_ACCOUNT_RATE', default='20/hour'),   # FBG-089: password sign-in per identifier
+        'login_ip':        env('LOGIN_IP_RATE', default='100/hour'),     # FBG-089: per network (office NAT)
         'otp_daily':       '10/day',
         'mfa_verify':      '20/min',    # T-1011; plus a per-user lockout after 5 wrong codes
         'ai_query':        '10/min',
@@ -700,6 +702,9 @@ WA_VERIFY_TOKEN    = env('WA_VERIFY_TOKEN', default='')
 WA_APP_SECRET      = env('WA_APP_SECRET', default='')
 WA_ACCESS_TOKEN    = env('WA_ACCESS_TOKEN', default='')
 WA_PHONE_NUMBER_ID = env('WA_PHONE_NUMBER_ID', default='')
+# FBG-098: the platform's public WhatsApp number (E.164, e.g. +923001234567) for "Ask on WhatsApp" on
+# listings whose organization has no confirmed number of its own. Empty = no button.
+WHATSAPP_PUBLIC_NUMBER = env('WHATSAPP_PUBLIC_NUMBER', default='')
 # Pre-approved Meta template for OTP (required for users outside 24-h session window).
 # Create in Meta Business Manager → WhatsApp → Message Templates.
 # Body example: "Your RealTron AI code is {{1}}. Expires in 5 minutes."
@@ -932,6 +937,8 @@ PRIVACY_MASK_FIELD_ALLOWLIST = [
      'fields': ['display_phone', 'localized_greeting']},      # FBG-067: the business number, and its public greeting
     {'path': r'^/api/v1/leads/$', 'methods': ['POST'],
      'fields': ['phone']},                                    # FBG-065: a lead added by hand is found by phone
+    {'path': r'^/api/v1/moderation/items/[0-9a-f-]{36}/decision/$', 'methods': ['POST'],
+     'fields': ['seen']},                                     # FBG-096: a SHA-256 digest, never personal data
     # KI-142 (owner decision 2026-11-30): an org admin publishes the org's own FAQ, office phones
     # and emails included; the file upload's text follows the same rule (ai.knowledge_views).
     {'path': r'^/api/v1/ai/knowledge/$', 'methods': ['POST'],

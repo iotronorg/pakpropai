@@ -1,6 +1,5 @@
 """``/me/``: the signed-in person's favourites, saved searches and preferences (T-2040)."""
 from django.db.models import prefetch_related_objects
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_field
 from rest_framework import exceptions, serializers, status
 from rest_framework.generics import ListAPIView, get_object_or_404
@@ -113,12 +112,36 @@ class FavouriteDetailView(APIView):
 
 # ── Saved searches ────────────────────────────────────────────────────────────
 
+class SavedSearchPlaceSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+
+
 class SavedSearchSerializer(serializers.ModelSerializer):
+    summary = serializers.SerializerMethodField(help_text='What the search looks for, in words (FBG-100)')
+    places = serializers.SerializerMethodField(help_text='Names of criteria.location.location_ids (FBG-100)')
+
     class Meta:
         model = SavedSearch
-        fields = ['id', 'name', 'criteria', 'frequency', 'channel', 'is_active', 'paused_reason', 'last_alert_at',
-                  'created_at']
+        fields = ['id', 'name', 'summary', 'places', 'criteria', 'frequency', 'channel', 'is_active', 'paused_reason',
+                  'last_alert_at', 'created_at']
         read_only_fields = fields
+
+    def get_summary(self, s) -> str:
+        from apps.properties import criteria as C
+        from apps.preferences.alerts import describe
+        try:
+            return describe(C.parse({k: v for k, v in (s.criteria or {}).items() if k != 'missing_required'}))
+        except Exception:  # noqa: BLE001 - an old or odd criteria row still lists
+            return s.name
+
+    @extend_schema_field(SavedSearchPlaceSerializer(many=True))
+    def get_places(self, s) -> list:
+        from apps.locations.models import Location
+        ids = ((s.criteria or {}).get('location') or {}).get('location_ids') or []
+        ids = [i for i in ids if isinstance(i, int)][:20]
+        names = dict(Location.objects.filter(pk__in=ids).values_list('pk', 'name'))
+        return [{'id': i, 'name': names[i]} for i in ids if i in names]
 
 
 class SavedSearchWriteSerializer(serializers.Serializer):
@@ -279,8 +302,7 @@ class ProfileView(APIView):
 class ProfileItemView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(operation_id='me_preference_item_destroy', request=None, responses={204: None}, parameters=[
-        OpenApiParameter('pk', OpenApiTypes.UUID, OpenApiParameter.PATH)])
+    @extend_schema(operation_id='me_preference_item_destroy', request=None, responses={204: None})   # FBG-093
     def delete(self, request, pk):
         get_object_or_404(PreferenceItem, pk=pk, user=request.user).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

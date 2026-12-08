@@ -69,6 +69,12 @@ class ListerSerializer(serializers.Serializer):
     licences = LicencesSerializer(allow_null=True, help_text='Licence numbers in markets that require them (T-5014)')
 
 
+class PublicContactSerializer(serializers.Serializer):
+    channel = serializers.ChoiceField(choices=['organization', 'platform'])
+    whatsapp_url = serializers.CharField(help_text='wa.me link with the reference prefilled')
+    prefilled_text = serializers.CharField()
+
+
 class PublicListingSerializer(PublicCardSerializer):
     description = serializers.CharField(allow_blank=True)
     status = serializers.CharField()
@@ -89,6 +95,7 @@ class PublicListingSerializer(PublicCardSerializer):
     service_charge = serializers.IntegerField(allow_null=True)
     amenities = PublicAmenitySerializer(many=True)
     attributes = serializers.JSONField()
+    attribute_labels = serializers.JSONField(help_text='{key: {label, type, choices?: {value: label}}} (FBG-099)')
     images = PublicImageSerializer(many=True)
     latitude = serializers.FloatField(allow_null=True)
     longitude = serializers.FloatField(allow_null=True)
@@ -98,6 +105,7 @@ class PublicListingSerializer(PublicCardSerializer):
     published_at = serializers.DateTimeField()
     updated_at = serializers.DateTimeField()
     nearby = NearbySerializer(allow_null=True, help_text='Nearest OSM points within 3 km (T-4080)')
+    contact = PublicContactSerializer(allow_null=True, help_text='"Ask on WhatsApp" (FBG-098); null = no button')
 
 
 class PublicHitSerializer(serializers.Serializer):

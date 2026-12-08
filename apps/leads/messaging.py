@@ -17,6 +17,7 @@ Messages a team member sends to a lead's person on WhatsApp from the dashboard
 from __future__ import annotations
 
 import logging
+import re
 
 from django.conf import settings
 from django.core.cache import cache
@@ -149,16 +150,65 @@ def send_text(lead, user, body: str, *, key: str = '', buttons=None):
 
 # ── Templates (FBG-017) ──────────────────────────────────────────────────────
 
+_TEMPLATE_VALUE_RE = re.compile(r'{{\s*(\d+)\s*}}')
+
+
 def approved_templates() -> list[str]:
+    """The platform allow-list (``WHATSAPP_AGENT_TEMPLATES``). Empty = no extra narrowing (FBG-091)."""
     return [t for t in getattr(settings, 'WHATSAPP_AGENT_TEMPLATES', []) if t]
 
 
-def queue_template(lead, user, *, name: str, language: str = 'en', variables=(), key: str):
+def _value_count(components) -> int:
+    found = set()
+    for c in components or []:
+        if str(c.get('type', '')).upper() in ('BODY', 'HEADER') and c.get('text'):
+            found.update(_TEMPLATE_VALUE_RE.findall(c['text']))
+    return len(found)
+
+
+def agent_templates(org) -> list[dict]:
+    """
+    FBG-091 (owner 2026-12-08): the templates team members may send from a lead are the
+    organization's own Meta-APPROVED templates, without the MARKETING category (campaigns only).
+    The platform allow-list, when set, narrows the list further.
+    """
+    if org is None:
+        return []
+    from apps.campaigns.campaign_manager import MetaTemplateFetcher
+    allow = set(approved_templates())
+    rows = []
+    for t in MetaTemplateFetcher().list_templates(org):
+        if str(t.category or '').upper() == 'MARKETING' or (allow and t.name not in allow):
+            continue
+        body = next((c.get('text', '') for c in t.components or [] if str(c.get('type', '')).upper() == 'BODY'), '')
+        rows.append({'name': t.name, 'language': t.language, 'category': t.category, 'body': body,
+                     'value_count': _value_count(t.components), 'components': t.components})
+    return rows
+
+
+def _pick_template(org, name: str, language: str) -> dict:
+    same = [t for t in agent_templates(org) if t['name'] == name]
+    if not same:
+        raise ApiError('That template is not approved for agent use.', 'whatsapp.template_not_approved', 409)
+    lang = (language or '').strip()
+    for match in (lambda t: t['language'] == lang,
+                  lambda t: lang and t['language'].split('_')[0] == lang.split('_')[0]):
+        if found := [t for t in same if match(t)]:
+            return found[0]
+    if len(same) == 1 and not lang:
+        return same[0]
+    raise ApiError(f'Choose one of the languages of {name}: {", ".join(t["language"] for t in same)}.',
+                   'whatsapp.template_language', 409)
+
+
+def queue_template(lead, user, *, name: str, language: str = '', variables=(), key: str):
     if (prior := replay(user, key)) is not None:
         return prior, False
     name = (name or '').strip()
-    if name not in approved_templates():
-        raise ApiError('That template is not approved for agent use.', 'whatsapp.template_not_approved', 409)
+    template = _pick_template(lead.organization, name, language)
+    language = template['language']
+    if len(variables or []) != template['value_count']:
+        raise ApiError(f'{name} needs {template["value_count"]} value(s).', 'whatsapp.template_values', 400)
     variables = [str(v)[:200] for v in (variables or [])][:10]
     phone, session = _context(lead)
     if session is not None and session.opted_out_at is not None:

@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import inbox
+from .inbox_schema import InboxPageSerializer, InboxRowSerializer
 
 
 class _IsInboxUser(IsAuthenticated):
@@ -28,7 +29,7 @@ class InboxView(APIView):
     @extend_schema(parameters=[
         OpenApiParameter('filter', str, enum=list(inbox.FILTERS)), OpenApiParameter('q', str),
         OpenApiParameter('cursor', str), OpenApiParameter('limit', int, description='1–100, default 25')],
-        responses={200: OpenApiResponse(description='{results: [...], next_cursor}')})
+        responses={200: InboxPageSerializer})
     def get(self, request):
         return Response(inbox.listing(request.user, request.query_params))
 
@@ -36,7 +37,7 @@ class InboxView(APIView):
 class InboxConversationView(APIView):
     permission_classes = [_IsInboxUser]
 
-    @extend_schema(responses={200: OpenApiResponse(description='One row, as in `inbox/` (FBG-064)'),
+    @extend_schema(responses={200: InboxRowSerializer,                                  # FBG-094
                               404: OpenApiResponse(description='Unknown, or not yours to see')})
     def get(self, request, pk):
         row = inbox.one(request.user, pk)

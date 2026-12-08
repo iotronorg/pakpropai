@@ -60,6 +60,17 @@ class UserListSerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'phone', 'date_joined', 'last_active', 'platform_role', 'mfa_enabled')
 
 
+class UserAdminListSerializer(serializers.ModelSerializer):
+    """FBG-106: list rows without national ID or tax fields (the detail has them, one account at a time)."""
+    date_joined = serializers.DateTimeField(source='created_at', read_only=True)
+
+    class Meta:
+        model  = User
+        fields = ('id', 'phone', 'name', 'email', 'role', 'is_active', 'date_joined', 'last_active',
+                  'platform_role', 'mfa_enabled')
+        read_only_fields = fields
+
+
 class UserCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model  = User

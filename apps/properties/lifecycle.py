@@ -76,8 +76,17 @@ class PublishBlocked(TransitionError):
 
 
 def is_staff(user) -> bool:
-    return bool(user and getattr(user, 'is_authenticated', False)
-                and (getattr(user, 'role', None) == 'admin' or user.is_staff or user.is_superuser))
+    """
+    Platform staff for listings: super and ops admins (FBG-109, matrix §5.2), and admin accounts with
+    no platform role yet (legacy full admins, KI-144). Billing, AI, support and compliance admins are
+    not listing staff; compliance admins moderate through the moderation queue (``can_moderate``).
+    """
+    if not (user and getattr(user, 'is_authenticated', False)):
+        return False
+    if getattr(user, 'role', None) == 'admin':
+        from apps.core.permissions import is_platform_role
+        return is_platform_role(user, 'ops_admin')
+    return bool(user.is_staff or user.is_superuser)
 
 
 ORG_MANAGER_ROLES = ('owner', 'org_admin')

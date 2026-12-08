@@ -271,6 +271,23 @@ PlatformBilling = platform_roles('billing_admin', name='PlatformBilling')       
 PlatformReports = platform_roles('ops_admin', 'billing_admin', name='PlatformReports')        # admin.reports
 PlatformUsersRead = platform_roles('ops_admin', 'compliance_admin', 'support_admin',
                                    name='PlatformUsersRead')                                  # admin.users.read
+PlatformUsersWrite = platform_roles('ops_admin', name='PlatformUsersWrite')                   # admin.users.write (FBG-107)
+PlatformAgentsWrite = platform_roles('ops_admin', name='PlatformAgentsWrite')                 # admin.agents.approve (FBG-108)
+PlatformOrgsRead = platform_roles('ops_admin', 'compliance_admin', 'billing_admin', 'support_admin',
+                                  name='PlatformOrgsRead')                                    # admin.orgs.read (FBG-108)
+PlatformAgentsRead = platform_roles('ops_admin', 'compliance_admin', 'support_admin',
+                                    name='PlatformAgentsRead')                                # admin.agents.read (FBG-108)
+PlatformListings = platform_roles('ops_admin', name='PlatformListings')                       # admin.listings (FBG-109)
+PlatformVerification = platform_roles('ops_admin', 'compliance_admin',
+                                      name='PlatformVerification')                            # verification decisions (FBG-109)
+
+
+def is_platform_role(user, *roles: str) -> bool:
+    """Same rule as :func:`platform_roles`, for checks inside a view or service."""
+    if not (user and getattr(user, 'is_authenticated', False) and user.role == 'admin'):
+        return False
+    role = getattr(user, 'platform_role', None)
+    return role is None or role in ('super_admin',) + roles
 
 
 # ── Org-level membership permissions ─────────────────────────────────────────

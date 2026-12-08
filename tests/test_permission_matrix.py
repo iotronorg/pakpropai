@@ -200,13 +200,13 @@ class ActiveOrgContextTest(_World):
 
 
 class OtpPurposeTest(TestCase):
-    """KI-030."""
+    """KI-030. ``org_registration`` answers 200 but sends only to a sign-up waiting for it (FBG-086)."""
 
     def test_only_login_and_registration_purposes(self):
         api = APIClient()
         for i, (purpose, code) in enumerate([
             (None, 200), ('otp_login', 200), ('registration_verify', 200),
-            ('password_reset', 400), ('org_registration', 400), ('anything', 400),
+            ('password_reset', 400), ('org_registration', 200), ('anything', 400),   # FBG-086: 200, no code for unknown numbers
         ]):
             with self.subTest(purpose=purpose):
                 body = {'phone': f'+92300555{i:04d}'}

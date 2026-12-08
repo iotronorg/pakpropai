@@ -20,15 +20,15 @@ class UserAdminRoutesTest(TestCase):
         for method in ('patch', 'delete'):
             self.assertEqual(getattr(self.api, method)(URL, {}, format='json').status_code, 405, method)
 
-    def test_detail_updates_deletes_and_refuses_collection_methods(self):
+    def test_detail_updates_and_refuses_collection_methods(self):
         item = f'{URL}{self.other.pk}/'
         self.assertEqual(self.api.get(item).status_code, 200)              # FBG-039: account detail
         self.assertEqual(self.api.post(item, {}, format='json').status_code, 405)
         r = self.api.patch(item, {'name': 'Renamed'}, format='json')
         self.assertEqual((r.status_code, r.data['name']), (200, 'Renamed'))
-        r = self.api.delete(f'{URL}{self.admin.pk}/')
-        self.assertEqual((r.status_code, r.data['error_info']['code']), (400, 'users.cannot_delete_self'))
-        self.assertEqual(self.api.delete(item).status_code, 204)
+        r = self.api.delete(item)                                          # FBG-107: no hard delete
+        self.assertEqual((r.status_code, r.data['error_info']['code']), (405, 'users.hard_delete_removed'))
+        self.assertTrue(type(self.other).objects.filter(pk=self.other.pk).exists())
 
     def test_non_admin_is_refused_by_the_permission(self):
         # ``IsAdminUser`` (apps.core.permissions) already requires role admin, so the view's own

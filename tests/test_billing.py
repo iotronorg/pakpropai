@@ -45,44 +45,29 @@ class _CacheTestCase(TestCase):
 # ── Agent seat limit ───────────────────────────────────────────────────────────
 
 class AgentSeatLimitTest(_CacheTestCase):
+    """Seats are counted from the database (FBG-090); the count is mocked here."""
+
+    def _seats(self, n):
+        return patch('apps.billing.ledger.count_agent_seats', return_value=n)
 
     def test_under_limit_returns_true(self):
-        org = _org_id()
-        # trial max is 2; counter starts at 0
-        self.assertTrue(UsageLedger.within_limit(org, 'trial', 'agents'))
+        with self._seats(0):
+            self.assertTrue(UsageLedger.within_limit(_org_id(), 'trial', 'agents'))
 
     def test_at_limit_returns_false(self):
-        org = _org_id()
-        # Saturate counter to the trial max
-        for _ in range(PLAN_LIMITS['trial']['max_agents']):
-            UsageLedger.increment_agents(org)
-        self.assertFalse(UsageLedger.within_limit(org, 'trial', 'agents'))
+        with self._seats(PLAN_LIMITS['trial']['max_agents']):
+            self.assertFalse(UsageLedger.within_limit(_org_id(), 'trial', 'agents'))
 
     def test_enterprise_always_within_limit(self):
+        with self._seats(1000):
+            self.assertTrue(UsageLedger.within_limit(_org_id(), 'enterprise', 'agents'))
+
+    def test_increment_and_decrement_change_nothing(self):
         org = _org_id()
-        # Simulate 1000 agents — still within limit for enterprise
-        for _ in range(1000):
+        with self._seats(3):
             UsageLedger.increment_agents(org)
-        self.assertTrue(UsageLedger.within_limit(org, 'enterprise', 'agents'))
-
-    def test_counter_increments_on_increment(self):
-        org = _org_id()
-        self.assertEqual(UsageLedger.get_agent_count(org), 0)
-        UsageLedger.increment_agents(org)
-        UsageLedger.increment_agents(org)
-        self.assertEqual(UsageLedger.get_agent_count(org), 2)
-
-    def test_counter_decrements_on_decrement(self):
-        org = _org_id()
-        UsageLedger.increment_agents(org)
-        UsageLedger.increment_agents(org)
-        UsageLedger.decrement_agents(org)
-        self.assertEqual(UsageLedger.get_agent_count(org), 1)
-
-    def test_decrement_never_goes_below_zero(self):
-        org = _org_id()
-        UsageLedger.decrement_agents(org)
-        self.assertEqual(UsageLedger.get_agent_count(org), 0)
+            UsageLedger.decrement_agents(org)
+            self.assertEqual(UsageLedger.get_agent_count(org), 3)
 
 
 # ── WhatsApp token guard ───────────────────────────────────────────────────────
@@ -161,13 +146,6 @@ class WhatsAppTokenGuardTest(_CacheTestCase):
 
 class TenantIsolationTest(_CacheTestCase):
 
-    def test_org_a_agents_do_not_affect_org_b(self):
-        org_a = _org_id()
-        org_b = _org_id()
-        UsageLedger.increment_agents(org_a)
-        UsageLedger.increment_agents(org_a)
-        self.assertEqual(UsageLedger.get_agent_count(org_b), 0)
-
     def test_org_a_tokens_do_not_affect_org_b(self):
         org_a = _org_id()
         org_b = _org_id()
@@ -178,15 +156,11 @@ class TenantIsolationTest(_CacheTestCase):
     def test_reset_org_a_does_not_affect_org_b(self):
         org_a = _org_id()
         org_b = _org_id()
-        UsageLedger.increment_agents(org_a)
-        UsageLedger.increment_agents(org_b)
         UsageLedger.increment_wa_tokens(org_a)
         UsageLedger.increment_wa_tokens(org_b)
 
         UsageLedger.reset_org_counters(org_a)
 
-        self.assertEqual(UsageLedger.get_agent_count(org_a), 0)
-        self.assertEqual(UsageLedger.get_agent_count(org_b), 1)
         self.assertEqual(UsageLedger.get_wa_token_count(org_a), 0)
         self.assertEqual(UsageLedger.get_wa_token_count(org_b), 1)
 
@@ -220,6 +194,6 @@ class FailOpenTest(TestCase):
     )
     def test_redis_unavailable_fails_open(self):
         org = _org_id()
-        # DummyCache always returns None — should fail open (True)
-        result = UsageLedger.within_limit(org, 'trial', 'agents')
-        self.assertTrue(result)
+        # The count can't be read — should fail open (True)
+        with patch('apps.billing.ledger.count_agent_seats', side_effect=RuntimeError('db down')):
+            self.assertTrue(UsageLedger.within_limit(org, 'trial', 'agents'))
