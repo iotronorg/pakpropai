@@ -51,6 +51,18 @@ class WhatsAppSendFailed(RuntimeError):
     """The Cloud API did not accept the message (transient for the outbox: it retries)."""
 
 
+def _log_meta_error(r) -> None:
+    """Meta's own reason for a refusal (code, subcode, message, details): never the token or the body sent."""
+    try:
+        err = (r.json() or {}).get('error') or {}
+    except ValueError:
+        err = {}
+    logger.warning('whatsapp.api_refused status=%s code=%s subcode=%s type=%s message=%r details=%r',
+                   getattr(r, 'status_code', None), err.get('code'), err.get('error_subcode'), err.get('type'),
+                   str(err.get('message') or '')[:300],
+                   str((err.get('error_data') or {}).get('details') or '')[:300])
+
+
 def _post_checked(url: str, headers: dict, payload: dict) -> dict:
     """POST to the Cloud API, counting failures by status (an expired token shows as 401)."""
     from apps.core.metrics import whatsapp_api_error
@@ -62,6 +74,7 @@ def _post_checked(url: str, headers: dict, payload: dict) -> dict:
     status = getattr(r, 'status_code', None)
     if isinstance(status, int) and status >= 400:
         whatsapp_api_error(status)
+        _log_meta_error(r)
     r.raise_for_status()
     return r.json()
 
