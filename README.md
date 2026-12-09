@@ -206,7 +206,62 @@ These are the variables it uses, as they come in `.env.example`:
 | `WHATSAPP_PUBLIC_NUMBER` | Optional, E.164 (e.g. `+923001234567`). It shows the "Ask on WhatsApp" button on listings. |
 | `PUBLIC_API_URL` | Your tunnel URL when you use a tunnel, so that image links in WhatsApp cards can be reached from outside. |
 
-> Values saved on the admin **Settings** page (`wa_access_token`, `wa_phone_number_id`, …) **take precedence over `.env`**. If a change in `.env` seems to have no effect, clear those values in Settings. After any change to `.env`, restart `web` (and `worker`): `docker compose restart web worker`.
+> Values saved on the admin **Settings** page (`wa_access_token`, `wa_phone_number_id`, …) **take precedence over `.env`**. If a change in `.env` seems to have no effect, clear those values in Settings. After any change to `.env`, **recreate** the containers: `docker compose up -d --force-recreate web worker`. `docker compose restart` does not re-read `.env`. The app also caches these values for 60 seconds.
+
+#### Platform WhatsApp number with Docker (step by step)
+
+The platform has its own number, **+1 555-847-2883**, on the Meta app **pakpropai**. It's used only for platform traffic: login codes, user notifications, the "Ask on WhatsApp" fallback on listings, and people who write to that number. Organizations never send from it. Each one connects its own number (see *Per-organization numbers* under Troubleshooting below).
+
+Meta's side is already done: the number is registered, its account is linked to the pakpropai app, the app is live, and the webhook listens for `messages`. You need these steps on your machine:
+
+**1. Put the values in `.env`.** Copy the WhatsApp block from `.env.example`. The non-secret lines are already filled in:
+
+```env
+WA_PHONE_NUMBER_ID=1559244347270773
+WHATSAPP_PUBLIC_NUMBER=+15558472883
+WA_VERIFY_TOKEN=pick-a-long-random-string
+```
+
+Then add the two secrets. They go in `.env` only, never in `.env.example` or git:
+
+```env
+WA_APP_SECRET=<App Dashboard → pakpropai → App settings → Basic → App secret>
+WA_ACCESS_TOKEN=<permanent System User token, see below>
+```
+
+To get the token, go to **Business Settings → Users → System users**, pick the system user, and use **Assign assets** to add the *pakpropai* app and the *iotronai* WhatsApp account, both with full control. Then choose **Generate token** for the pakpropai app with the permissions `whatsapp_business_messaging`, `whatsapp_business_management` and `business_management`. Don't use the token from the API Setup page, because it expires after 24 hours.
+
+**2. Start the backend, or recreate it after editing `.env`:**
+
+```bash
+docker compose up -d --build db redis web worker beat     # first time
+docker compose up -d --force-recreate web worker          # after changing .env
+docker compose exec web python -c "from apps.config.services import SystemConfigService as S; print(S.get('wa_phone_number_id'))"
+# prints 1559244347270773. If it prints something else, the admin Settings page holds an old value: clear it.
+```
+
+**3. Open a tunnel to port 8000.** Meta has to reach your laptop, so follow [Exposing port 8000 with ngrok](#exposing-port-8000-with-ngrok):
+
+```bash
+ngrok http --url=your-name.ngrok-free.app 8000
+curl "https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/?hub.mode=subscribe&hub.verify_token=<WA_VERIFY_TOKEN>&hub.challenge=ok"   # prints: ok
+```
+
+**4. Point Meta's webhook at the tunnel.** In the App Dashboard, open **pakpropai → WhatsApp → Configuration → Edit**:
+- Callback URL: `https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/`
+- Verify token: the same `WA_VERIFY_TOKEN` as in `.env`
+
+Click **Verify and save**, and keep the `messages` field subscribed.
+
+> ⚠️ The app has **one** callback URL. While it points at your laptop, staging receives nothing from this number, so set it back when you're done. To avoid that, create a second Meta app for local testing.
+
+**5. Test it.**
+- **Incoming:** send "hi" from your own WhatsApp to **+1 555-847-2883**, and watch `docker compose logs -f web worker`. You should see the webhook POST, and the assistant's reply arrives on your phone. In dev, Celery tasks run inside `web`, so most of the log lines are there. You can also see each request Meta sent at `http://localhost:4040`.
+- **Signature check:** with `WA_APP_SECRET` set, a POST that isn't from Meta gets `403`. That's expected: the curl test from option A only works while the secret is blank.
+- **Login codes:** keep `WA_OTP_TEMPLATE_NAME` blank in dev, and the code is printed in the web logs. Sending real codes by WhatsApp needs an approved *Authentication* template on the iotronai account, whose name goes in `WA_OTP_TEMPLATE_NAME`. There isn't one yet.
+- **Notifications from the platform:** free-form messages can only go to someone who wrote to the number in the last 24 hours. Outside that window, Meta accepts only approved templates.
+
+**6. When you're done,** stop ngrok and point the callback URL back to staging, if staging uses this app.
 
 #### Option A — Without a Meta account (stub API + curl)
 
@@ -218,7 +273,7 @@ This sends a fake incoming message to the real webhook. The replies go to a smal
    python3 scripts/e2e/stub_server.py
    ```
 
-2. In `.env`, set these and restart `web` and `worker`:
+2. In `.env`, set these, then run `docker compose up -d --force-recreate web worker`:
 
    ```env
    WA_APP_SECRET=                                  # blank: signature check skipped (DEBUG only)
@@ -262,7 +317,7 @@ For the full scripted run (daphne, real Celery workers and this stub), use `scri
 
 1. **Create the app.** At [developers.facebook.com](https://developers.facebook.com), create an app of type *Business* and add the **WhatsApp** product. Meta gives you a free test number.
 2. **Copy the credentials.** From WhatsApp → **API Setup**, copy the *temporary access token* and the *Phone number ID*. Under **To**, add your own phone as a recipient and confirm the code Meta sends you; the test number can only message recipients on that list. From **App settings → Basic**, copy the *App secret*.
-3. **Fill in `.env`**, then restart `web` and `worker`:
+3. **Fill in `.env`**, then run `docker compose up -d --force-recreate web worker`:
 
    ```env
    WA_VERIFY_TOKEN=pick-any-string
@@ -310,7 +365,7 @@ You need ngrok only for option B, where Meta must reach your webhook from the in
 
 5. **Use the address:**
    - Meta → WhatsApp → **Configuration** → callback URL `https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/`
-   - `.env` → `PUBLIC_API_URL=https://your-name.ngrok-free.app`, then `docker compose restart web worker`
+   - `.env` → `PUBLIC_API_URL=https://your-name.ngrok-free.app`, then `docker compose up -d --force-recreate web worker`
 
 6. **Inspect and replay webhooks.** Open `http://localhost:4040` while ngrok runs. It shows every request Meta sent, with headers, body and your app's response. **Replay** sends a request again, which helps while you debug a handler. A plain replay keeps Meta's signature, so it passes the signature check, but the app drops it as a duplicate because the message `id` was already processed (ids are remembered for 48 hours). To run a handler again, send a new message from your phone. You can also use *Replay with modifications* and change the `id`, but only while `WA_APP_SECRET` is blank, because editing the body breaks the signature.
 
