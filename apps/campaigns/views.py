@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
+from apps.core.errors import ApiError
 from apps.core.permissions import get_user_org
 
 from . import openapi as API
@@ -84,6 +85,9 @@ class CampaignViewSet(ModelViewSet):
                     {"detail": f"Cannot send a campaign with status '{campaign.status}'."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            from apps.whatsapp.client import OrgWhatsAppNotConfigured, org_can_send
+            if not org_can_send(org):       # own number only: never the platform's
+                raise ApiError(OrgWhatsAppNotConfigured.message, OrgWhatsAppNotConfigured.code, 409)
             campaign.status = Campaign.Status.SENDING
             campaign.scheduled_at = None
             campaign.save(update_fields=['status', 'scheduled_at'])

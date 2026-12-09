@@ -23,9 +23,12 @@ def _row(payload):
 
 
 def _client(row):
-    from .client import get_wa_client
+    from .client import OrgWhatsAppNotConfigured, get_wa_client
     org = row.organization or (row.lead.organization if row.lead_id else None)
-    return get_wa_client(org)
+    try:
+        return get_wa_client(org)
+    except OrgWhatsAppNotConfigured as exc:     # never sent from the platform number instead
+        _failed(row, exc, 'whatsapp_not_configured')
 
 
 def _done(row, resp) -> str:

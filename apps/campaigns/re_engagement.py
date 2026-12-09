@@ -167,7 +167,7 @@ def run_reengagement_pass(org_id: str = None) -> int:
     Scan for cold leads and send AI-personalised re-engagement messages.
     Returns count of leads processed.
     """
-    from apps.whatsapp.client import get_wa_client
+    from apps.whatsapp.client import get_wa_client, org_can_send
     from apps.leads.models import LeadActivity
     from apps.campaigns.campaign_manager import MetaTierRateLimiter, RateLimitExceeded
 
@@ -191,6 +191,8 @@ def run_reengagement_pass(org_id: str = None) -> int:
     for lead in leads:
         try:
             if not lead.user or not lead.user.phone:
+                continue
+            if not org_can_send(lead.organization):     # own number only; skip before spending on the AI
                 continue
 
             from apps.compliance import consent

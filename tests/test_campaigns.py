@@ -12,6 +12,13 @@ from rest_framework.test import APIClient
 from apps.campaigns.models import Campaign
 from tests.factories import make_developer, make_org, make_membership, make_user
 
+
+def connect_whatsapp(org):
+    """Campaigns go out from the organization's own number only."""
+    from apps.whatsapp.models import OrgWhatsAppConfig
+    return OrgWhatsAppConfig.objects.create(organization=org, phone_number_id=f'pnid-{org.pk}',
+                                            access_token='org-tok', is_active=True)
+
 _LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
 
 
@@ -122,6 +129,7 @@ class CampaignActionsTests(TestCase):
             name='Action Test',
             message_template='Hi there',
         )
+        connect_whatsapp(self.org)
 
     def test_schedule_sets_scheduled_status(self):
         future = (timezone.now() + timezone.timedelta(hours=2)).isoformat()
@@ -193,6 +201,7 @@ class CampaignSendRaceTest(TransactionTestCase):
             name='Race Test',
             message_template='Hello',
         )
+        connect_whatsapp(self.org)
 
     @patch('apps.campaigns.tasks.dispatch_campaign_to_recipients')
     def test_concurrent_send_dispatches_task_exactly_once(self, mock_task):

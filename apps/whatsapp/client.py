@@ -57,23 +57,45 @@ def _post_checked(url: str, headers: dict, payload: dict) -> dict:
     return r.json()
 
 
+class OrgWhatsAppNotConfigured(RuntimeError):
+    """The organization has no active WhatsApp number of its own, so nothing is sent for it.
+
+    Organizations only ever send from their own number: the platform number is never used
+    in their place. Permanent: retrying does not help until the organization connects one.
+    """
+    code = 'whatsapp.not_configured'
+    message = "Your organization hasn't connected its own WhatsApp number yet."
+
+
+def _org_config(org):
+    """The organization's active, complete WhatsApp configuration, or None."""
+    from .models import OrgWhatsAppConfig
+    try:
+        cfg = org.whatsapp_config
+    except OrgWhatsAppConfig.DoesNotExist:
+        return None
+    return cfg if cfg.is_active and cfg.access_token and cfg.phone_number_id else None
+
+
+def org_can_send(org) -> bool:
+    """True when messages for ``org`` can go out: the platform (None) or an organization with its own number."""
+    return org is None or _org_config(org) is not None
+
+
 def get_wa_client(org=None) -> 'WhatsAppClient':
     """
-    Return a WhatsAppClient configured with org credentials when available,
-    falling back to the global SystemConfig credentials.
+    The client to send with.
 
-    Pass org=None (or an org with no active config) to use global creds.
+    ``org=None``: the platform number (login codes, user notifications, chats on the platform
+    number). An organization: its own number only. An organization without an active, complete
+    configuration raises :class:`OrgWhatsAppNotConfigured`; it never falls back to the platform number.
     """
-    org_id = str(org.id) if org is not None else None
-    if org is not None:
-        from .models import OrgWhatsAppConfig
-        try:
-            cfg = org.whatsapp_config
-            if cfg.is_active and cfg.access_token and cfg.phone_number_id:
-                return WhatsAppClient(cfg.access_token, cfg.phone_number_id, org_id=org_id)
-        except OrgWhatsAppConfig.DoesNotExist:
-            pass
-    return WhatsAppClient(_wa_token(), _wa_phone_id(), org_id=org_id)
+    if org is None:
+        return WhatsAppClient(_wa_token(), _wa_phone_id())
+    cfg = _org_config(org)
+    if cfg is None:
+        raise OrgWhatsAppNotConfigured(OrgWhatsAppNotConfigured.message)
+    return WhatsAppClient(cfg.access_token, cfg.phone_number_id, org_id=str(org.id))
 
 
 class WhatsAppClient:

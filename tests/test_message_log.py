@@ -33,6 +33,9 @@ class WriterTest(TestCase):
         self.lead = make_lead(self.person, self.org)
         self.s = WhatsAppSession.objects.create(phone=self.person.phone.lstrip('+'), user=self.person,
                                                 organization=self.org)
+        from apps.whatsapp.models import OrgWhatsAppConfig      # sends use the organization's own number only
+        OrgWhatsAppConfig.objects.create(organization=self.org, phone_number_id='pnid-prime',
+                                         access_token='org-tok', is_active=True)
 
     def test_inbound_is_one_row_and_redelivery_updates_it(self):
         data = {'id': 'wamid.IN1', 'audio': {'id': 'media-1'}}

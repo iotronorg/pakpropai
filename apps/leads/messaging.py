@@ -51,6 +51,9 @@ def _context(lead):
                        'lead.contact_withheld', 409)
     if not lead.user_id or not lead.user.phone:
         raise ApiError('This person has no WhatsApp number.', 'whatsapp.no_phone', 409)
+    from apps.whatsapp.client import OrgWhatsAppNotConfigured, org_can_send
+    if not org_can_send(lead.organization):       # own number only: never the platform's
+        raise ApiError(OrgWhatsAppNotConfigured.message, OrgWhatsAppNotConfigured.code, 409)
     session = sessions(lead.user, lead.organization_id).order_by('-last_message_at').first()
     return lead.user.phone.lstrip('+'), session
 
@@ -113,8 +116,11 @@ def send_text(lead, user, body: str, *, key: str = '', buttons=None):
         return prior, False
     phone, session = _context(lead)
     _check_window(session)
-    from apps.whatsapp.client import WhatsAppSendFailed, get_wa_client
-    client = get_wa_client(lead.organization)
+    from apps.whatsapp.client import OrgWhatsAppNotConfigured, WhatsAppSendFailed, get_wa_client
+    try:
+        client = get_wa_client(lead.organization)
+    except OrgWhatsAppNotConfigured as exc:
+        raise ApiError(exc.message, exc.code, 409) from None
     buttons = [str(b).strip() for b in (buttons or []) if str(b).strip()][:3]
     msg_type, logged = 'text', body
     try:

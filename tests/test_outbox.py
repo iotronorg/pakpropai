@@ -310,6 +310,9 @@ class ClassLevelCallRegressionTest(TestCase):
         from apps.leads.signals import _fire_hot_lead_alert
         from tests.factories import make_agent, make_lead, make_org
         org = make_org()
+        from apps.whatsapp.models import OrgWhatsAppConfig      # sent from the organization's own number
+        OrgWhatsAppConfig.objects.create(organization=org, phone_number_id='pnid-org', access_token='org-tok',
+                                         is_active=True)
         agent_user, agent = make_agent(org=org)
         lead = make_lead(make_user(), org=org)
         lead.assigned_agent = agent

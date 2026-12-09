@@ -133,25 +133,24 @@ class TemplateInfo:
 class MetaTemplateFetcher:
     """Fetches Meta-approved WhatsApp templates with a 10-minute Redis cache."""
 
-    def _waba_id(self, org) -> str:
-        from apps.config.services import SystemConfigService
+    # An organization's own account only: never the platform's templates or token in its place.
+    # Listing needs the account and a token, not a phone number.
+    @staticmethod
+    def _own_config(org):
+        from apps.whatsapp.models import OrgWhatsAppConfig
         try:
             cfg = org.whatsapp_config
-            if cfg.waba_id:
-                return cfg.waba_id
-        except Exception:
-            pass
-        return SystemConfigService.get('wa_waba_id', '')
+        except OrgWhatsAppConfig.DoesNotExist:
+            return None
+        return cfg if cfg.is_active and cfg.access_token else None
+
+    def _waba_id(self, org) -> str:
+        cfg = self._own_config(org)
+        return (cfg.waba_id or '') if cfg is not None else ''
 
     def _access_token(self, org) -> str:
-        from apps.config.services import SystemConfigService
-        try:
-            cfg = org.whatsapp_config
-            if cfg.is_active and cfg.access_token:
-                return cfg.access_token
-        except Exception:
-            pass
-        return SystemConfigService.get('wa_access_token', '')
+        cfg = self._own_config(org)
+        return cfg.access_token if cfg is not None else ''
 
     def list_templates(self, org) -> list:
         cache_key = f"wa_templates:{org.id}"

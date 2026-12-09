@@ -136,7 +136,7 @@ def enqueue_whatsapp_text(phone: str, text: str, *, key: str, organization=None,
 
 def deliver_whatsapp_text(msg, payload) -> str:
     from apps.organizations.models import Organization
-    from apps.whatsapp.client import get_wa_client
+    from apps.whatsapp.client import OrgWhatsAppNotConfigured, get_wa_client
 
     phone, text = payload.get('phone'), payload.get('text')
     if not phone or not text:
@@ -147,6 +147,8 @@ def deliver_whatsapp_text(msg, payload) -> str:
         resp = get_wa_client(org).send_text(
             phone, text, skip_window_check=bool(payload.get('skip_window_check')), buffer_on_failure=False)
     except ValueError as exc:  # outside the 24h customer-service window
+        raise PermanentDeliveryError(str(exc)) from exc
+    except OrgWhatsAppNotConfigured as exc:  # never sent from the platform number instead
         raise PermanentDeliveryError(str(exc)) from exc
     return _confirmed(resp)
 

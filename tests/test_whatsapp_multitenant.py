@@ -282,15 +282,15 @@ class WhatsAppClientFactoryTests(TestCase):
         self.assertEqual(client._phone_number_id, 'pnid_org')
         self.assertEqual(client._access_token, 'org_tok')
 
-    def test_no_config_returns_global_client(self):
-        from apps.whatsapp.client import get_wa_client, WhatsAppClient
+    def test_no_config_raises_instead_of_using_platform_number(self):
+        from apps.whatsapp.client import OrgWhatsAppNotConfigured, get_wa_client
         _, org = make_developer()
-        # No OrgWhatsAppConfig created
-        client = get_wa_client(org)
-        self.assertIsInstance(client, WhatsAppClient)
+        # No OrgWhatsAppConfig created: the platform number is never used for an organization
+        with self.assertRaises(OrgWhatsAppNotConfigured):
+            get_wa_client(org)
 
-    def test_inactive_config_falls_back_to_global(self):
-        from apps.whatsapp.client import get_wa_client, WhatsAppClient
+    def test_inactive_config_raises_instead_of_using_platform_number(self):
+        from apps.whatsapp.client import OrgWhatsAppNotConfigured, get_wa_client
         _, org = make_developer()
         OrgWhatsAppConfig.objects.create(
             organization=org,
@@ -298,10 +298,8 @@ class WhatsAppClientFactoryTests(TestCase):
             access_token='org_tok',
             is_active=False,  # inactive
         )
-        client = get_wa_client(org)
-        self.assertIsInstance(client, WhatsAppClient)
-        # Should NOT use the org's pnid since config is inactive
-        self.assertNotEqual(client._phone_number_id, 'pnid_org')
+        with self.assertRaises(OrgWhatsAppNotConfigured):
+            get_wa_client(org)
 
     def test_none_org_returns_global_client(self):
         from apps.whatsapp.client import get_wa_client, WhatsAppClient

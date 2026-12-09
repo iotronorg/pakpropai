@@ -13,7 +13,7 @@ def dispatch_campaign_to_recipients(self, campaign_id: str):
         CampaignOrchestrator, MetaTierRateLimiter,
         RateLimitExceeded, MetaRateLimitError,
     )
-    from apps.whatsapp.client import get_wa_client
+    from apps.whatsapp.client import OrgWhatsAppNotConfigured, get_wa_client
 
     try:
         campaign = Campaign.objects.select_related('organization').get(id=campaign_id)
@@ -27,7 +27,14 @@ def dispatch_campaign_to_recipients(self, campaign_id: str):
 
     orchestrator = CampaignOrchestrator()
     limiter      = MetaTierRateLimiter()
-    wa_client    = get_wa_client(org=campaign.organization)
+    try:
+        wa_client = get_wa_client(org=campaign.organization)
+    except OrgWhatsAppNotConfigured:
+        # Campaigns go out from the organization's own number only, never the platform's.
+        logger.warning("Campaign %s: organization has no WhatsApp number — not sent", campaign_id)
+        campaign.status = Campaign.Status.FAILED
+        campaign.save(update_fields=['status'])
+        return
 
     orchestrator.build_recipients(campaign)
 

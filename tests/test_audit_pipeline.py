@@ -164,6 +164,13 @@ class TestPDFBranding(TestCase):
 from apps.audit.gateway import AuditMediaGateway
 
 
+def _connect_whatsapp(org):
+    """Audit reports go out from the organization's own number only."""
+    from apps.whatsapp.models import OrgWhatsAppConfig
+    OrgWhatsAppConfig.objects.create(organization=org, phone_number_id=f'pnid-{org.pk}',
+                                     access_token='org-tok', is_active=True)
+
+
 class TestAuditMediaGateway(TestCase):
 
     @patch('cloudinary.uploader.upload')
@@ -180,6 +187,7 @@ class TestAuditMediaGateway(TestCase):
     @patch('apps.whatsapp.client.WhatsAppClient.upload_media', return_value='doc_meta_123')
     def test_register_with_meta_returns_document_id(self, mock_upload):
         org = Organization.objects.create(name='Meta Test Org')
+        _connect_whatsapp(org)
         result = AuditMediaGateway.register_with_meta(b'%PDF fake', 'audit.pdf', org)
         self.assertEqual(result, 'doc_meta_123')
 
@@ -188,6 +196,7 @@ class TestAuditMediaGateway(TestCase):
     @patch('apps.whatsapp.client.is_within_24h_window', return_value=True)
     def test_dispatch_to_chat_returns_meta_response(self, _mock_win, mock_send):
         org = Organization.objects.create(name='Dispatch Test Org')
+        _connect_whatsapp(org)
         result = AuditMediaGateway.dispatch_to_chat(
             '+923001234567', 'doc_meta_123', 'audit.pdf', org, caption='Report ready'
         )
@@ -197,6 +206,7 @@ class TestAuditMediaGateway(TestCase):
     @patch('apps.whatsapp.client.is_within_24h_window', return_value=True)
     def test_send_fallback_link_calls_send_text(self, _mock_win, mock_send_text):
         org = Organization.objects.create(name='Fallback Test Org')
+        _connect_whatsapp(org)
         AuditMediaGateway.send_fallback_link('+923001234567', 'https://cdn.example.com/audit.pdf', org)
         mock_send_text.assert_called_once()
         call_args = mock_send_text.call_args

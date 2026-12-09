@@ -15,6 +15,7 @@ WhatsApp-first · AI-powered · Modular Django monolith
 - [Local development](#local-development)
   - [Option 1 — Docker Compose (recommended)](#option-1--docker-compose-recommended)
   - [Option 2 — Run Django on your machine](#option-2--run-django-on-your-machine)
+  - [WhatsApp in local development](#whatsapp-in-local-development)
   - [Admin login](#admin-login)
   - [Useful commands](#useful-commands)
 - [Testing](#testing)
@@ -155,7 +156,7 @@ docker compose down        # keep data
 docker compose down -v     # delete DB / media volumes too (clean slate)
 ```
 
-**Receiving WhatsApp webhooks locally:** expose port 8000 with a tunnel (e.g. `ngrok http 8000`). Set `WA_*` in `.env`, then register `https://<tunnel>/api/v1/whatsapp/webhook/` in Meta.
+**WhatsApp:** it is off by default. See [WhatsApp in local development](#whatsapp-in-local-development) to try it without a Meta account, or to connect a real test number.
 
 ### Option 2 — Run Django on your machine
 
@@ -187,6 +188,141 @@ celery -A config beat -l info --scheduler django_celery_beat.schedulers:Database
 ```
 
 If you use your own Postgres instead of the compose one, install pgvector first (`brew install pgvector` or your distro's `postgresql-15-pgvector`). The migrations run `CREATE EXTENSION vector`, which needs superuser rights on that database.
+
+### WhatsApp in local development
+
+The webhook is `POST /api/v1/whatsapp/webhook/`. Meta sends incoming messages there, and the app answers through the Cloud API (`WA_API_URL`, by default `https://graph.facebook.com/v20.0`).
+
+These are the variables it uses, as they come in `.env.example`:
+
+| Variable | Local dev value |
+|---|---|
+| `WA_VERIFY_TOKEN` | Any string. Meta sends it back when you register the webhook. |
+| `WA_APP_SECRET` | Blank, or the app secret from Meta → App settings → Basic. When it's blank and `DEBUG=True`, the webhook **skips the signature check**. With a value, every POST must carry a valid `X-Hub-Signature-256`. |
+| `WA_ACCESS_TOKEN` | Blank, or a token from Meta → WhatsApp → API Setup. The temporary token there expires after 24 hours. |
+| `WA_PHONE_NUMBER_ID` | The **Phone number ID** from API Setup. This is not the phone number itself. |
+| `WA_API_URL` | Leave it unset to send through Meta. Point it at the local stub (option A) to see replies without Meta. |
+| `WA_OTP_TEMPLATE_NAME` | Blank in dev. With `DEBUG=True`, OTP codes are printed in the web logs. |
+| `WHATSAPP_PUBLIC_NUMBER` | Optional, E.164 (e.g. `+923001234567`). It shows the "Ask on WhatsApp" button on listings. |
+| `PUBLIC_API_URL` | Your tunnel URL when you use a tunnel, so that image links in WhatsApp cards can be reached from outside. |
+
+> Values saved on the admin **Settings** page (`wa_access_token`, `wa_phone_number_id`, …) **take precedence over `.env`**. If a change in `.env` seems to have no effect, clear those values in Settings. After any change to `.env`, restart `web` (and `worker`): `docker compose restart web worker`.
+
+#### Option A — Without a Meta account (stub API + curl)
+
+This sends a fake incoming message to the real webhook. The replies go to a small local stub (`scripts/e2e/stub_server.py`, port 9000) instead of Meta, and you can read them there.
+
+1. Start the stub in its own terminal:
+
+   ```bash
+   python3 scripts/e2e/stub_server.py
+   ```
+
+2. In `.env`, set these and restart `web` and `worker`:
+
+   ```env
+   WA_APP_SECRET=                                  # blank: signature check skipped (DEBUG only)
+   WA_ACCESS_TOKEN=local-dev-token                 # any value, the stub ignores it
+   WA_PHONE_NUMBER_ID=local-number
+   WA_API_URL=http://host.docker.internal:9000/wa  # Docker Compose
+   # WA_API_URL=http://localhost:9000/wa           # Option 2 (Django on your machine)
+   ```
+
+3. Send a message as if a user had written to your number. The `id` must be new on each call, because repeated ids are dropped for 48 hours:
+
+   ```bash
+   curl -X POST http://localhost:8000/api/v1/whatsapp/webhook/ \
+     -H 'Content-Type: application/json' \
+     -d '{
+       "object": "whatsapp_business_account",
+       "entry": [{"changes": [{"field": "messages", "value": {
+         "messaging_product": "whatsapp",
+         "metadata": {"phone_number_id": "local-number"},
+         "contacts": [{"profile": {"name": "Test User"}, "wa_id": "923001234567"}],
+         "messages": [{"from": "923001234567", "id": "wamid.local-'"$(date +%s)"'",
+                       "timestamp": "'"$(date +%s)"'", "type": "text",
+                       "text": {"body": "I am looking for a 3 bed house in Lahore"}}]
+       }}]}]
+     }'
+   ```
+
+   The webhook answers `{"status": "ok"}`. Then follow the processing with `docker compose logs -f web worker`.
+
+4. See what the app sent back:
+
+   ```bash
+   curl http://localhost:9000/sent
+   ```
+
+   The stub keeps only text and template messages. Images and interactive cards are accepted but not listed.
+
+For the full scripted run (daphne, real Celery workers and this stub), use `scripts/dev/e2e.sh`.
+
+#### Option B — A real WhatsApp test number (Meta + tunnel)
+
+1. **Create the app.** At [developers.facebook.com](https://developers.facebook.com), create an app of type *Business* and add the **WhatsApp** product. Meta gives you a free test number.
+2. **Copy the credentials.** From WhatsApp → **API Setup**, copy the *temporary access token* and the *Phone number ID*. Under **To**, add your own phone as a recipient and confirm the code Meta sends you; the test number can only message recipients on that list. From **App settings → Basic**, copy the *App secret*.
+3. **Fill in `.env`**, then restart `web` and `worker`:
+
+   ```env
+   WA_VERIFY_TOKEN=pick-any-string
+   WA_APP_SECRET=<app secret>
+   WA_ACCESS_TOKEN=<temporary or system-user token>
+   WA_PHONE_NUMBER_ID=<phone number id>
+   # WA_API_URL must be unset (remove the stub value from option A)
+   ```
+
+4. **Open a tunnel** to port 8000 with ngrok (see [Exposing port 8000 with ngrok](#exposing-port-8000-with-ngrok) below), or with `cloudflared tunnel --url http://localhost:8000`. Dev settings allow any host, so the tunnel's domain works without other changes. Set `PUBLIC_API_URL=https://<tunnel>` if you want images in cards to load.
+5. **Register the webhook.** In WhatsApp → **Configuration**, set the callback URL to `https://<tunnel>/api/v1/whatsapp/webhook/` and the verify token to the same `WA_VERIFY_TOKEN`. Click **Verify and save**, then subscribe to the **`messages`** field. You can check verification yourself:
+
+   ```bash
+   curl "http://localhost:8000/api/v1/whatsapp/webhook/?hub.mode=subscribe&hub.verify_token=pick-any-string&hub.challenge=ok"   # prints: ok
+   ```
+
+6. **Send a message** from your phone to the test number. The app can answer freely within 24 hours of your last message. Outside that window, Meta accepts only approved templates.
+
+#### Exposing port 8000 with ngrok
+
+You need ngrok only for option B, where Meta must reach your webhook from the internet. Option A runs entirely on `localhost`. ngrok runs on your machine, not in a container, and the same steps work for Docker Compose and for Option 2, because both serve the API on port 8000.
+
+1. **Install it and add your token.** The token is free from [dashboard.ngrok.com](https://dashboard.ngrok.com) → *Your Authtoken*, and you add it only once:
+
+   ```bash
+   brew install ngrok            # macOS; other systems: https://ngrok.com/download
+   ngrok config add-authtoken <your-authtoken>
+   ```
+
+2. **Reserve a free static domain (recommended).** In the dashboard, go to *Domains* and claim your free domain (e.g. `your-name.ngrok-free.app`). The address then stays the same on every run, so you register the Meta callback once. Without it, ngrok gives you a new random address each time.
+
+3. **Start the API first** (`docker compose up` or `python manage.py runserver`), then start the tunnel:
+
+   ```bash
+   ngrok http --url=your-name.ngrok-free.app 8000     # with a static domain
+   # ngrok http 8000                                  # without one: copy the https://….ngrok-free.app address it prints
+   ```
+
+4. **Check the tunnel reaches the app:**
+
+   ```bash
+   curl https://your-name.ngrok-free.app/health/
+   curl "https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/?hub.mode=subscribe&hub.verify_token=<WA_VERIFY_TOKEN>&hub.challenge=ok"   # prints: ok
+   ```
+
+5. **Use the address:**
+   - Meta → WhatsApp → **Configuration** → callback URL `https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/`
+   - `.env` → `PUBLIC_API_URL=https://your-name.ngrok-free.app`, then `docker compose restart web worker`
+
+6. **Inspect and replay webhooks.** Open `http://localhost:4040` while ngrok runs. It shows every request Meta sent, with headers, body and your app's response. **Replay** sends a request again, which helps while you debug a handler. A plain replay keeps Meta's signature, so it passes the signature check, but the app drops it as a duplicate because the message `id` was already processed (ids are remembered for 48 hours). To run a handler again, send a new message from your phone. You can also use *Replay with modifications* and change the `id`, but only while `WA_APP_SECRET` is blank, because editing the body breaks the signature.
+
+Keep the ngrok terminal open while you test. When ngrok stops, Meta's deliveries fail. Meta retries for a while and may then turn the webhook off, so verify and save it again when you come back.
+
+**Troubleshooting**
+
+- **Webhook returns 403:** on GET, the verify token doesn't match. On POST, the `X-Hub-Signature-256` signature doesn't match `WA_APP_SECRET`, or the secret on the admin Settings page differs from the one Meta signs with.
+- **The message arrives but no reply comes:** check the worker logs. A `401` from Meta means the token has expired (temporary tokens last 24 hours). A failed send is buffered and resent for up to `WA_RESEND_MAX_AGE_SECONDS` (default 1 hour).
+- **The tunnel URL changed:** without a static domain, ngrok gives a new URL each run. Update the callback URL in Meta and `PUBLIC_API_URL` each time, or reserve the free static domain (step 2 above).
+- **ngrok shows a `502`/`ERR_NGROK_8012` page:** the tunnel is up but nothing answers on port 8000. Start the API, or check that you tunnelled port 8000.
+- **Per-organization numbers:** developer/admin users can also save an organization's own credentials through `/api/v1/whatsapp/config/` (plus `config/verify/` and `config/test-message/`). An organization sends **only** from its own number. Without an active configuration its WhatsApp sends are refused (`409 whatsapp.not_configured`). Campaigns fail, and queued messages are marked failed. It never falls back to the platform number. The `WA_*` values are the platform's own number, used only for platform traffic: login codes, user notifications, the "Ask on WhatsApp" fallback and chats on the platform number.
 
 ### Admin login
 

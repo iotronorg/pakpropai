@@ -50,7 +50,15 @@ class Base(TestCase):
         return record(self.session, direction='inbound', body=body, wa_message_id=wa_id or uuid.uuid4().hex)
 
 
-class SendMessageTest(Base):
+class OwnNumber(Base):
+    """Lead sends go out from the organization's own number only (never the platform's)."""
+    def setUp(self):
+        super().setUp()
+        OrgWhatsAppConfig.objects.create(organization=self.org, phone_number_id='pnid-prime',
+                                         access_token='org-tok', is_active=True)
+
+
+class SendMessageTest(OwnNumber):
     url = property(lambda self: f'/api/v1/leads/{self.lead.pk}/send-message/')
 
     def test_window_closed_is_409_and_nothing_recorded(self):
@@ -87,7 +95,7 @@ class SendMessageTest(Base):
         g.return_value.send_interactive_buttons.assert_called_once()
 
 
-class TemplateAndListingTest(Base):
+class TemplateAndListingTest(OwnNumber):
     def test_template_rules_and_delivery(self):
         url = f'/api/v1/leads/{self.lead.pk}/send-template/'
         body = {'template_name': 'follow_up_v1', 'variables': ['Sara']}

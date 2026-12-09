@@ -59,8 +59,12 @@ class AuditMediaGateway:
         Send the Cloudinary download URL as a free-form text message.
         Logs (but does not re-raise) if the text send also fails.
         """
-        from apps.whatsapp.client import get_wa_client
-        client = get_wa_client(org)
+        from apps.whatsapp.client import OrgWhatsAppNotConfigured, get_wa_client
+        try:
+            client = get_wa_client(org)
+        except OrgWhatsAppNotConfigured:
+            logger.warning('Audit fallback link not sent: organization %s has no WhatsApp number', org.pk)
+            return
         body = (
             "Your property audit report is ready.\n\n"
             f"Download here: {cloudinary_url}\n\n"
