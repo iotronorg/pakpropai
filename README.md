@@ -349,7 +349,13 @@ You need ngrok only for option B, where Meta must reach your webhook from the in
 
 2. **Reserve a free static domain (recommended).** In the dashboard, go to *Domains* and claim your free domain (e.g. `your-name.ngrok-free.app`). The address then stays the same on every run, so you register the Meta callback once. Without it, ngrok gives you a new random address each time.
 
-3. **Start the API first** (`docker compose up` or `python manage.py runserver`), then start the tunnel:
+3. **Let the backend accept the ngrok domain.** The backend routes requests by domain, so that organizations can use their own. A host it doesn't know gets **`404 "Domain not recognized."`** on every path except `/health/`. Make your ngrok domain the platform domain in `.env`, then run `docker compose up -d --force-recreate web worker`:
+
+   ```env
+   REALTRON_PLATFORM_DOMAIN=your-name.ngrok-free.app
+   ```
+
+   Then start the API (`docker compose up` or `python manage.py runserver`), followed by the tunnel:
 
    ```bash
    ngrok http --url=your-name.ngrok-free.app 8000     # with a static domain
@@ -362,6 +368,8 @@ You need ngrok only for option B, where Meta must reach your webhook from the in
    curl https://your-name.ngrok-free.app/health/
    curl "https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/?hub.mode=subscribe&hub.verify_token=<WA_VERIFY_TOKEN>&hub.challenge=ok"   # prints: ok
    ```
+
+   If `/health/` works but the webhook gives `404 Domain not recognized`, `REALTRON_PLATFORM_DOMAIN` isn't set to the ngrok domain, or the containers weren't recreated. `403` means the token doesn't match `.env`. If the token has characters like `@`, `&`, `#` or spaces, let curl encode it: `curl -G https://…/api/v1/whatsapp/webhook/ --data-urlencode "hub.mode=subscribe" --data-urlencode "hub.verify_token=<token>" --data-urlencode "hub.challenge=ok"`.
 
 5. **Use the address:**
    - Meta → WhatsApp → **Configuration** → callback URL `https://your-name.ngrok-free.app/api/v1/whatsapp/webhook/`
@@ -492,6 +500,7 @@ There are also an end-to-end journey (`scripts/dev/e2e.sh`), k6 load tests (`loa
 | `REDIS_URL` | `redis://redis:6379/0` | `redis://redis:6379/0` |
 | `FRONTEND_URL` | `http://localhost:3000` | `https://app.yourdomain.com` (CORS + CSRF) |
 | `BASE_URL` | `http://localhost:8000` | `https://api.yourdomain.com` |
+| `REALTRON_PLATFORM_DOMAIN` | unset (`localhost` always works); your ngrok domain while tunnelling | the API's own domain or its parent, e.g. `yourdomain.com`. **Any other host gets `404 Domain not recognized`**, Meta's and Stripe's webhook calls included |
 
 ### Required in production only
 

@@ -77,18 +77,17 @@ class MessageRouter:
         user, _ = User.objects.get_or_create(
             phone=f"+{phone}", defaults={'is_active': True}
         )
-        session_db, _ = WhatsAppSession.objects.get_or_create(
-            phone=phone, defaults={'user': user}
-        )
+        # One session per person and number: a chat with one organization (or the platform)
+        # never takes over the mode, handoff or inbox of a chat with another (owner 2026-12-09).
+        session_db = (WhatsAppSession.objects.filter(phone=phone, organization=org)
+                      .order_by('-last_message_at').first()
+                      or WhatsAppSession.objects.create(phone=phone, user=user, organization=org))
+        platform = org is None                       # the platform's own number: the concierge answers
         session_db.user = user
         session_db.message_count += 1
         session_db.last_message_at = timezone.now()
         session_db.last_inbound_at = session_db.last_message_at        # FBG-016: opens the 24 h window
-        update_fields = ['user', 'message_count', 'last_message_at', 'last_inbound_at']
-        if org is not None and session_db.organization_id != org.pk:
-            session_db.organization = org
-            update_fields.append('organization')
-        session_db.save(update_fields=update_fields)
+        session_db.save(update_fields=['user', 'message_count', 'last_message_at', 'last_inbound_at'])
 
         from . import automation
         notices = automation.auto_replies(org)             # FBG-066: off → no automatic answers
@@ -121,16 +120,21 @@ class MessageRouter:
                 )
             return
 
-        # Every WhatsApp client interaction auto-registers the user as a lead.
-        # This is a fire-and-forget upsert — never blocks message processing.
+        # Every WhatsApp client interaction with an organization's number registers the user
+        # as that organization's lead. The platform number creates no lead (owner 2026-12-09):
+        # only an enquiry the person confirmed reaches a lister.
         lead = None
         try:
+            if platform:
+                raise LookupError('platform number')
             from apps.leads.utils import upsert_lead
             from apps.leads.models import Lead
             upsert_lead(user, '', organization=org)
             lead = Lead.objects.filter(user=user, organization=org).order_by('-created_at').first()
-        except Exception:
+        except LookupError:
             pass
+        except Exception:
+            logger.warning('lead upsert failed for phone=%s', phone, exc_info=True)
 
         # Detect Business Directory click-to-chat entry signals.
         if lead:
@@ -173,7 +177,8 @@ class MessageRouter:
         if session_db.conversation_mode == WhatsAppSession.ConversationMode.AGENT_MANAGED:
             cls._close_confirmation(phone, org)
             _raw_body = message_data.get('text', {}).get('body', '') or f'[{msg_type}]'
-            cls._broadcast_to_agent_room(message_data, session_db, org, msg_type)
+            if org is not None:                      # platform staff read the inbox; there is no agent room
+                cls._broadcast_to_agent_room(message_data, session_db, org, msg_type)
             cls._log_inbound(message_data, session_db, _raw_body, msg_type)
             if getattr(session_db, 'copilot_active', False):
                 from apps.whatsapp.tasks import process_copilot_recommendations
@@ -218,7 +223,12 @@ class MessageRouter:
 
         elif msg_type == 'image':
             caption = message_data.get('image', {}).get('caption', '')
-            image_bytes, mime = cls._download_media(
+            if platform and not cls._names_listing(caption):     # the concierge reads no photos
+                cls._close_confirmation(phone, org)
+                cls._log_inbound(message_data, session_db, caption or '[image]', msg_type)
+                cls._send_and_log(phone, cls._platform_document_reply(), session_db, org=org)
+                return
+            image_bytes, mime = (b'', '') if platform else cls._download_media(
                 message_data.get('image', {}).get('id'),
                 message_data.get('image', {}).get('mime_type', 'image/jpeg'),
                 org=org,
@@ -239,7 +249,12 @@ class MessageRouter:
 
         elif msg_type == 'document':
             caption = message_data.get('document', {}).get('caption', '')
-            doc_bytes, mime = cls._download_media(
+            if platform and not cls._names_listing(caption):     # the concierge reads no documents
+                cls._close_confirmation(phone, org)
+                cls._log_inbound(message_data, session_db, caption or '[document]', msg_type)
+                cls._send_and_log(phone, cls._platform_document_reply(), session_db, org=org)
+                return
+            doc_bytes, mime = (b'', '') if platform else cls._download_media(
                 message_data.get('document', {}).get('id'),
                 message_data.get('document', {}).get('mime_type', 'application/pdf'),
                 org=org,
@@ -310,12 +325,16 @@ class MessageRouter:
             get_agent().clear_history(phone, org=org)
             from apps.ai.confirmation import withdraw
             withdraw(phone, org)
-            cls._send_and_log(phone, cls._greeting(org, user), session_db, org=org)
+            if platform:
+                from apps.ai.platform_concierge import greeting
+                cls._send_and_log(phone, greeting(text), session_db, org=org)
+            else:
+                cls._send_and_log(phone, cls._greeting(org, user), session_db, org=org)
             return
 
         # ── LISTING_PHOTOS: intercept text (done/skip) ────────────────────
         from .sessions import SessionManager as _SM
-        _sess = _SM.get(phone)
+        _sess = {} if platform else _SM.get(phone)
         if _sess.get('state') == 'LISTING_PHOTOS':
             cls._close_confirmation(phone, org)
             _done_words = {'done', 'skip', 'finish', 'khatam', 'bas', 'ok',
@@ -357,7 +376,7 @@ class MessageRouter:
             from apps.ai.service import get_service_manager
             svc   = get_service_manager()
             logger.debug("[MSG] phone=%s msg=%r", phone, text[:60])
-            reply = svc.process(phone, text, user, organization=org)
+            reply = svc.process(phone, text, user, organization=org, platform=platform)
         except Exception:
             logger.exception(f"ServiceManager crashed for phone={phone}")
             reply = (
@@ -366,6 +385,19 @@ class MessageRouter:
             )
 
         cls._send_and_log(phone, reply, session_db, org=org)
+
+    @staticmethod
+    def _names_listing(caption: str) -> bool:
+        from apps.ai.platform_concierge import listing_in
+        try:
+            return listing_in(caption) is not None
+        except Exception:
+            return False
+
+    @staticmethod
+    def _platform_document_reply() -> str:
+        from apps.ai.platform_concierge import document_reply
+        return document_reply()
 
     @classmethod
     def _wait_for_team(cls, message_data: dict, phone: str, session_db, org, msg_type: str):

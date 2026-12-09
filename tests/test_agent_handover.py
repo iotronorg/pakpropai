@@ -132,6 +132,9 @@ class TestHandoverRouterBypass(TestCase):
             phone_number_id='TEST_PHONE_ID',
             is_active=True,
         )
+        # FBG-070: only a confirmed number routes to the organization (else it is the platform's).
+        self.org.wa_phone_number_id = 'TEST_PHONE_ID'
+        self.org.save(update_fields=['wa_phone_number_id'])
 
     def test_agent_managed_bypasses_llm_and_broadcasts(self):
         from apps.whatsapp.router import MessageRouter

@@ -55,11 +55,13 @@ def upsert_lead(user, intent: str, city_interest: str = '',
         }
         if organization is not None:
             defaults['organization'] = organization
-        # One lead per person and organization (T-2050). An unscoped lead is taken over
-        # by the first organization; leads of enquiries to other listers are left alone.
+        # One lead per person and organization (T-2050). An unscoped lead is never taken over
+        # by an organization: what the person said elsewhere is not theirs (owner 2026-12-09).
         mine = Lead.objects.filter(user=user).order_by('-created_at')
-        unscoped = mine.filter(organization__isnull=True, enquiries__isnull=True)
-        lead = (mine.filter(organization=organization).first() if organization is not None else None) or unscoped.first()
+        if organization is not None:
+            lead = mine.filter(organization=organization).first()
+        else:
+            lead = mine.filter(organization__isnull=True, enquiries__isnull=True).first()
         created = lead is None
         if created:
             lead = Lead.objects.create(user=user, **defaults)
@@ -70,9 +72,6 @@ def upsert_lead(user, intent: str, city_interest: str = '',
             if city_interest: lead.city_interest  = city_interest
             if budget_min:    lead.budget_min     = budget_min
             if budget_max:    lead.budget_max     = budget_max
-            if organization is not None and not lead.organization_id:
-                lead.organization = organization
-                update_fields.append('organization')
             lead.score = min(lead.score + 5, 100)
             lead.score_factors = compute_score_factors(lead)
             lead.save(update_fields=update_fields)

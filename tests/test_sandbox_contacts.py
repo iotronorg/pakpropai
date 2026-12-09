@@ -24,10 +24,9 @@ class LeadFollowsOrgTest(TestCase):
         self.assertTrue(make_lead(make_client(), org=make_org(), is_sandbox=False).is_sandbox)
 
     def test_org_assigned_later_rederives_with_update_fields(self):
-        from apps.leads.utils import upsert_lead
-        user = make_client()
-        lead = make_lead(user)
-        upsert_lead(user, 'buy', organization=make_org(name='Sbx'))   # update_fields path
+        lead = make_lead(make_client())
+        lead.organization = make_org(name='Sbx')       # upsert_lead no longer takes over (owner 2026-12-09)
+        lead.save(update_fields=['organization'])      # update_fields path
         lead.refresh_from_db()
         self.assertTrue(lead.is_sandbox)
 

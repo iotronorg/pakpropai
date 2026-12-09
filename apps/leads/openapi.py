@@ -20,11 +20,16 @@ duplicates = extend_schema(responses={200: inline_serializer('DuplicateLeadGroup
     'count': s.IntegerField(), 'results': inline_serializer('DuplicateLeadGroup', {
         'normalized_phone': s.CharField(), 'leads': inline_serializer('DuplicateLead', {
             'id': s.UUIDField(), 'phone': s.CharField(), 'status': s.CharField(), 'intent': s.CharField(),
-            'created_at': s.DateTimeField()}, many=True)}, many=True)}), 403: ERROR},
-    description='Platform admins only: leads whose phone numbers normalize to the same value.')
+            'created_at': s.DateTimeField(),
+            'organization_id': s.UUIDField(allow_null=True, help_text='null: no organization (FBG-134)')},
+            many=True)}, many=True)}), 403: ERROR},
+    description='Platform admins who may read organizations (super, ops, compliance, billing, support): '
+                'leads whose phone numbers normalize to the same value.')
 merge = extend_schema(
     request=inline_serializer('MergeLeadsRequest', {'primary_id': s.UUIDField(), 'secondary_id': s.UUIDField()}),
     responses={200: inline_serializer('MergeLeadsResult', {
         'detail': s.CharField(), 'primary_id': s.UUIDField(), 'messages_transferred': s.IntegerField()}),
-        400: ERROR, 403: ERROR, 404: ERROR},
-    description='Platform admins only. Moves messages, enquiries and appointments, then deletes the secondary.')
+        400: ERROR, 403: ERROR, 404: ERROR,
+        409: OpenApiResponse(description='`lead.merge_other_org`: the leads belong to different organizations')},
+    description='Super and ops admins (FBG-134). Both leads must belong to the same organization. Moves messages, '
+                'enquiries and appointments, then deletes the secondary; audited as `lead.merged`.')

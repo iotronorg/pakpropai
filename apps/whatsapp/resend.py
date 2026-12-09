@@ -35,12 +35,18 @@ def resend_buffered(now: float | None = None) -> dict:
             continue
         client = get_wa_client(_org(org_id))
         for e in entries:
-            outcome = _one(client, e, now, max_age, is_within_24h_window, WhatsAppSendFailed, org_id)
+            outcome = _one(client, e, now, max_age, lambda phone: is_within_24h_window(phone, _window_org(org_id)),
+                           WhatsAppSendFailed, org_id)
             counts[outcome] += 1
             M.labels(outcome).inc()
     if any(counts.values()):
         logger.info('whatsapp.resend %s', ' '.join(f'{k}={v}' for k, v in counts.items()))
     return counts
+
+
+def _window_org(org_id):
+    """The buffer's key: an organization id, or 'global' for the platform number."""
+    return None if org_id in (None, '', 'global') else org_id
 
 
 def _one(client, e, now, max_age, in_window, send_failed, org_id) -> str:

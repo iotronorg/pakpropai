@@ -42,6 +42,8 @@ def visible_sessions(user, qs=None):
     if getattr(user, 'role', None) == 'admin':
         return qs
     org, role = org_role(user)
+    # Owner 2026-12-09: chats on the platform number are for platform staff (role admin) only.
+    qs = qs.filter(organization__isnull=False)
     if org is not None and role in STAFF:
         # FBG-065: a lead typed in by the team opens none of the person's other chats
         people = known_people(Lead.objects.filter(organization=org))
@@ -217,10 +219,12 @@ def request_handoff(session, reason: str = 'talk_to_agent') -> None:
                     entity=('whatsapp_session', session.pk), organization=lead.organization)
 
 
-def request_handoff_for_phone(phone: str, reason: str = 'talk_to_agent') -> None:
+def request_handoff_for_phone(phone: str, reason: str = 'talk_to_agent', org=None) -> None:
+    """Flag the person's chat with ``org``'s number (``None``: the platform number), never another one."""
     from .models import WhatsAppSession
     digits = (phone or '').lstrip('+')
-    session = WhatsAppSession.objects.filter(phone=digits).order_by('-last_message_at').first()
+    session = (WhatsAppSession.objects.filter(phone=digits, organization=org)
+               .order_by('-last_message_at').first())
     request_handoff(session, reason)
 
 

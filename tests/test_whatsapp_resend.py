@@ -26,7 +26,7 @@ class FakeClient:
 
 @override_settings(WA_RESEND_MAX_AGE_SECONDS=3600)
 class ResendTest(TestCase):
-    def run_with(self, entries, client, window=lambda phone: phone != '+closed', circuit_open=False):
+    def run_with(self, entries, client, window=lambda phone, org_id=None: phone != '+closed', circuit_open=False):
         buffered = []
         with mock.patch('apps.resilience.fallbacks.MetaLocalBuffer.buffered_org_ids', return_value=['None']), \
              mock.patch('apps.resilience.fallbacks.MetaLocalBuffer.flush_buffer', return_value=entries), \

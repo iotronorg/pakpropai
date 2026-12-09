@@ -189,7 +189,7 @@ class ControlTest(Base):
     def test_handoff_request_flags_and_notifies(self):
         from apps.notifications.models import Notification
         from apps.whatsapp.control import request_handoff_for_phone
-        request_handoff_for_phone(PHONE, 'talk_to_agent')
+        request_handoff_for_phone(PHONE, 'talk_to_agent', org=self.org)
         self.session.refresh_from_db()
         self.assertIsNotNone(self.session.handoff_requested_at)
         n = Notification.objects.get(user=self.agent_user, event='handoff.requested')

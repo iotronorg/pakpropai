@@ -587,6 +587,7 @@ class AIServiceManager:
         interactive:  bool = True,
         conversation=None,
         user_message=None,
+        platform:     bool = False,
     ) -> str:
         """
         Process one inbound message for a specific org/lead context.
@@ -597,6 +598,9 @@ class AIServiceManager:
 
         conversation / user_message: the web API's, already stored (T-2020). Without
         them the contact's open WhatsApp conversation is used.
+
+        platform=True: a message to the platform's own WhatsApp number. It is answered by
+        the concierge (apps.ai.platform_concierge), never by the property assistant.
         """
         from apps.ai import tracing
         from apps.ai.usage import start_capture
@@ -613,7 +617,7 @@ class AIServiceManager:
                     user_message = self._store(lambda s: s.begin_turn(conversation, message)[0])
                 from apps.ai import kill_switch
                 with kill_switch.scope(organization, getattr(conversation, 'market_code', '')):
-                    reply = self._process(phone, message, user, organization, interactive)
+                    reply = self._process(phone, message, user, organization, interactive, platform)
             except Exception as exc:
                 tracing.note(error=type(exc).__name__[:80])
                 if user_message is not None:
@@ -652,7 +656,7 @@ class AIServiceManager:
             logger.error('conversation write failed: %s', exc, exc_info=True)
             return None
 
-    def _process(self, phone, message, user, organization, interactive) -> str:
+    def _process(self, phone, message, user, organization, interactive, platform=False) -> str:
         start = time.time()
         started_at = timezone.now()
         from apps.ai import tracing
@@ -693,6 +697,10 @@ class AIServiceManager:
             tracing.note_guard('input', guard.reason)
             ai_requests_total.labels(intent='unknown', route='guardrail_blocked').inc()
             return guard.fallback_reply
+
+        # ── 1a. The platform's own number: the concierge, no property tools ────
+        if platform:
+            return self._platform_turn(phone, message, user, start)
 
         org_id = str(organization.id) if organization else None
 
@@ -806,6 +814,21 @@ class AIServiceManager:
         self._log_interaction(user, intent, message, reply,
                               int(elapsed * 1000), direct=False)
         self._record_wa_token(organization)
+        return reply
+
+    def _platform_turn(self, phone, message, user, start) -> str:
+        """Owner decision 2026-12-09: the platform number is a concierge, not an agency."""
+        from apps.ai import platform_concierge, tracing
+        from apps.ai.guardrails import GuardrailEngine
+        reply, route = platform_concierge.answer(phone, message, user)
+        tracing.note(route=route, intent='platform')
+        if route == 'llm' and not GuardrailEngine.check_output(reply):
+            logger.warning('Platform concierge output failed guard phone=%s', phone)
+            tracing.note_guard('output', 'blocked')
+            reply = GuardrailEngine.fallback_error_reply('en')
+        elapsed = time.time() - start
+        ai_requests_total.labels(intent='platform', route=route).inc()
+        ai_request_duration_seconds.labels(route=route).observe(elapsed)
         return reply
 
     @staticmethod

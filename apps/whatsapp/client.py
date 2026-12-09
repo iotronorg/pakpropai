@@ -10,15 +10,24 @@ WA_API_URL = settings.WA_API_URL
 _24H = timedelta(hours=24)
 
 
-def is_within_24h_window(phone: str) -> bool:
+_ANY = object()
+
+
+def is_within_24h_window(phone: str, org_id=_ANY) -> bool:
     """
     Returns True if the user sent an inbound message in the last 24 hours.
     WhatsApp only allows free-form outbound messages within this window.
+
+    The window belongs to one business number: ``org_id`` is the sending organization's id
+    (``None``: the platform number). Left out, any of the person's chats counts.
     """
     from .models import WhatsAppSession
     normalized = phone.lstrip('+')
     try:
-        session = WhatsAppSession.objects.filter(phone=normalized).order_by('-last_message_at').first()
+        sessions = WhatsAppSession.objects.filter(phone=normalized)
+        if org_id is not _ANY:
+            sessions = sessions.filter(organization_id=org_id)
+        session = sessions.order_by('-last_message_at').first()
         if not session:
             return False
         cutoff = timezone.now() - _24H
@@ -105,6 +114,10 @@ class WhatsAppClient:
         self._phone_number_id = phone_number_id
         self._org_id          = org_id or 'global'
 
+    def _window_org(self):
+        """The organization whose number this client sends from (None: the platform's)."""
+        return None if self._org_id == 'global' else self._org_id
+
     def _headers(self) -> dict:
         return {
             'Authorization': f'Bearer {self._access_token}',
@@ -126,7 +139,7 @@ class WhatsAppClient:
         ``buffer_on_failure=False`` and get :class:`WhatsAppSendFailed` instead, so a
         message is never reported sent when it was only buffered (KI-113).
         """
-        if not skip_window_check and not is_within_24h_window(phone):
+        if not skip_window_check and not is_within_24h_window(phone, self._window_org()):
             raise ValueError(
                 f"Cannot send free-form message to {phone}: outside 24-hour WhatsApp window. "
                 "Use send_template() with a pre-approved template instead."
@@ -178,7 +191,7 @@ class WhatsAppClient:
         POST one message through the circuit breaker; raises :class:`WhatsAppSendFailed` when
         WhatsApp does not accept it and ``ValueError`` outside the 24 h window.
         """
-        if window and not is_within_24h_window(phone):
+        if window and not is_within_24h_window(phone, self._window_org()):
             raise ValueError(f'Cannot send to {phone}: outside the 24-hour WhatsApp window.')
         from .inbound_resilience import mark_side_effect
         mark_side_effect()
@@ -311,7 +324,7 @@ class WhatsAppClient:
         Raises ValueError if outside 24-hour window.
         Raises requests.HTTPError on API error.
         """
-        if not is_within_24h_window(phone):
+        if not is_within_24h_window(phone, self._window_org()):
             raise ValueError(
                 f"Cannot send document to {phone}: outside 24-hour WhatsApp window."
             )

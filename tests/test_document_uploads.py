@@ -200,11 +200,15 @@ class RouterImageTest(TestCase):
         self.assertIn('does not match', MessageRouter._document_refusal(_jpeg(), 'application/pdf'))
 
     def _route_document(self, data, mime):
+        # An agency's own number: the platform number reads no documents (owner 2026-12-09).
+        from tests.factories import make_org
+        make_org(name='Docs Agency', wa_phone_number_id='pn-docs')
         with patch.object(MessageRouter, '_download_media', return_value=(data, mime)), \
                 patch('apps.whatsapp.router.get_wa_client') as client:
             client.return_value.send_text.return_value = {'messages': [{'id': 'out1'}]}
             MessageRouter.route({'id': 'in1', 'type': 'document',
-                                 'document': {'id': 'm', 'mime_type': mime, 'caption': 'verify fard'}}, PHONE)
+                                 'document': {'id': 'm', 'mime_type': mime, 'caption': 'verify fard'}},
+                                PHONE, 'pn-docs')
         return client.return_value.send_text
 
     def test_route_refuses_a_dangerous_pdf(self):

@@ -5,6 +5,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.core.errors import ApiError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from apps.core.throttles import BulkOperationThrottle
 
 from . import openapi as API
@@ -27,13 +28,15 @@ class DuplicateLeadView(APIView):
     GET /leads/duplicates/
     Admin-only: find lead pairs whose phone numbers normalize to the same value.
     These may represent the same real person entered via different flows.
+
+    FBG-134: platform admins who may read organizations (``admin.orgs.read``); each lead carries its
+    ``organization_id`` so a merge can be limited to one organization.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    from apps.core.permissions import PlatformOrgsRead
+    permission_classes = [PlatformOrgsRead]
 
     @API.duplicates
     def get(self, request):
-        if request.user.role != 'admin':
-            return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
         from django.db.models import Count
 
@@ -49,7 +52,7 @@ class DuplicateLeadView(APIView):
             Lead.objects
             .filter(user__phone__in=dup_phones)
             .select_related('user')
-            .only('id', 'user__phone', 'status', 'intent', 'created_at')
+            .only('id', 'user__phone', 'status', 'intent', 'created_at', 'organization_id')
             .order_by('user__phone', 'created_at')
         )
 
@@ -62,6 +65,7 @@ class DuplicateLeadView(APIView):
                 'status':     lead.status,
                 'intent':     lead.intent,
                 'created_at': lead.created_at.isoformat(),
+                'organization_id': str(lead.organization_id) if lead.organization_id else None,
             })
 
         results = [
@@ -75,19 +79,26 @@ class DuplicateLeadView(APIView):
 class MergeLeadsView(APIView):
     """
     POST /leads/merge/
-    Merge a duplicate lead into a primary lead (admin only).
+    Merge a duplicate lead into a primary lead.
     Transfers all messages + appointments from secondary → primary, then deletes secondary.
     Body: { "primary_id": "<uuid>", "secondary_id": "<uuid>" }
+
+    FBG-134: super and ops admins only (``admin.orgs.write``); both leads must belong to the same
+    organization (or both to none) — otherwise 409 ``lead.merge_other_org``, so one organization's
+    conversation never moves into another's lead. The merge and its audit event (``lead.merged``)
+    are one transaction: no audit, no merge.
     """
-    permission_classes = [permissions.IsAuthenticated]
+    from apps.core.permissions import PlatformOrgsWrite
+    permission_classes = [PlatformOrgsWrite]
 
     @API.merge
     def post(self, request):
-        if request.user.role != 'admin':
-            return Response({'detail': 'Admin access required.'}, status=403)
+        from django.db import transaction
+        from apps.core import audit
 
-        primary_id   = request.data.get('primary_id')
-        secondary_id = request.data.get('secondary_id')
+        data = request.data if isinstance(request.data, dict) else {}
+        primary_id   = data.get('primary_id')
+        secondary_id = data.get('secondary_id')
 
         if not primary_id or not secondary_id:
             return Response({'detail': 'primary_id and secondary_id are required.'}, status=400)
@@ -97,27 +108,37 @@ class MergeLeadsView(APIView):
         try:
             primary   = Lead.objects.select_related('user').get(pk=primary_id)
             secondary = Lead.objects.select_related('user').get(pk=secondary_id)
-        except Lead.DoesNotExist:
+        except (Lead.DoesNotExist, ValueError, DjangoValidationError):
             return Response({'detail': 'One or both leads not found.'}, status=404)
 
-        moved_msgs = ConversationMessage.objects.filter(lead=secondary).update(lead=primary)
-        secondary.enquiries.update(lead=primary)
-        Appointment.objects.filter(lead=secondary).update(lead=primary)
+        if primary.organization_id != secondary.organization_id:
+            raise ApiError('These leads belong to different organizations and cannot be merged.',
+                           'lead.merge_other_org', 409)
 
-        if secondary.notes:
-            merged_notes = f"{primary.notes}\n\n[Merged from lead {secondary.pk}]:\n{secondary.notes}".strip()
-            primary.notes = merged_notes
+        with transaction.atomic():
+            moved_msgs = ConversationMessage.objects.filter(lead=secondary).update(lead=primary)
+            moved_enquiries = secondary.enquiries.update(lead=primary)
+            moved_visits = Appointment.objects.filter(lead=secondary).update(lead=primary)
 
-        if (secondary.score or 0) > (primary.score or 0):
-            primary.score = secondary.score
+            if secondary.notes:
+                merged_notes = f"{primary.notes}\n\n[Merged from lead {secondary.pk}]:\n{secondary.notes}".strip()
+                primary.notes = merged_notes
 
-        if not primary.assigned_agent and secondary.assigned_agent:
-            primary.assigned_agent = secondary.assigned_agent
+            if (secondary.score or 0) > (primary.score or 0):
+                primary.score = secondary.score
 
-        primary.save(update_fields=['notes', 'score', 'assigned_agent'])
+            if not primary.assigned_agent and secondary.assigned_agent:
+                primary.assigned_agent = secondary.assigned_agent
 
-        secondary_phone = secondary.user.phone
-        secondary.delete()
+            primary.save(update_fields=['notes', 'score', 'assigned_agent'])
+
+            secondary_pk = str(secondary.pk)
+            secondary_phone = secondary.user.phone
+            secondary.delete()
+            audit.record('lead.merged', category='admin', actor=request.user,
+                         organization=primary.organization_id, target=primary,
+                         meta={'secondary_id': secondary_pk, 'messages': moved_msgs,
+                               'enquiries': moved_enquiries, 'visits': moved_visits})
 
         return Response({
             'detail': f'Lead {secondary_phone} merged into {primary.user.phone}.',

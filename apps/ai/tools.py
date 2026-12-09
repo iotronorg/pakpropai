@@ -297,7 +297,7 @@ def list_property(
         try:
             from apps.leads.utils import upsert_lead
             if user:
-                upsert_lead(user, 'sell', city_interest=city)
+                upsert_lead(user, 'sell', city_interest=city, organization=_ctx_org.get())
         except Exception:
             pass
 
@@ -364,9 +364,14 @@ def connect_to_agent(
 
         phone = _ctx_phone.get() or ''
         user  = _ctx_user.get()
+        org   = _ctx_org.get()
+        if org is None:                    # owner 2026-12-09: the platform never hands people to agents
+            return {'found': False, 'error': 'Connecting to an agent is only available on an agency\'s own number.'}
 
-        # Build queryset — verified + active + available agents only
+        # Build queryset — the organization's own verified, active, available agents only.
+        # Never another organization's agent, and no freelancers (owner 2026-12-09).
         qs = Agent.objects.filter(
+            organization=org,
             is_active=True,
             is_verified=True,
             availability_status=Agent.AvailabilityStatus.AVAILABLE,
@@ -521,7 +526,7 @@ def connect_to_agent(
 
         try:                                         # FBG-016: the team sees the request
             from apps.whatsapp.control import request_handoff_for_phone
-            request_handoff_for_phone(phone, 'talk_to_agent')
+            request_handoff_for_phone(phone, 'talk_to_agent', org=org)
         except Exception:
             logger.warning('connect_to_agent: handoff flag failed', exc_info=True)
 
@@ -560,10 +565,12 @@ def _capture_agent_request_lead(user, phone: str, city: str, intent: str,
         if agent:
             signals['matched_agent_id'] = agent.id
         if user:
-            # Never a lead another organization or lister owns (T-2050).
-            lead = (Lead.objects.filter(user=user, intent=lead_intent, organization__isnull=True,
-                                        enquiries__isnull=True).order_by('-created_at').first()
-                    or Lead(user=user, intent=lead_intent))
+            # The person's lead at this chat's organization only (T-2050, owner 2026-12-09).
+            org = _ctx_org.get()
+            if org is None:
+                return
+            lead = (Lead.objects.filter(user=user, organization=org).order_by('-created_at').first()
+                    or Lead(user=user, intent=lead_intent, organization=org))
             for field, value in {
                     'city_interest':  city,
                     'budget_max':     budget_pkr if budget_pkr > 0 else None,
