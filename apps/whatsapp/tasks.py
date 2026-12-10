@@ -470,22 +470,26 @@ def revert_orphaned_agent_sessions() -> int:
 
     channel_layer = get_channel_layer()
 
-    orphaned = list(
-        WhatsAppSession.objects.filter(
-            conversation_mode=WhatsAppSession.ConversationMode.AGENT_MANAGED
-        ).select_for_update(skip_locked=True)
-    )
+    from django.db import transaction
+    from .control import revert
 
-    reverted = 0
-    for session in orphaned:
-        lock_key = f"wa:agent_lock:{session.id}"
-        if cache.get(lock_key) is not None:
-            continue
+    # select_for_update needs a transaction: without one the query raises
+    # TransactionManagementError on every beat tick (TestCase hid this).
+    reverted_sessions = []
+    with transaction.atomic():
+        orphaned = list(
+            WhatsAppSession.objects.filter(
+                conversation_mode=WhatsAppSession.ConversationMode.AGENT_MANAGED
+            ).select_for_update(skip_locked=True)
+        )
+        for session in orphaned:
+            lock_key = f"wa:agent_lock:{session.id}"
+            if cache.get(lock_key) is not None:
+                continue
+            revert(session)                            # clears controlled_by, emits control.changed
+            reverted_sessions.append(session)
 
-        from .control import revert
-        revert(session)                                # clears controlled_by, emits control.changed
-        reverted += 1
-
+    for session in reverted_sessions:
         if channel_layer and session.organization_id:
             group = f"org_{session.organization_id}_agent_room"
             try:
@@ -497,6 +501,7 @@ def revert_orphaned_agent_sessions() -> int:
             except Exception:
                 pass
 
+    reverted = len(reverted_sessions)
     return reverted
 
 
