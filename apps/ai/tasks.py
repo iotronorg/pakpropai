@@ -47,30 +47,31 @@ def alert_security_violation(phone: str, organization_id: str, violation_type: s
     Notifies all active admin users via the standard notify_user pipeline
     (WhatsApp + in-app notification record).
     """
-    from django.contrib.auth import get_user_model
-    from apps.notifications.services import notify_user
+    from apps.notifications.services import notify_platform_admins
+    title, message = security_alert_text(phone, organization_id, violation_type)
+    # FBG-131: super and ops admins (was the first 10 admins of any platform role); the row opens the
+    # security events page and names the organization
+    sent = notify_platform_admins(
+        SECURITY_ALERT_ROLES, title=title, message=message, event='security.guardrail_violation',
+        path=SECURITY_ALERT_PATH, entity=('organization', organization_id) if organization_id else None)
+    if not sent:
+        logger.warning("alert_security_violation: no platform admin notified")
 
-    User = get_user_model()
-    title = f"\U0001f6a8 Security Alert: {violation_type.replace('_', ' ').title()}"
+
+SECURITY_ALERT_ROLES = ('ops_admin',)
+SECURITY_ALERT_PATH = '/admin/system/security'
+
+
+def security_alert_text(phone: str, organization_id: str, violation_type: str) -> tuple[str, str]:
+    """Title and message of a guardrail alert (shared with the synchronous fallback in ``guardrails``)."""
+    title = f"Security alert: {violation_type.replace('_', ' ')}"
     message = (
-        f"\U0001f6a8 *Guardrail blocked a {violation_type} attempt.*\n\n"
-        f"Phone: `{phone or 'unknown'}`\n"
-        f"Organization: `{organization_id or 'none'}`\n"
-        f"Violation: `{violation_type}`\n\n"
-        "Check the Admin → Security Traces panel for full details."
+        f"Guardrail blocked a {violation_type} attempt.\n"
+        f"Phone: {phone or 'unknown'}\n"
+        f"Organization: {organization_id or 'none'}\n"
+        "Open Admin → System → Security for details."
     )
-
-    admins = list(User.objects.filter(role='admin', is_active=True).values_list('id', flat=True)[:10])
-    if not admins:
-        logger.warning("alert_security_violation: no active admin users found")
-        return
-
-    for admin_id in admins:
-        try:
-            admin = User.objects.get(id=admin_id)
-            notify_user(admin, title=title, message=message, event_type='lead_updates')
-        except Exception as exc:
-            logger.error("alert_security_violation: notify admin %s failed: %s", admin_id, exc)
+    return title, message
 
 
 @shared_task(name='apps.ai.tasks.purge_pending_actions', ignore_result=True)

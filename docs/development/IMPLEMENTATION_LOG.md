@@ -954,3 +954,16 @@
 - **Tenant fixes:** `connect_to_agent` picks only the chat organization's own active, verified agents (was any agency's, or a freelancer) and refuses on the platform number; its lead is the organization's. `upsert_lead` no longer gives an unscoped lead to an organization. `request_handoff_for_phone(…, org=)` and `is_within_24h_window(phone, org_id)` look at the chat with that number only (client and resend pass it). `visible_sessions` hides platform-number chats from everyone but platform admins.
 - **Tests:** new `tests/test_platform_concierge.py` (19). Changed: `test_agent_handover` (confirm the org number, FBG‑070), `test_fbg_whatsapp` (handoff names the org), `test_whatsapp_resend` (window stub takes the org), `test_document_uploads` (dangerous PDF routed on an agency number), `test_sandbox_contacts` (org set directly; takeover removed).
 - **No migrations.**
+
+## 2026-12-10 — Session 50: frontend backend gaps FBG‑126…135 (ADR‑095)
+- **New files:** `tests/test_fbg_session50.py`.
+- **Auth:** `users/views.py` (`CsrfTokenView.throttle_classes = []`, FBG‑126).
+- **Verification:** `verification/views.py` (documents paged), `serializers.py` (`registration_number`, `issue_date`), `openapi.py` (FBG‑127).
+- **AI ops:** `ai/ops_views.py` (`limit`/`offset` declared, `available_suites`), `ai/ops_schema.py` (typed suites, failures, run request) (FBG‑128).
+- **Observability:** `observability/metrics_collector.py` (time‑scored samples, windowed percentiles, real DLQ, `get_reserved_tasks`), `views.py`, `openapi.py`, `middleware.py` (webhook latency) (FBG‑129).
+- **Reports:** `reports/views.py` (revenue `by_currency`, `my-stats` org scope, `interval` series), `reports/openapi.py` (revenue, generate inputs, typed performance reports, leaderboard period), `reports/performance.py` (`series`), `reports/bi_views.py` + `reports/analytics_engine.py` (leaderboard by membership and period), `agents/stats.py` (`compute_leaderboard` org/period filters) (FBG‑130, 135).
+- **Alerts:** `notifications/services.py` (`platform_admins`, `notify_platform_admins`), `ai/tasks.py`, `ai/guardrails.py`, `whatsapp/tasks.py`, `compliance/tasks.py`, `ai/token_governor.py`, `compliance/compliance_service.py` (FBG‑131).
+- **Listings:** `properties/views.py` + `openapi.py` (market trends by purpose/price type/currency, `purpose` filter) (FBG‑132).
+- **Audit:** `audit/views.py` (`AuditPdfDownloadView`, `_BenchmarkValues`), `urls.py`, `openapi.py` (FBG‑133).
+- **Tests changed:** `test_observability` (collector f/h, metrics keys).
+- **No migrations.**

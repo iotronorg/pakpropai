@@ -81,10 +81,13 @@ def _compute_response_time(lead_ids):
     return round(sum(gaps) / len(gaps), 1) if gaps else None
 
 
-def compute_leaderboard(agents_qs):
+def compute_leaderboard(agents_qs, *, organization=None, start=None, end=None):
     """
     Return agents ranked by conversion_rate desc. Accepts a pre-filtered queryset.
     Three queries total regardless of agent count.
+
+    FBG-135: ``organization`` counts only that organization's leads; ``start``/``end`` (aware datetimes,
+    end exclusive) only leads created in that window.
     """
     from apps.leads.models import Lead, LeadActivity
 
@@ -94,6 +97,12 @@ def compute_leaderboard(agents_qs):
         return []
 
     leads_qs     = Lead.objects.filter(assigned_agent_id__in=agent_ids)
+    if organization is not None:
+        leads_qs = leads_qs.filter(organization=organization)
+    if start is not None:
+        leads_qs = leads_qs.filter(created_at__gte=start)
+    if end is not None:
+        leads_qs = leads_qs.filter(created_at__lt=end)
     all_lead_ids = list(leads_qs.values_list('id', flat=True))
 
     total_by_agent = dict(

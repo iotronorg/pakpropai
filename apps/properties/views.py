@@ -874,6 +874,8 @@ class PropertyMarketTrendsView(APIView):
                 Q(pk__in=Property.objects.visible_to(None).values('pk')) | _manage_q(user))
         if city:
             qs = qs.filter(city__icontains=city)
+        if purpose := choice_param(request.query_params, 'purpose', Property.Purpose.values):   # FBG-132
+            qs = qs.filter(purpose=purpose)
 
         trunc_fn = TruncMonth if period == 'monthly' else TruncWeek
 
@@ -881,9 +883,10 @@ class PropertyMarketTrendsView(APIView):
             qs
             .annotate(period=trunc_fn('created_at', tzinfo=user_timezone(user)))
             .annotate(property_type=property_type_expression())
-            .values('period', 'city', 'property_type')
+            # FBG-132: sale and rent asking prices, and prices in different currencies, are never averaged together
+            .values('period', 'city', 'property_type', 'purpose', 'price_type', 'currency')
             .annotate(avg_price=Avg('price'), count=Count('id'))
-            .order_by('city', 'period')
+            .order_by('city', 'period', 'purpose', 'currency')
         )
 
         # Serialize datetime fields to ISO strings

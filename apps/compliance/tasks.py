@@ -39,16 +39,15 @@ def execute_rtbf_erasure(self, request_id: str):
             req.status = DataDeletionRequest.Status.FAILED
             req.save(update_fields=['status'])
             try:
-                from apps.notifications.models import Notification
-                from apps.core.permissions import primary_org
-                org = primary_org(req.user)
-                owner = org.owner if org else None
-                if owner:
-                    Notification.objects.create(
-                        user=owner,
-                        severity='CRITICAL',
-                        message=f'RTBF erasure failed permanently for request {request_id}: {exc}',
-                    )
+                # FBG-131: was Notification.objects.create(severity=…) — no such field, so it raised inside
+                # this except and nothing was written; and it went to the organization owner. Now the
+                # compliance admins (and super admins), opening privacy operations.
+                from apps.notifications.services import notify_platform_admins
+                notify_platform_admins(
+                    ('compliance_admin',), title='Erasure failed',
+                    message=f'Right-to-erasure request {request_id} failed permanently: {type(exc).__name__}.',
+                    event='compliance.erasure_failed', path='/admin/compliance/privacy',
+                    entity=('data_deletion_request', str(request_id)), send_email=True)
             except Exception:
                 logger.error("execute_rtbf_erasure: failed to send admin notification", exc_info=True)
         raise

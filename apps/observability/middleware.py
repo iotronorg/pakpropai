@@ -54,6 +54,8 @@ class OtelDjangoMiddleware:
 
             request._otel_span = span
             request._otel_ctx_token = token
+            request._otel_started = time.monotonic()
+            request._otel_view = view_name
         except Exception:
             logger.warning("OtelDjangoMiddleware.process_request failed", exc_info=True)
             request._otel_span = None
@@ -64,6 +66,15 @@ class OtelDjangoMiddleware:
             if span is None:
                 return
             span.set_attribute("http.status_code", response.status_code)
+
+            # FBG-129: the webhook's request time feeds the "whatsapp.webhook" percentiles
+            if getattr(request, "_otel_view", "") in ("wa-webhook", "whatsapp:wa-webhook"):
+                try:
+                    from apps.observability.metrics_collector import MetricsCollector
+                    MetricsCollector.record_latency(
+                        "whatsapp.webhook", (time.monotonic() - request._otel_started) * 1000)
+                except Exception:
+                    pass
 
             # Record 5xx errors for MetricsCollector
             if response.status_code >= 500:

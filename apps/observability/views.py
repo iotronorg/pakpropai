@@ -27,7 +27,8 @@ class ObservabilityMetricsView(APIView):
     def get(self, request):
         return Response({
             "error_distribution": MetricsCollector.get_error_distribution(),
-            "dlq_depth": MetricsCollector.get_dlq_depth(),
+            "dlq_depth": MetricsCollector.get_dlq_depth(),            # FBG-129: real dead-letter list
+            "reserved_tasks": MetricsCollector.get_reserved_tasks(),
             "p99_latencies": MetricsCollector.get_p99_latencies(),
             "active_connections": MetricsCollector.get_active_connections(),
             "as_of": now().isoformat(),
@@ -43,7 +44,7 @@ class TraceSearchView(APIView):
         from apps.core.query_params import int_param
         hours = int_param(request.query_params, "hours", 24, min_value=1, max_value=24 * 30)
         stats = MetricsCollector.get_percentiles(route, hours)
-        return Response({"route": route, **stats})
+        return Response({"route": route, "hours": hours, **stats})
 
 
 class OtelHealthView(APIView):

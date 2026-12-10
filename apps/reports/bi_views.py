@@ -88,7 +88,19 @@ class AgentSpeedLeaderboardView(APIView):
         from apps.core.query_params import int_param
         top_n = int_param(request.query_params, 'top_n', 10, min_value=1, max_value=50)
 
-        refresh = request.query_params.get('refresh') == '1'
+        q = request.query_params
+        if q.get('from') or q.get('to'):                                # FBG-135: a chosen period
+            from rest_framework import exceptions
+
+            from . import performance as P
+            from .analytics_engine import leaderboard_for_period
+            try:
+                p = P.period(org, q.get('from'), q.get('to'))
+            except P.PeriodInvalid as exc:
+                raise exceptions.ValidationError({'period': str(exc)}) from None
+            return Response(leaderboard_for_period(org, p.start, p.end, top_n))
+
+        refresh = q.get('refresh') == '1'
         if refresh:
             refresh_leaderboard(org)
 

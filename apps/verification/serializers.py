@@ -11,6 +11,7 @@ class DocumentScanSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'submitter_phone', 'document_type', 'owner_name',
             'cnic_number', 'property_address', 'area', 'authority',
+            'registration_number', 'issue_date',                                          # FBG-127: correctable
             'confidence', 'status', 'red_flag_count', 'red_flags',
             'whatsapp_summary', 'verification', 'created_at',
             'field_confidence', 'review_status', 'reviewed_fields', 'reviewed_at', 'review_note',

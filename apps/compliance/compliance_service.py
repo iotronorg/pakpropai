@@ -72,6 +72,8 @@ class ComplianceService:
                 Notification.objects.create(
                     user=owner,
                     title='AML Block — Deal Lock Cancelled',
+                    event='compliance.aml_blocked', organization=org,                 # FBG-131
+                    entity_type='escrow_deal', entity_id=str(deal.id),
                     message=(
                         f"Deal lock {deal.id} was automatically cancelled — AML screening blocked "
                         f"buyer {getattr(buyer_user, 'phone', 'unknown')}. "

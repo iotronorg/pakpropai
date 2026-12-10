@@ -107,3 +107,36 @@ def notify_user(
     except Exception as exc:
         logger.warning(f"notify_user failed for {getattr(user, 'phone', '?')}: {exc}")
         return False
+
+
+# ── FBG-131: alerts for platform staff ────────────────────────────────────────
+
+ALERT_LIMIT = 25
+
+
+def platform_admins(*roles: str):
+    """Active platform admins whose ``platform_role`` is ``super_admin`` or one of ``roles``. An admin account
+    with no platform role is a legacy full admin and is included (as ``core.permissions.platform_roles``)."""
+    from django.contrib.auth import get_user_model
+    from django.db.models import Q
+    return (get_user_model().objects.filter(role='admin', is_active=True)
+            .filter(Q(platform_role__in=('super_admin',) + roles) | Q(platform_role__isnull=True)
+                    | Q(platform_role=''))
+            .order_by('pk'))
+
+
+def notify_platform_admins(roles: tuple, *, title: str, message: str, event: str, path: str = '',
+                           entity: tuple | None = None, organization=None, send_whatsapp: bool = True,
+                           send_email: bool = False) -> int:
+    """Notify the platform admins of ``roles`` (see ``platform_admins``), at most ``ALERT_LIMIT``. Each row
+    carries ``event`` (the console localizes by it), ``path`` (what a click opens) and a title. Returns how
+    many were written; never raises."""
+    sent = 0
+    try:
+        for admin in platform_admins(*roles)[:ALERT_LIMIT]:
+            sent += bool(notify_user(admin, title=title, message=message, event=event, path=path, entity=entity,
+                                     organization=organization, send_whatsapp=send_whatsapp,
+                                     send_email=send_email))
+    except Exception:
+        logger.error('notify_platform_admins(%s) failed', event, exc_info=True)
+    return sent

@@ -133,6 +133,7 @@ class BillingAlertService:
             Notification.objects.create(
                 user=org.owner,
                 title='Token budget alert',
+                event='ai.budget_alert', path=f'/w/{org.id}/ai', organization=org,   # FBG-131
                 message=(
                     f'Your AI token budget is at {status.percent:.0f}% '
                     f'({status.used:,}/{status.limit:,} tokens). '

@@ -205,8 +205,11 @@ class DocumentScanListView(APIView):
         if review := request.query_params.get('review_status'):          # T-4070 review queue
             qs = qs.filter(review_status=review)
 
-        serializer = DocumentScanSerializer(qs, many=True)
-        return Response({'count': qs.count(), 'results': serializer.data})
+        from rest_framework.pagination import PageNumberPagination
+        page = PageNumberPagination()                                                  # FBG-127: paged, newest first
+        page.page_size_query_param, page.max_page_size = 'page_size', 100
+        rows = page.paginate_queryset(qs.order_by('-created_at', '-pk'), request, view=self)
+        return page.get_paginated_response(DocumentScanSerializer(rows, many=True).data)
 
 
 class DocumentScanDetailView(APIView):

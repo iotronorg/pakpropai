@@ -205,6 +205,12 @@ class AgentPersonalReportView(APIView):
 
         leads = Lead.objects.filter(assigned_agent=agent)
         props = Property.objects.filter(owner=request.user, is_active=True)
+        scoped_org = None
+        from apps.core.scope import membership_context, selector_given
+        if selector_given():                      # FBG-135: X-Organization-ID → that organization's figures only
+            scoped_org, _, _ = membership_context(request.user)
+            leads = leads.filter(organization=scoped_org) if scoped_org else leads.none()
+            props = props.filter(organization=scoped_org) if scoped_org else props.none()
 
         status_counts = dict(
             leads.values_list('status').annotate(c=Count('id')).values_list('status', 'c')
@@ -218,6 +224,7 @@ class AgentPersonalReportView(APIView):
         lead_ids = list(leads.values_list('id', flat=True))
 
         result = {
+            'organization_id':         str(scoped_org.pk) if scoped_org else None,
             'total_leads':             len(lead_ids),
             'closed_leads':            leads.filter(routing_state=Lead.RoutingState.CLOSED).count(),
             'hot_leads':               leads.filter(score__gte=70).count(),
@@ -440,8 +447,21 @@ class RevenueReportView(APIView):
                               .values_list('gateway', 'c')
         )
 
+        # FBG-130: amounts in different currencies are never added together — one entry per currency.
+        def _per_currency(qs, field, with_avg):
+            agg = {'total': Sum(field), 'count': Count('id')}
+            if with_avg:
+                agg['avg'] = Avg(field)
+            out = {}
+            for row in qs.values('currency').annotate(**agg).order_by('currency'):
+                out[row['currency']] = {'total': int(row['total'] or 0), 'count': row['count'],
+                                        **({'avg': int(row['avg'] or 0)} if with_avg else {})}
+            return out
+
         result = {
             'deals': {
+                'by_currency':        _per_currency(deals.filter(status__in=['locked', 'released']),
+                                                    'token_amount', True),
                 'total':              deals.count(),
                 'locked':             deals.filter(status='locked').count(),
                 'released':           deals.filter(status='released').count(),
@@ -453,6 +473,7 @@ class RevenueReportView(APIView):
                 'by_channel':         by_channel,
             },
             'payments': {
+                'by_currency':            _per_currency(completed_payments, 'amount', False),
                 'total_completed_amount': total_payments_amount,
                 'by_gateway':             payments_by_gateway,
             },
@@ -588,8 +609,10 @@ class AgentPerformanceView(APIView):
         parameters=[OpenApiParameter('from', str, description='First local day, YYYY-MM-DD (default: 29 days before "to")'),
                     OpenApiParameter('to', str, description='Last local day, YYYY-MM-DD (default: today)'),
                     OpenApiParameter('agent', int, description='One agent (managers only)'),
-                    OpenApiParameter('organization', str, description='Platform admins only')],
-        responses={200: OpenApiResponse(description='Per-agent enquiries, viewings and leads, with totals'),
+                    OpenApiParameter('organization', str, description='Platform admins only'),
+                    OpenApiParameter('interval', str, enum=['day', 'week', 'month'],
+                                     description='Adds `series`: one row per bucket of the period')],
+        responses={200: API.agent_performance,                          # FBG-135: typed
                    400: OpenApiResponse(description='Invalid period'), 403: OpenApiResponse(description='Not a manager or agent')})
     def get(self, request):
         from rest_framework import exceptions
@@ -620,7 +643,13 @@ class AgentPerformanceView(APIView):
             period = P.period(org, q.get('from'), q.get('to'))
         except P.PeriodInvalid as exc:
             raise exceptions.ValidationError({'period': str(exc)}) from None
-        return Response(P.report(org, period, agents))
+        interval = q.get('interval')
+        if interval and interval not in P.INTERVALS:
+            raise exceptions.ValidationError({'interval': f'One of {", ".join(P.INTERVALS)}.'})
+        out = P.report(org, period, agents)
+        if interval:                                                    # FBG-135: trend of the chosen period
+            out['interval'], out['series'] = interval, P.series(org, period, agents, interval)
+        return Response(out)
 
 
 class ListingPerformanceView(APIView):
@@ -643,7 +672,7 @@ class ListingPerformanceView(APIView):
                     OpenApiParameter('sort', str, enum=['impressions', 'detail_views', 'saves', 'enquiries']),
                     OpenApiParameter('limit', int, description='1–200, default 50'),
                     OpenApiParameter('offset', int)],
-        responses={200: OpenApiResponse(description='Per-listing counts and rates, with totals'),
+        responses={200: API.listing_performance,                        # FBG-135: typed
                    400: OpenApiResponse(description='Invalid parameter'),
                    404: OpenApiResponse(description='Listing not found or not yours')})
     def get(self, request):

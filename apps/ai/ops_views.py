@@ -154,15 +154,18 @@ class ToolListView(_OpsView):
 
 class EvalRunListView(_OpsView):
     @extend_schema(operation_id='ai_ops_evals_list', responses={200: SCHEMA.eval_runs},
+                   parameters=[OpenApiParameter('limit', int, description='1–100, default 20'),   # FBG-128
+                               OpenApiParameter('offset', int, description='Default 0')],
                    description='Eval runs, newest first')
     def get(self, request):
+        from .evals import offline
         from .models import AIEvalRun
         limit, offset = limit_offset(request.query_params, default=20, maximum=100)
         qs = AIEvalRun.objects.all()
-        return Response({'count': qs.count(),
+        return Response({'count': qs.count(), 'available_suites': list(offline.SUITES),
                          'results': [ops.eval_run(r) for r in qs[offset:offset + limit]]})
 
-    @extend_schema(request=OpenApiTypes.OBJECT, responses={
+    @extend_schema(request=SCHEMA.eval_run_request, responses={
         201: SCHEMA.eval_run,
         400: OpenApiResponse(description='Unknown suite or a live run asked for')})
     def post(self, request):

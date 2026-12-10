@@ -436,6 +436,7 @@ def check_whatsapp_token_health():
             message=(f'The WhatsApp token of {len(bad)} organization(s) is invalid or expired: '
                      f'{", ".join(sorted(bad)[:20])}. Their WhatsApp numbers cannot send. '
                      'Runbook: docs/runbooks/whatsapp-token-expiry.md'),
+            path='/admin/organizations',
         )
     return result
 
@@ -499,18 +500,11 @@ def revert_orphaned_agent_sessions() -> int:
     return reverted
 
 
-def _alert_admins(title: str, message: str):
-    try:
-        from django.contrib.auth import get_user_model
-        from apps.notifications.services import notify_user
-        User = get_user_model()
-        for admin in User.objects.filter(role='admin', is_active=True):
-            try:
-                notify_user(admin, title=title, message=message, send_email=True, event='ops.alert')
-            except Exception as exc:
-                logger.warning("_alert_admins: could not notify admin %s: %s", admin.pk, exc)
-    except Exception as exc:
-        logger.error("_alert_admins: %s", exc)
+def _alert_admins(title: str, message: str, path: str = '/admin/system/config'):
+    """FBG-131: super and ops admins, opening the WhatsApp settings of the platform config."""
+    from apps.notifications.services import notify_platform_admins
+    notify_platform_admins(('ops_admin',), title=title, message=message, event='ops.alert', path=path,
+                           send_email=True)
 
 
 # ── Meta Graph API profile sync ─────────────────────────────────────────────────

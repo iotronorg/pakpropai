@@ -65,11 +65,25 @@ tools = inline_serializer('AIOpsToolList', {**_PERIOD, 'results': inline_seriali
 _EVAL = {'id': s.UUIDField(), 'kind': s.CharField(), 'passed': s.BooleanField(), 'total': s.IntegerField(),
          'failed': s.IntegerField(), 'app_version': s.CharField(), 'duration_ms': s.IntegerField(),
          'created_at': s.DateTimeField(), 'started_by': s.CharField(allow_null=True)}
-eval_runs = inline_serializer('AIOpsEvalRunList', {'count': s.IntegerField(), 'results': inline_serializer(
+eval_runs = inline_serializer('AIOpsEvalRunList', {                                 # FBG-128: known suites
+    'count': s.IntegerField(),
+    'available_suites': s.ListField(child=s.CharField(), help_text='Suite names a run can ask for'),
+    'results': inline_serializer(
     'AIOpsEvalRun', {**_EVAL, 'suites': inline_serializer('AIOpsEvalSuite', {
         'suite': s.CharField(), 'total': s.IntegerField(), 'passed': s.IntegerField()}, many=True)}, many=True)})
-eval_run = inline_serializer('AIOpsEvalRunDetail', {**_EVAL, 'suites': s.ListField(
-    child=s.DictField(), help_text='Per suite: suite, total, passed, by_language, failures (at most 20)')})
+eval_run = inline_serializer('AIOpsEvalRunDetail', {**_EVAL, 'suites': inline_serializer(  # FBG-128: typed
+    'AIOpsEvalSuiteDetail', {
+        'suite': s.CharField(), 'total': s.IntegerField(), 'passed': s.IntegerField(),
+        'by_language': s.DictField(child=inline_serializer('AIOpsEvalLanguage', {
+            'passed': s.IntegerField(), 'total': s.IntegerField()}), help_text='Language code → counts'),
+        'failures': inline_serializer('AIOpsEvalFailure', {
+            'id': s.CharField(), 'lang': s.CharField(allow_null=True),
+            'expected': s.JSONField(), 'got': s.JSONField()}, many=True, help_text='At most 20'),
+    }, many=True)})
+eval_run_request = inline_serializer('AIOpsEvalRunStart', {
+    'suites': s.ListField(child=s.CharField(), required=False,
+                          help_text='Suite names (see `available_suites`); absent: every suite'),
+    'live': s.BooleanField(required=False, help_text='Refused: live runs use `run_ai_evals --live`')})
 
 class AIOpsTraceSerializer(s.Serializer):
     """One turn (``ops.trace``): no person, no message text."""

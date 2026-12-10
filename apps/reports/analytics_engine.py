@@ -120,14 +120,27 @@ def compute_wa_token_usage(org):
 
 # ── Agent speed leaderboard ────────────────────────────────────────────────────
 
+def _board_agents(org):
+    """Active agents who are active members of ``org`` (as ``performance.agents_of``; was ``Agent.organization``)."""
+    from apps.reports.performance import agents_of
+    return agents_of(org).filter(is_active=True)
+
+
+def leaderboard_for_period(org, start, end, top_n: int = 10):
+    """FBG-135: the ranking over the org's leads created in [start, end); computed, never cached."""
+    from apps.agents.stats import compute_leaderboard
+    rows = compute_leaderboard(_board_agents(org), organization=org, start=start, end=end)
+    rows.sort(key=lambda r: (r['avg_response_time_hours'] is None, r['avg_response_time_hours'] or 0))
+    return [{'rank': i + 1, 'agent_id': r['agent_id'], 'name': r['name'],
+             'avg_response_time_hours': r['avg_response_time_hours'], 'closed_deals': r['closed_deals'],
+             'rating': r['rating']} for i, r in enumerate(rows[:top_n])]
+
+
 def _rebuild_leaderboard(org):
     """Compute leaderboard from DB and write to Redis sorted set."""
     from apps.agents.stats import compute_leaderboard
-    from apps.agents.models import Agent
 
-    rows = compute_leaderboard(
-        Agent.objects.filter(organization=org, is_active=True)
-    )
+    rows = compute_leaderboard(_board_agents(org), organization=org)     # FBG-135: membership, org's leads
 
     key = _LB_KEY.format(org_id=org.id)
     try:
@@ -155,13 +168,8 @@ def get_agent_speed_leaderboard(org, top_n: int = 10):
         r = _redis()
         entries = r.zrange(key, 0, top_n - 1, withscores=True)
         if entries:
-            from apps.agents.models import Agent
             id_to_score = {int(aid): scr for aid, scr in entries}
-            agents = list(
-                Agent.objects.filter(
-                    id__in=id_to_score.keys(), is_active=True
-                ).select_related('user')
-            )
+            agents = list(_board_agents(org).filter(id__in=id_to_score.keys()))   # FBG-135: still members
             agents.sort(key=lambda a: id_to_score.get(a.id, 9999.0))
             rows = []
             for i, agent in enumerate(agents):

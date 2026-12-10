@@ -675,16 +675,13 @@ def _alert_admins_async(
     except Exception as exc:
         logger.warning("Guardrail async alert failed (%s) — attempting sync fallback", exc)
         try:
-            from django.contrib.auth import get_user_model
-            from apps.notifications.services import notify_user
-            User = get_user_model()
-            title   = f"\U0001f6a8 Security Alert: {violation_type.replace('_', ' ').title()}"
-            message = (
-                f"\U0001f6a8 *Guardrail blocked a {violation_type} attempt.*\n\n"
-                f"Phone: `{phone or 'unknown'}`  |  Org: `{organization_id or 'none'}`"
-            )
-            for admin in User.objects.filter(role='admin', is_active=True)[:5]:
-                notify_user(admin, title=title, message=message)
+            from apps.ai.tasks import SECURITY_ALERT_PATH, SECURITY_ALERT_ROLES, security_alert_text
+            from apps.notifications.services import notify_platform_admins
+            title, message = security_alert_text(phone or '', str(organization_id or ''), violation_type)
+            notify_platform_admins(                                     # FBG-131: same recipients and target
+                SECURITY_ALERT_ROLES, title=title, message=message, event='security.guardrail_violation',
+                path=SECURITY_ALERT_PATH,
+                entity=('organization', str(organization_id)) if organization_id else None)
         except Exception as inner:
             logger.error("Guardrail admin notify sync fallback failed: %s", inner)
 

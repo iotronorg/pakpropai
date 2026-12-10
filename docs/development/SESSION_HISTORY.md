@@ -860,3 +860,13 @@
 1. `git status`: session 49 is uncommitted on top of `14b6d73`. **Do not commit.** New: `apps/ai/ops_schema.py`, `apps/compliance/migrations/0007_screening_review.py`, `tests/test_fbg_session49.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session-48 and session-49 contracts.
 3. Owner: GO_LIVE_CHECKLIST §87, §86, §85.
+
+## 2026-12-10 — Session 50: frontend backend gaps (FBG‑126…135)
+- **Objective:** close the gaps that frontend sessions 45–51 added (ADR‑095). No owner decision was needed (all additive except FBG‑127 paging).
+- **Completed:** FBG‑126…133, 135. FBG‑134 was already committed (`388a01e`); the register now says so. Frontend docs updated (gap register 1.25, API map "Contracts shipped in backend session 50", KI‑FE statuses, changelog).
+- **Found:** nothing in production called `MetricsCollector.record_latency`, so observability percentiles were always 0; the webhook now records its request time. The erasure‑failed alert had never been written (`severity=` is not a `Notification` field).
+- **Tests:** new `tests/test_fbg_session50.py` (20); `tests/test_observability.py` updated (collector). Full run **3209 passed, 1 skipped, 0 failed** (484 subtests). No migrations. **Not committed.**
+
+### Handoff → session 51
+1. `git status`: session 50 is uncommitted on top of `b3d82ae`. **Do not commit** unless the owner asks. New: `tests/test_fbg_session50.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session‑50 contracts. Other tracked routes (`celery.process_whatsapp`, …) still record no latency.

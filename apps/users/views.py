@@ -430,6 +430,8 @@ class CsrfTokenView(APIView):
     """
     permission_classes = [AllowAny]
     authentication_classes = []  # no auth so CSRF middleware can set the cookie freely
+    throttle_classes = []        # FBG-126: reads nothing, writes only the cookie; an office behind one address
+                                 # must never be left without it (was the 30/min anonymous limit)
 
     @API.csrf
     def get(self, request):

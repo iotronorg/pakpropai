@@ -106,15 +106,21 @@ class ObservabilityHubTenantAttrTest(TestCase):
 # ── f. MetricsCollector.record_latency writes to Redis ────────────────────────
 
 class MetricsCollectorLatencyTest(TestCase):
-    def test_f_record_latency_calls_zadd(self):
+    def test_f_record_latency_scores_by_time_and_trims(self):
         from apps.observability.metrics_collector import MetricsCollector
 
         mock_r = MagicMock()
         with patch("apps.observability.metrics_collector._redis", return_value=mock_r):
             MetricsCollector.record_latency("whatsapp.webhook", 123.4)
 
-        mock_r.zadd.assert_called_once()
-        mock_r.expire.assert_called_once()
+        pipe = mock_r.pipeline.return_value
+        pipe.zadd.assert_called_once()
+        (member, score), = pipe.zadd.call_args[0][1].items()
+        self.assertEqual(member.split(":")[1], "123.4")
+        self.assertLess(score, 10**11)                       # a unix time, not ts * 100000 + duration
+        pipe.zremrangebyscore.assert_called_once()
+        pipe.expire.assert_called_once()
+        pipe.execute.assert_called_once()
 
 
 # ── g. MetricsCollector.record_error increments HSET ─────────────────────────
@@ -135,22 +141,39 @@ class MetricsCollectorErrorTest(TestCase):
 # ── h. MetricsCollector.get_percentiles parses score correctly ────────────────
 
 class MetricsCollectorPercentilesTest(TestCase):
-    def test_h_get_percentiles_extracts_duration_from_score(self):
+    """FBG-129: percentiles over durations in the window, not over arrival order."""
+
+    def test_h_percentiles_are_over_durations(self):
         import time
         from apps.observability.metrics_collector import MetricsCollector
 
-        expected_ms = 250.0
-        score = int(time.time()) * 100_000 + expected_ms
-
+        now = time.time()
+        # Arrival order: slow samples first, fast ones last — the old code returned the latest sample.
+        durations = [900.0, 800.0] + [10.0] * 98
+        members = [f"{now - 100 + i}:{d}:ab".encode() for i, d in enumerate(durations)]
         mock_r = MagicMock()
-        mock_r.zcard.return_value = 10
-        mock_r.zrange.return_value = [(b"key", score)]
+        mock_r.zrangebyscore.return_value = members
 
         with patch("apps.observability.metrics_collector._redis", return_value=mock_r):
-            result = MetricsCollector.get_percentiles("whatsapp.webhook")
+            result = MetricsCollector.get_percentiles("whatsapp.webhook", hours=2)
 
-        self.assertAlmostEqual(result["p50_ms"], expected_ms, places=1)
-        self.assertEqual(result["sample_count"], 10)
+        self.assertEqual(result["sample_count"], 100)
+        self.assertEqual(result["p50_ms"], 10.0)
+        self.assertEqual(result["p99_ms"], 800.0)
+        since = mock_r.zrangebyscore.call_args[0][1]
+        self.assertAlmostEqual(since, now - 2 * 3600, delta=5)  # `hours` is honoured
+
+    def test_h2_long_durations_survive(self):
+        from apps.observability.metrics_collector import MetricsCollector
+        mock_r = MagicMock()
+        mock_r.zrangebyscore.return_value = [b"1:250000.0:aa"]
+        with patch("apps.observability.metrics_collector._redis", return_value=mock_r):
+            self.assertEqual(MetricsCollector.get_percentiles("x")["p99_ms"], 250000.0)
+
+    def test_h3_dlq_depth_counts_dead_letters(self):
+        from apps.observability.metrics_collector import MetricsCollector
+        with patch("apps.whatsapp.inbound_resilience.dead_letter_count", return_value=7):
+            self.assertEqual(MetricsCollector.get_dlq_depth(), 7)
 
 
 # ── i. OtelDjangoMiddleware attaches span on request ─────────────────────────
@@ -345,12 +368,14 @@ class ObservabilityMetricsViewPermissionTest(TestCase):
         self.client.force_authenticate(self.admin)
         active = {"websocket": 0, "celery_workers": 0, "redis": 0, "postgres": 0}
         with patch("apps.observability.views.MetricsCollector.get_error_distribution", return_value={}):
-            with patch("apps.observability.views.MetricsCollector.get_dlq_depth", return_value=0):
+            with patch("apps.observability.views.MetricsCollector.get_dlq_depth", return_value=0), \
+                    patch("apps.observability.views.MetricsCollector.get_reserved_tasks", return_value=0):
                 with patch("apps.observability.views.MetricsCollector.get_p99_latencies", return_value={}):
                     with patch("apps.observability.views.MetricsCollector.get_active_connections", return_value=active):
                         resp = self.client.get("/api/v1/observability/metrics/")
         self.assertEqual(resp.status_code, 200)
-        for key in ("error_distribution", "dlq_depth", "p99_latencies", "active_connections", "as_of"):
+        for key in ("error_distribution", "dlq_depth", "reserved_tasks", "p99_latencies", "active_connections",
+                    "as_of"):
             self.assertIn(key, resp.data)
 
 

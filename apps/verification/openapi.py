@@ -51,8 +51,15 @@ review = extend_schema(
         'status': serializers.ChoiceField(['passed', 'failed', 'disputed']),
         'notes': serializers.CharField(required=False)}),
     responses={200: VerificationSerializer, 400: ERROR, 404: ERROR})
-scans = extend_schema(operation_id='verification_documents_list', parameters=[OpenApiParameter(n, str) for n in ('verification', 'document_type', 'status')],
-                      responses={200: page_of('DocumentScanPage', DocumentScanSerializer(many=True)), **DENIED})
+scans = extend_schema(                                                           # FBG-127: paged, review_status
+    operation_id='verification_documents_list',
+    parameters=[*(OpenApiParameter(n, str) for n in ('verification', 'document_type', 'status')),
+                OpenApiParameter('review_status', str, description='Review queue state (T-4070)'),
+                OpenApiParameter('page', int), OpenApiParameter('page_size', int, description='1–100, default 20')],
+    responses={200: inline_serializer('DocumentScanPage', {
+        'count': serializers.IntegerField(), 'next': serializers.URLField(allow_null=True),
+        'previous': serializers.URLField(allow_null=True), 'results': DocumentScanSerializer(many=True)}),
+        **DENIED})
 scan_detail = extend_schema(responses={200: DocumentScanSerializer, 403: ERROR, 404: ERROR})
 link_scan = extend_schema(request=None, responses={200: VerificationSerializer, 404: ERROR})
 fraud_stats = extend_schema(responses={200: inline_serializer('FraudStats', {

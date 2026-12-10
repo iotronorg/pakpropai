@@ -1,6 +1,6 @@
-from django.http import Http404, HttpResponseForbidden, HttpResponseRedirect
+from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -40,15 +40,51 @@ class AuditListView(APIView):
         } for a in qs])
 
 
-def download_pdf(request, audit_id):
-    if not request.user.is_authenticated:
-        return HttpResponseForbidden("Authentication required.")
-    audit = get_object_or_404(PropertyAudit, id=audit_id)
-    if audit.user != request.user and getattr(request.user, 'role', '') != 'admin':
-        return HttpResponseForbidden("Not authorized.")
-    if not audit.pdf_file:
-        raise Http404
-    return HttpResponseRedirect(audit.pdf_file.url)
+class AuditPdfDownloadView(APIView):
+    """GET /audit/download/<id>/ — redirect to the audit's PDF (FBG-133: the API's own sign-in, cookies included).
+
+    The audit's own user or an admin. Was a plain Django view that saw only Django sessions, so the app's
+    cookie sign-in got 403.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @API.download
+    def get(self, request, audit_id):
+        audit = PropertyAudit.objects.filter(id=audit_id).first()
+        if audit is None:
+            raise ApiError('Audit not found.', 'audit.not_found', 404)
+        if audit.user_id != request.user.pk and getattr(request.user, 'role', '') != 'admin':
+            raise ApiError('Not authorized.', 'audit.not_authorized', 403)
+        if not audit.pdf_file:
+            raise ApiError('This audit has no PDF.', 'audit.no_pdf', 404)
+        return HttpResponseRedirect(audit.pdf_file.url)
+
+
+
+class _BenchmarkValues(serializers.Serializer):
+    """FBG-133: the values a benchmark may hold; checked on create and on the merged row of an update."""
+    price_per_unit_min = serializers.IntegerField(min_value=0)
+    price_per_unit_max = serializers.IntegerField(min_value=0)
+    size_unit = serializers.ChoiceField(AuditBenchmark.SizeUnit.choices)
+    currency = serializers.RegexField(r'^[A-Za-z]{3}$', error_messages={'invalid': 'A three-letter ISO 4217 code.'})
+    yield_pct = serializers.FloatField(min_value=0, max_value=100)
+    appr_pct = serializers.FloatField(min_value=-100, max_value=100)
+    liq_months = serializers.IntegerField(min_value=0, max_value=600)
+    approved = serializers.BooleanField(allow_null=True)
+    is_active = serializers.BooleanField()
+
+    def validate(self, attrs):
+        if attrs['price_per_unit_min'] > attrs['price_per_unit_max']:
+            raise serializers.ValidationError(
+                {'price_per_unit_max': 'Must be at least price_per_unit_min.'})
+        attrs['currency'] = attrs['currency'].upper()
+        return attrs
+
+
+def _checked(values: dict) -> dict:
+    v = _BenchmarkValues(data=values)
+    v.is_valid(raise_exception=True)
+    return v.validated_data
 
 
 def _serialize_benchmark(b):
@@ -95,6 +131,11 @@ class BenchmarkListView(APIView):
 
         from apps.markets.services import country_or_default, currency_for_country
         country = country_or_default(str(data.get('country') or ''))
+        values = _checked({
+            **{f: data[f] for f in required if f not in ('city', 'location_key')},
+            'size_unit': data.get('size_unit') or AuditBenchmark.SizeUnit.MARLA,
+            'currency': str(data.get('currency') or currency_for_country(country)),
+            'approved': data.get('approved'), 'is_active': data.get('is_active', True)})
         if AuditBenchmark.objects.filter(
             country=country,
             city=data['city'].lower().strip(),
@@ -106,15 +147,7 @@ class BenchmarkListView(APIView):
             country=country,
             city=data['city'].lower().strip(),
             location_key=data['location_key'].lower().strip(),
-            price_per_unit_min=data['price_per_unit_min'],
-            price_per_unit_max=data['price_per_unit_max'],
-            size_unit=data.get('size_unit', 'marla'),
-            currency=str(data.get('currency') or currency_for_country(country)).upper(),
-            yield_pct=data['yield_pct'],
-            appr_pct=data['appr_pct'],
-            liq_months=data['liq_months'],
-            approved=data.get('approved'),
-            is_active=data.get('is_active', True),
+            **values,
             updated_by=request.user,
         )
         return Response(_serialize_benchmark(b), status=status.HTTP_201_CREATED)
@@ -133,9 +166,10 @@ class BenchmarkDetailView(APIView):
     @API.benchmark_update
     def patch(self, request, benchmark_id):
         b = get_object_or_404(AuditBenchmark, id=benchmark_id)
-        for field in self._UPDATABLE:
-            if field in request.data:
-                setattr(b, field, request.data[field])
+        merged = {f: getattr(b, f) for f in self._UPDATABLE}
+        merged.update({f: request.data[f] for f in self._UPDATABLE if f in request.data})
+        for field, value in _checked(merged).items():                     # FBG-133: whole row checked
+            setattr(b, field, value)
         b.updated_by = request.user
         b.save()
         return Response(_serialize_benchmark(b))

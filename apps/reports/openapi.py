@@ -29,7 +29,15 @@ REPORT = {
 generate = extend_schema(
     request=inline_serializer('ReportGenerateRequest', {
         'report_type': s.CharField(), 'property_id': s.UUIDField(required=False,
-                                                                 help_text='Required for property_analysis')},
+                                                                 help_text='Required for property_analysis'),
+        # FBG-130: the inputs the report builders read (stored as the report's input)
+        'monthly_income': s.IntegerField(required=False, min_value=0, help_text='loan_eligibility'),
+        'existing_emis': s.IntegerField(required=False, min_value=0, help_text='loan_eligibility'),
+        'property_value': s.IntegerField(required=False, min_value=0,
+                                         help_text='loan_eligibility, tax_advisory; default: the property price'),
+        'ownership_type': s.ChoiceField(['filer', 'non_filer'], required=False, help_text='tax_advisory'),
+        'holding_years': s.IntegerField(required=False, min_value=0, help_text='tax_advisory'),
+        'purchase_price': s.IntegerField(required=False, min_value=0, help_text='tax_advisory (capital gains)')},
         help_text='Other keys are passed to the report as its input'),
     responses={202: inline_serializer('ReportQueued', {
         'id': s.UUIDField(), 'report_type': s.CharField(), 'status': s.CharField(), 'created_at': s.DateTimeField()}),
@@ -40,9 +48,12 @@ download = extend_schema(responses={302: OpenApiResponse(description='Redirect t
 mine = extend_schema(responses=inline_serializer('ReportHistoryItem', {**REPORT}, many=True),
                      description='The 50 most recent.')
 my_stats = extend_schema(parameters=[PERIOD], responses={200: inline_serializer('AgentPersonalStats', {
+    'organization_id': s.UUIDField(allow_null=True, help_text='FBG-135: with X-Organization-ID, leads and listings '
+                                   'count only that organization; null: every organization'),
     'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(), 'hot_leads': s.IntegerField(),
     'avg_score': s.FloatField(), 'by_status': counts(), 'by_source': counts(), 'total_listings': s.IntegerField(),
-    'closed_deals': s.IntegerField(), 'rating': s.FloatField(), 'is_verified': s.BooleanField(),
+    'closed_deals': s.IntegerField(help_text='Agent profile, every organization'),
+    'rating': s.FloatField(help_text='Agent profile, every organization'), 'is_verified': s.BooleanField(),
     'avg_response_time_hours': s.FloatField(allow_null=True), 'trend': trend('AgentStatsTrend', required=False)}),
     404: ERROR})
 leads = extend_schema(parameters=[PERIOD], responses=inline_serializer('LeadReport', {
@@ -62,13 +73,21 @@ deals = extend_schema(responses=inline_serializer('DealReport', {
     'total_locks': s.IntegerField(), 'completed': s.IntegerField(), 'expired': s.IntegerField(),
     'disputed': s.IntegerField(), 'avg_confirm_hours': s.FloatField(allow_null=True), 'by_status': counts(),
     'by_gateway': counts()}))
+_MIXED = 'Sum over every currency without conversion — use `by_currency`'
 revenue = extend_schema(parameters=[PERIOD], responses=inline_serializer('RevenueReport', {
     'deals': inline_serializer('RevenueDeals', {
-        **{n: s.IntegerField() for n in ('total', 'locked', 'released', 'expired', 'cancelled', 'total_token_amount',
-                                         'avg_token_amount')},
+        'by_currency': s.DictField(child=inline_serializer('RevenueDealsCurrency', {         # FBG-130
+            'total': s.IntegerField(), 'avg': s.IntegerField(), 'count': s.IntegerField()}),
+            help_text='ISO 4217 code → token amounts of locked and released deals'),
+        **{n: s.IntegerField() for n in ('total', 'locked', 'released', 'expired', 'cancelled')},
+        'total_token_amount': s.IntegerField(help_text=_MIXED),
+        'avg_token_amount': s.IntegerField(help_text=_MIXED),
         'by_gateway': counts(), 'by_channel': counts(), 'trend': trend('RevenueDealsTrend', required=False)}),
     'payments': inline_serializer('RevenuePayments', {
-        'total_completed_amount': s.IntegerField(), 'by_gateway': counts(),
+        'by_currency': s.DictField(child=inline_serializer('RevenuePaymentsCurrency', {
+            'total': s.IntegerField(), 'count': s.IntegerField()}),
+            help_text='ISO 4217 code → completed payments'),
+        'total_completed_amount': s.IntegerField(help_text=_MIXED), 'by_gateway': counts(),
         'trend': trend('RevenuePaymentsTrend', required=False)})}))
 bot = extend_schema(parameters=[PERIOD], responses=inline_serializer('BotReport', {
     **{n: s.IntegerField() for n in ('total_messages', 'inbound', 'outbound', 'total_sessions', 'active_users_7d',
@@ -99,9 +118,76 @@ wa_tokens = extend_schema(parameters=[BI_ORG], responses={200: inline_serializer
     **BI_REFUSED}, description='The last six months.')
 speed_leaderboard = extend_schema(
     parameters=[BI_ORG, OpenApiParameter('top_n', int, description='1–50, default 10'),
-                OpenApiParameter('refresh', str, enum=['1'], description='Recompute instead of the cached ranking')],
+                OpenApiParameter('refresh', str, enum=['1'], description='Recompute instead of the cached ranking'),
+                OpenApiParameter('from', str, description='FBG-135: first local day, YYYY-MM-DD; with `to`, '
+                                                          'ranks over leads created in the period (not cached)'),
+                OpenApiParameter('to', str, description='Last local day, YYYY-MM-DD (default: today)')],
     responses={200: inline_serializer('AgentSpeedRow', {
         'rank': s.IntegerField(), 'agent_id': s.IntegerField(), 'name': s.CharField(),
         'avg_response_time_hours': s.FloatField(allow_null=True), 'closed_deals': s.IntegerField(),
         'rating': s.FloatField()}, many=True), **BI_REFUSED},
-    description='Agents ranked by response speed.')
+    description='Active members of the organization ranked by response speed over its leads (all time unless '
+                '`from`/`to` are given).')
+
+
+# ── FBG-135: typed answers of the performance reports (``performance.report``, ``listing_performance.report``) ──
+
+def _perf_enquiries(name):
+    return inline_serializer(name, {
+        'received': s.IntegerField(), 'answered': s.IntegerField(), 'unanswered': s.IntegerField(),
+        'median_first_reply_minutes': s.FloatField(allow_null=True),
+        'answered_within_1h_pct': s.FloatField(allow_null=True)})
+
+
+def _perf_viewings(name):
+    return inline_serializer(name, {
+        **{n: s.IntegerField() for n in ('scheduled', 'completed', 'no_show', 'cancelled', 'feedback_count')},
+        'no_show_pct': s.FloatField(allow_null=True), 'feedback_avg': s.FloatField(allow_null=True)})
+
+
+def _perf_leads(name):
+    return inline_serializer(name, {
+        'assigned': s.IntegerField(), 'qualified': s.IntegerField(), 'closed': s.IntegerField(),
+        'conversion_pct': s.FloatField(allow_null=True)})
+
+
+agent_performance = inline_serializer('AgentPerformanceReport', {
+    'organization': s.UUIDField(), 'from': s.DateField(), 'to': s.DateField(),
+    'timezone': s.CharField(help_text='IANA zone the local days are in'),
+    'agents': inline_serializer('AgentPerformanceRow', {
+        'agent_id': s.IntegerField(), 'name': s.CharField(),
+        'enquiries': _perf_enquiries('AgentPerformanceEnquiries'),
+        'viewings': _perf_viewings('AgentPerformanceViewings'),
+        'leads': _perf_leads('AgentPerformanceLeads')}, many=True),
+    'totals': inline_serializer('AgentPerformanceTotals', {
+        'enquiries': _perf_enquiries('AgentPerformanceTotalEnquiries'),
+        'viewings': _perf_viewings('AgentPerformanceTotalViewings'),
+        'leads': _perf_leads('AgentPerformanceTotalLeads')}, help_text='Over the rows shown'),
+    'interval': s.ChoiceField(['day', 'week', 'month'], required=False),
+    'series': inline_serializer('AgentPerformancePoint', {
+        'period': s.DateField(help_text='First local day of the bucket (weeks start Monday); the first and '
+                                        'last buckets may be cut by `from`/`to`'),
+        **{n: s.IntegerField() for n in ('enquiries', 'viewings_scheduled', 'viewings_completed',
+                                         'leads_assigned', 'leads_closed')}},
+        many=True, required=False, help_text='With `interval`: every bucket of the period, zeros included'),
+})
+
+_LISTING_COUNTS = ('impressions', 'detail_views', 'saves', 'enquiries')
+
+
+def _listing_rates():
+    return {**{n: s.IntegerField() for n in _LISTING_COUNTS},
+            **{n: s.FloatField(allow_null=True) for n in ('view_rate_pct', 'save_rate_pct', 'enquiry_rate_pct')}}
+
+
+listing_performance = inline_serializer('ListingPerformanceReport', {
+    'from': s.DateField(), 'to': s.DateField(), 'timezone': s.CharField(),
+    'count': s.IntegerField(), 'limit': s.IntegerField(), 'offset': s.IntegerField(), 'sort': s.CharField(),
+    'listings': inline_serializer('ListingPerformanceRow', {
+        'listing_id': s.UUIDField(), 'ref_no': s.CharField(allow_blank=True), 'title': s.CharField(),
+        'status': s.CharField(), **_listing_rates()}, many=True),
+    'totals': inline_serializer('ListingPerformanceTotals', _listing_rates()),
+    'daily': inline_serializer('ListingPerformanceDay', {
+        'day': s.DateField(), **{n: s.IntegerField() for n in _LISTING_COUNTS}},
+        many=True, required=False, help_text='With `listing`: one row per local day'),
+})

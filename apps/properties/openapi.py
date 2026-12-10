@@ -22,9 +22,13 @@ def compare(view_method):
 
 market_trends = extend_schema(
     parameters=[OpenApiParameter('city', str, description='Contains, case-insensitive'),
-                OpenApiParameter('period', str, enum=['monthly', 'weekly'])],
+                OpenApiParameter('period', str, enum=['monthly', 'weekly']),
+                OpenApiParameter('purpose', str, enum=['sale', 'rent_long', 'rent_short', 'lease_commercial'])],
     responses={200: inline_serializer('MarketTrends', {'results': inline_serializer('MarketTrendRow', {
         'period': s.DateField(help_text='First day of the period, in the caller\'s time zone'),
         'city': s.CharField(), 'property_type': s.CharField(allow_null=True),
+        'purpose': s.CharField(), 'price_type': s.CharField(help_text='total, per_month, per_year, …'),
+        'currency': s.CharField(help_text='ISO 4217; `avg_price` is in this currency'),
         'avg_price': s.FloatField(), 'count': s.IntegerField()}, many=True)}), 403: ERROR},
-    description='Average asking price and number of listings per city, type and period.')
+    description='Average asking price and number of listings per city, type, purpose, price type, currency and '
+                'period (FBG-132: rows never mix sale and rent prices or currencies).')

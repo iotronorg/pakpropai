@@ -41,7 +41,15 @@ benchmark_create = extend_schema(
         **{n: f for n, f in EDITABLE.items() if n in ('price_per_unit_min', 'price_per_unit_max', 'yield_pct',
                                                        'appr_pct', 'liq_months')},
         **_optional({n: f for n, f in EDITABLE.items() if n in ('size_unit', 'currency', 'approved', 'is_active')})}),
-    responses={201: BENCHMARK, 400: ERROR, 409: ERROR})
+    responses={201: BENCHMARK, 400: ERROR, 409: ERROR},
+    description='Prices ≥ 0 and min ≤ max; yield 0–100 %; appreciation −100–100 %; 0–600 months to sell.')
 benchmark_update = extend_schema(request=inline_serializer('AuditBenchmarkUpdate', _optional(EDITABLE)),
-                                 responses={200: BENCHMARK, 404: ERROR})
+                                 responses={200: BENCHMARK, 400: ERROR, 404: ERROR},
+                                 description='The row after the change is checked: prices ≥ 0, min ≤ max, '
+                                             'yield 0–100 %, appreciation −100–100 %, 0–600 months.')
+download = extend_schema(                                                     # FBG-133
+    operation_id='audit_download_pdf',
+    responses={302: OpenApiResponse(description="Redirect to the audit's PDF"), 403: ERROR,
+               404: OpenApiResponse(description='`audit.not_found` or `audit.no_pdf`')},
+    description="The audit's own user or an admin; signs in like every API route (cookies included).")
 benchmark_delete = extend_schema(responses={204: None, 404: ERROR})
