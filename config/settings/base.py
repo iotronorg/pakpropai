@@ -263,12 +263,14 @@ REST_FRAMEWORK = {
         'public_listings': env('PUBLIC_LISTINGS_RATE', default='120/min'),   # per IP (T-2031)
         'thread_message':  '30/min',    # T-2050: enquiries and thread messages
         'report_generate': '5/hour',
+        'report_export':   env('REPORT_EXPORT_RATE', default='30/hour'),   # FBG-143: CSV exports (no AI)
         'bulk_operation':  '10/min',
         'score_property':    '15/min',
         'listing_assistant': env('LISTING_ASSISTANT_RATE', default='30/hour'),   # T-3050, model calls
         'investment':        env('INVESTMENT_RATE', default='60/min'),          # T-4010, calculator (no model)
         'price_context':     env('PRICE_CONTEXT_RATE', default='60/min'),       # T-4020
         'comparison_narrative': env('COMPARISON_NARRATIVE_RATE', default='30/hour'),   # T-4030, model calls
+        'search_parse':      env('SEARCH_PARSE_RATE', default='60/hour'),       # FBG-147, model calls
         'investment_commentary': env('INVESTMENT_COMMENTARY_RATE', default='20/hour'),   # T-4010, model calls
         'knowledge_upload':  env('KNOWLEDGE_UPLOAD_RATE', default='30/hour'),   # T-4040d, embedding calls
         'whatsapp_webhook':  '300/min',  # 300 msgs/min per phone_number_id (~5/sec burst cap)
@@ -354,6 +356,12 @@ SPECTACULAR_SETTINGS = {
         'AppointmentStatusEnum': 'apps.leads.models.Appointment.Status',
         'ListingStatusEnum': 'apps.properties.models.Property.Status',
         'CommissionTypeEnum': 'apps.marketplace.models.SyndicationListing.CommissionType',
+        # Backend session 51 (FBG-147…152)
+        'LanguageEnum': 'apps.organizations.models.Organization.Language',   # keeps its name next to WebLanguageEnum
+        'WebLanguageEnum': 'apps.ai.lang.WEB_LANGUAGE_CHOICES',
+        'AIUnavailableCodeEnum': 'apps.ai.lang.AI_UNAVAILABLE_CODES',
+        'SearchReasonCodeEnum': 'apps.properties.search_views.REASON_CODES',
+        'InvestmentNoteCodeEnum': 'apps.properties.investment.NOTE_CODES',
     },
     # ADR-017 error envelope, added to every /api/ JSON error body.
     'APPEND_COMPONENTS': {'schemas': {'ErrorEnvelope': {

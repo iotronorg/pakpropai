@@ -32,17 +32,24 @@ _FORBIDDEN = re.compile(
     r'\b(best|perfect|ideal|unbeatable|bargain|steal|great (?:deal|value|buy)|good (?:deal|value|buy)|value for money'
     r'|under-?priced|over-?priced|worth|invest\w*|returns?|appreciat\w*|yield|safe\w*|secure|crime|school\w*'
     r'|you should|we recommend|i recommend|recommended|must[- ]see|don\'t miss|hurry)\b', re.I)
+# FBG-149: the same policy in Arabic and Urdu (substrings: these scripts attach prefixes to words).
+_FORBIDDEN_RTL = re.compile(
+    '|'.join(['أفضل', 'الأفضل', 'مثالي', 'مثالية', 'صفقة', 'لقطة', 'فرصة', 'استثمار', 'استثماري', 'عائد', 'عوائد',
+              'ارتفاع القيمة', 'آمن', 'أمان', 'جريمة', 'جرائم', 'مدرسة', 'مدارس', 'ننصح', 'نوصي', 'يجب عليك',
+              'لا تفوت', 'أسرع', 'سعر مناسب', 'مبالغ',
+              'بہترین', 'مثالی', 'سودا', 'سرمایہ کاری', 'سرمایہ', 'منافع', 'محفوظ', 'حفاظت', 'جرم', 'اسکول',
+              'سکول', 'مشورہ', 'ضرور دیکھیں', 'آپ کو چاہیے', 'جلدی کریں', 'سستا', 'مہنگا']))
 _NUM = re.compile(r'(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(crore|cr|lakh|lac|million|mn|m(?![²2\w])|k(?!\w))?', re.I)
 _UNIT = {'crore': 10 ** 7, 'cr': 10 ** 7, 'lakh': 10 ** 5, 'lac': 10 ** 5, 'million': 10 ** 6, 'mn': 10 ** 6,
          'm': 10 ** 6, 'k': 10 ** 3}
 TOLERANCE = Decimal('0.01')
 
-PROMPT = P.register(P.Prompt('comparison.narrative', 1, """You write a short, neutral comparison of {count} property listings in {market_name}, in English, for a buyer or renter.
+PROMPT = P.register(P.Prompt('comparison.narrative', 2, """You write a short, neutral comparison of {count} property listings in {market_name}, in {language}, for a buyer or renter.
 
 Rules:
 - Use ONLY the TABLE cells. Each cell is written as LETTER.row: value. Do not add any fact, place, distance, view or feature.
 - For every sentence list the cells it uses in "cells" (e.g. ["A.price", "B.price"]). A sentence that uses no cell must not be written.
-- Numbers: write them as in the cells, or the difference between two cells of the same row. No other numbers, no percentages.
+- Numbers: write them as in the cells, or the difference between two cells of the same row, with the digits 0-9. No other numbers, no percentages.
 - Say plainly when a cell is "not specified" instead of guessing.
 - Purchase fees and property tax are estimates; say so if you mention them.
 - No superlatives, no judgement of value or price ("good deal", "overpriced", "worth"), nothing about investment, returns, schools, safety or crime, and no advice on which to choose.
@@ -128,13 +135,15 @@ def _close(a: Decimal, b: Decimal) -> bool:
 
 
 def check(text: str, cited: list, known: dict) -> list[str]:
+    from .lang import western_digits
+    text = western_digits(text)
     problems = []
     cited = [str(c) for c in (cited or []) if isinstance(c, str)]
     if not cited:
         problems.append('no_cell')
     if any(c not in known for c in cited):
         problems.append('unknown_cell')
-    if _FORBIDDEN.search(text):
+    if _FORBIDDEN.search(text) or _FORBIDDEN_RTL.search(text):
         problems.append('judgement_or_advice')
     by_row: dict[str, list[Decimal]] = {}
     for c in cited:
@@ -155,12 +164,15 @@ def check(text: str, cited: list, known: dict) -> list[str]:
     return problems
 
 
-def narrative(comparison: dict, *, country: str = '', user=None, organization=None) -> dict:
-    """Raises ``llm.LLMUnavailable`` (or ``AIStopped``) when no model can answer."""
+def narrative(comparison: dict, *, country: str = '', user=None, organization=None, lang: str = 'en') -> dict:
+    """Raises ``llm.LLMUnavailable`` (or ``AIStopped``) when no model can answer. ``lang``: en, ur or ar
+    (FBG-149); the same checks apply in every language."""
     from . import llm
+    from .lang import WEB_LANGUAGES
     known = cells(comparison)
     data = llm.complete_json('comparison.narrative', {'table': table(comparison),
-                                                      'count': len(comparison['items'])},
+                                                      'count': len(comparison['items']),
+                                                      'language': WEB_LANGUAGES.get(lang, 'English')},
                              country=country or None, organization=organization, user=user,
                              interaction_type='comparison_narrative', max_tokens=700, temperature=0.2)
     kept, left_out = [], []
@@ -177,4 +189,5 @@ def narrative(comparison: dict, *, country: str = '', user=None, organization=No
             kept.append({'text': text, 'cells': [c for c in item['cells'] if c in known]})
     letters = {letter: item['id'] for letter, item in zip(LETTERS, comparison['items'])}
     return {'sentences': kept, 'left_out': left_out, 'unknowns': unknowns(comparison), 'listings': letters,
+            'language': lang,
             'label': 'Written from the comparison table only; check details with the lister.'}

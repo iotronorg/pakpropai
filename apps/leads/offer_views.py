@@ -18,10 +18,12 @@ class OfferSerializer(serializers.ModelSerializer):
     amount = serializers.IntegerField(min_value=1, max_value=OF.MAX_AMOUNT)
     property_title = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
+    lead_name = serializers.SerializerMethodField(help_text="FBG-156: the lead's person (as tasks, FBG-056); "
+                                                            'never the phone')
 
     class Meta:
         model = LeadOffer
-        fields = ['id', 'lead', 'property', 'property_title', 'previous', 'party', 'amount', 'currency', 'basis',
+        fields = ['id', 'lead', 'lead_name', 'property', 'property_title', 'previous', 'party', 'amount', 'currency', 'basis',
                   'conditions', 'expires_at', 'status', 'decided_at', 'decision_note', 'created_by_name',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'status', 'decided_at', 'decision_note', 'created_at', 'updated_at']
@@ -29,6 +31,10 @@ class OfferSerializer(serializers.ModelSerializer):
 
     def get_property_title(self, o) -> str | None:
         return o.property.title if o.property_id and o.property else None
+
+    def get_lead_name(self, o) -> str | None:
+        from .manual import person_name
+        return (person_name(o.lead) or None) if o.lead_id else None
 
     def get_created_by_name(self, o) -> str | None:
         return o.created_by.name if o.created_by_id and o.created_by else None
@@ -63,7 +69,7 @@ class LeadOfferViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):
             return LeadOffer.objects.none()
-        qs, q = OF.visible(self.request.user), self.request.query_params
+        qs, q = OF.visible(self.request.user).select_related('lead__user'), self.request.query_params
         for key, field in (('lead', 'lead_id'), ('property', 'property_id')):
             if q.get(key):
                 qs = qs.filter(**{field: q[key]}) if _uuid(q[key]) else qs.none()

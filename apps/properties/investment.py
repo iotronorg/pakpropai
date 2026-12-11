@@ -37,7 +37,10 @@ DEFAULTS = {                          # platform assumptions, always labelled as
 TAX_ARGS = {'PK': {'filer_status': 'filer', 'properties_count': 2, 'is_self_occupied': False},
             'AE': {'is_purchase': True}, 'GB': {'buyer_type': 'additional'}, 'US': {}}
 LIMITS = {'price': (1, 10 ** 13), 'monthly_rent': (0, 10 ** 11), 'pct': (0, 100), 'rate': (0, 50),
+          'growth': (-50, 50),                     # FBG-151: a fall in price is a scenario too
           'tenure_years': (1, 40), 'holding_years': (1, 40), 'other': (0, 10 ** 12)}
+NOTE_CODES = ('market_tax_advice', 'pk_236k_not_included', 'loan_paid_off')     # FBG-151
+DISCLAIMER_CODE = 'investment.disclaimer'          # FBG-151: say `DISCLAIMER` in the reader's language
 
 
 class InvestmentError(Exception):
@@ -191,7 +194,8 @@ def calculate(data: dict, *, listing=None) -> dict:
     else:
         purchase_costs = Decimal(0)
         a.append(Assumption('purchase_costs', purchase_costs, 'platform_default',
-                            {'note': f'No fee calculator for {country}; add your own.'}))
+                            {'note': f'No fee calculator for {country}; add your own.',
+                             'note_code': 'no_fee_calculator'}))
     if data.get('annual_property_tax') not in (None, ''):
         annual_tax = take('annual_property_tax', 'other')
     elif tax['supported']:
@@ -248,28 +252,42 @@ def calculate(data: dict, *, listing=None) -> dict:
     rates = data.get('appreciation_pct') or []
     if not isinstance(rates, list) or len(rates) > 3:
         raise InvestmentError('A list of at most 3 yearly rates.', 'appreciation_pct')
+    # FBG-150: loan payments stop when the loan is paid off (tenure shorter than the holding period)
+    paying_years = min(holding, int(tenure)) if financed else 0
+    cash_flow_total = noi * holding - debt_service * paying_years
+    balance = _balance(loan, rate, int(tenure), holding) if financed else Decimal(0)
+    principal_repaid = loan - balance
     for raw in rates:
-        g = _d(raw, 'appreciation_pct', 'rate')
+        g = _d(raw, 'appreciation_pct', 'growth')
         value = price * (1 + g / 100) ** holding
-        balance = _balance(loan, rate, int(tenure), holding) if financed else Decimal(0)
-        equity_gain = value - price
-        total = cash_flow * holding + equity_gain
+        price_change = value - price
+        # FBG-150: what the investor ends with less what they put in:
+        # cash flows + change in price + loan paid off − purchase costs (= equity at the end + cash flows − cash invested)
+        total = cash_flow_total + price_change + principal_repaid - purchase_costs
         scenarios.append({'appreciation_pct': float(g), 'holding_years': holding, 'value_at_end': _whole(value),
                           'loan_balance_at_end': _whole(balance), 'total_return': _whole(total),
+                          'cash_flow_total': _whole(cash_flow_total), 'price_change': _whole(price_change),
+                          'principal_repaid': _whole(principal_repaid), 'purchase_costs': _whole(purchase_costs),
                           'roi_pct': _pct(total / cash_in * 100) if cash_in else 0.0,
-                          'formula': '(annual_cash_flow × holding_years + value_at_end − price) '
+                          'formula': '(net_operating_income × holding_years − monthly_loan_payment × 12 × years the '
+                                     'loan is paid + value_at_end − price + loan paid off − purchase_costs) '
                                      '÷ cash_invested × 100; selling costs not included',
                           'source': 'user'})
 
-    notes = []
+    notes, note_codes = [], []                           # FBG-151: each note also as a code with values
     if tax['supported'] and tax.get('advice'):
         notes.append(tax['advice'])
+        note_codes.append({'code': 'market_tax_advice', 'values': {'country': country}})
     if country == 'PK':
         notes.append('Advance tax on purchase (section 236K) is not included; it depends on filer status.')
+        note_codes.append({'code': 'pk_236k_not_included', 'values': {}})
+    if financed and holding > int(tenure):
+        notes.append(f'The loan is paid off after {int(tenure)} years; no loan payments are counted after that.')
+        note_codes.append({'code': 'loan_paid_off', 'values': {'tenure_years': int(tenure)}})
     return {'currency': currency, 'country': country, 'price': _whole(price),
             'listing_id': str(listing.pk) if listing is not None else None,
             'figures': figures, 'scenarios': scenarios, 'assumptions': [x.as_dict() for x in a],
-            'notes': notes, 'disclaimer': DISCLAIMER}
+            'notes': notes, 'note_codes': note_codes, 'disclaimer': DISCLAIMER, 'disclaimer_code': DISCLAIMER_CODE}
 
 
 def _balance(loan: Decimal, rate_pct: Decimal, years: int, after_years: int) -> Decimal:

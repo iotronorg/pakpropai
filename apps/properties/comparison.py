@@ -193,6 +193,8 @@ def compare(listings: list[Property], *, currency: str = '', criteria: SearchCri
             'price_per_m2': _money(each, each_basis, cur, target, rates),
             'deposit': None if hidden else p.deposit, 'service_charge': None if hidden else p.service_charge,
             'size_m2': float(p.size_m2) if p.size_m2 is not None else None, 'size': S.size_text(p) or None,
+            'size_value': float(p.size_value) if p.size_value is not None else None,          # FBG-146
+            'size_unit': p.size_unit or None,
             'bedrooms': p.bedrooms, 'bathrooms': p.bathrooms, 'floor': p.floor, 'year_built': p.year_built,
             'parking_spaces': p.parking_spaces, 'furnishing': p.furnished_status or None,
             'completion': p.construction_status or None, 'pets_allowed': p.pets_allowed,

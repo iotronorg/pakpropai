@@ -10,16 +10,22 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.scope import IsOrgAdminOrViewer
-from apps.core.permissions import IsAdminOrOrgAdmin, get_admin_org
+from apps.core.permissions import get_admin_org
 from . import openapi as API
 from apps.ai.models import TokenUsageRecord
 
 logger = logging.getLogger(__name__)
 
 
-def _scope_org(request, *, required=False):
-    """The org whose AI usage the caller may read; None = whole platform (admins only)."""
+def _scope_org(request, *, required=False, readers=False):
+    """The org whose AI usage the caller may read; None = whole platform (admins only).
+
+    ``readers``: the view uses ``IsOrgAdminOrViewer`` (FBG-139), so the active organization of an
+    owner, org admin or viewer."""
     if request.user.role != 'admin':
+        if readers:
+            from apps.core.scope import ADMINS, VIEWER, org_for_roles
+            return org_for_roles(request.user, ADMINS + (VIEWER,))
         return get_admin_org(request.user)       # IsAdminOrOrgAdmin guarantees one
     raw = request.query_params.get('org')
     if not raw:
@@ -51,15 +57,15 @@ def _estimated_usd(per_model) -> float | None:
 class TokenUsageStatsView(APIView):
     """
     GET /ai/token-usage/
-    Platform admin: all orgs (optional ?org=<uuid>). Org owner/admin: the active org.
+    Platform admin: all orgs (optional ?org=<uuid>). Org owner/admin/viewer: the active org (FBG-139).
     Costs are null when a model has no ModelPrice (T-2011).
     """
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [IsOrgAdminOrViewer]
 
     @API.token_usage
     def get(self, request):
         qs = TokenUsageRecord.objects.all()
-        org = _scope_org(request)
+        org = _scope_org(request, readers=True)
         if org is not None:
             qs = qs.filter(org=org)
 
@@ -132,9 +138,12 @@ class TokenBudgetStatusView(APIView):
             from apps.core.scope import ADMINS, VIEWER, org_for_roles
             org = org_for_roles(request.user, ADMINS + (VIEWER,))
         status = SlidingWindowTokenBudget.check_budget(str(org.id), org)
+        from apps.ai import kill_switch
+        stop = kill_switch.active(organization=org)                      # FBG-140: the platform's stop in force
         return Response({
             'used': status.used,
             'limit': status.limit,
             'percent': status.percent,
             'state': status.state,
+            'stopped': {'scope': stop.scope, 'since': stop.created_at} if stop else None,
         })

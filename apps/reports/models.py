@@ -33,6 +33,9 @@ class Report(models.Model):
                       null=True, blank=True,
                       related_name='reports'
                   )
+    # FBG-142: the organization the report was made in (the caller's active one); null = none.
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True,
+                                     blank=True, related_name='reports')
     report_type = models.CharField(max_length=30, choices=ReportType.choices)
     status      = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     content     = models.JSONField(default=dict, blank=True)   # AI-generated content

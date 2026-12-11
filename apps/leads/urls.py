@@ -7,6 +7,7 @@ from .admin_views import DuplicateLeadView, BulkAssignLeadsView, MergeLeadsView
 from . import pipeline_views as PV
 from . import assignment_views as AV
 from . import contact_views as CV
+from . import saved_listing_views as SL
 
 router = DefaultRouter()
 router.register('', LeadViewSet, basename='leads')
@@ -36,6 +37,10 @@ urlpatterns = [
     path('assignment/team/<int:agent_id>/', AV.TeamMemberView.as_view(), name='assignment-team-member'),
     # T-3100 unified contact and messages
     path('contacts/', CV.ContactListView.as_view(), name='lead-contacts'),
+    path('contacts/tags/', CV.ContactTagsView.as_view(), name='lead-contact-tags'),             # FBG-155
     path('contacts/<uuid:user_id>/', CV.ContactDetailView.as_view(), name='lead-contact'),
     path('contacts/<uuid:user_id>/messages/', CV.ContactMessagesView.as_view(), name='lead-contact-messages'),
+    # FBG-148 a lead's kept listings
+    path('<uuid:pk>/listings/', SL.LeadListingsView.as_view(), name='lead-listings'),
+    path('<uuid:pk>/listings/<uuid:property_id>/', SL.LeadListingDetailView.as_view(), name='lead-listing'),
 ] + appt_router.urls + router.urls

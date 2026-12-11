@@ -19,6 +19,7 @@ import re
 from dataclasses import dataclass
 
 from django.conf import settings
+from rest_framework.exceptions import ErrorDetail
 
 
 @dataclass(frozen=True)
@@ -56,19 +57,24 @@ def problems(prop) -> dict:
         return {}
     rules, out = RULES[market], {}
     permit = (prop.attributes or {}).get('rera_permit_number')
+    # FBG-146: each message carries a stable code (``error_info.field_codes``), so clients can say it in
+    # the reader's language: licence.permit_required, licence.agent_required, licence.agency_required.
     if not rules['permit'].ok(permit):
-        out['attributes.rera_permit_number'] = f"{rules['permit'].label} is required to publish in {market}."
+        out['attributes.rera_permit_number'] = ErrorDetail(
+            f"{rules['permit'].label} is required to publish in {market}.", code='licence.permit_required')
     owner_type = getattr(prop, 'listing_owner_type', '')
     if owner_type in ('organization', 'freelance_agent'):
         agent = _agent(prop)
         if agent is None or not rules['agent'].ok(agent.license_number):
-            out['assigned_agent'] = (f"The listing's agent needs a valid {rules['agent'].label} "
-                                     f"(digits, e.g. {rules['agent'].example}).")
+            out['assigned_agent'] = ErrorDetail(
+                f"The listing's agent needs a valid {rules['agent'].label} (digits, e.g. {rules['agent'].example}).",
+                code='licence.agent_required')
     if owner_type == 'organization':
         org = getattr(prop, 'organization', None)
         if org is None or not rules['org'].ok(org.license_number):
-            out['organization.license_number'] = (f"The agency needs a valid {rules['org'].label} "
-                                                  f"(digits, e.g. {rules['org'].example}).")
+            out['organization.license_number'] = ErrorDetail(
+                f"The agency needs a valid {rules['org'].label} (digits, e.g. {rules['org'].example}).",
+                code='licence.agency_required')
     return out
 
 
@@ -77,7 +83,7 @@ def format_problem(market: str, kind: str, value: str) -> str | None:
     rule = RULES.get((market or '').upper(), {}).get(kind)
     if rule is None or not (value or '').strip() or rule.ok(value):
         return None
-    return f'Not a valid {rule.label} (e.g. {rule.example}).'
+    return ErrorDetail(f'Not a valid {rule.label} (e.g. {rule.example}).', code=f'licence.{kind}_format')
 
 
 def public(prop) -> dict | None:

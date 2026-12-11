@@ -87,6 +87,10 @@ class ModerationFactsSerializer(serializers.Serializer):
     subtype = serializers.CharField(allow_null=True)
     size = serializers.CharField(allow_null=True, help_text='As buyers see it, in the market unit')
     size_m2 = serializers.FloatField(allow_null=True)
+    size_value = serializers.FloatField(allow_null=True, help_text='FBG-146: the size as entered, in `size_unit`')
+    size_unit = serializers.CharField(allow_null=True, help_text='FBG-146: sqft, sqm, marla, kanal, …')
+    price_type = serializers.CharField(allow_null=True, help_text='FBG-145: total, per_month or per_year, for '
+                                                                  'the item\'s `price`')
     bedrooms = serializers.IntegerField(allow_null=True)
     bathrooms = serializers.IntegerField(allow_null=True)
     attributes = serializers.JSONField()
@@ -131,6 +135,8 @@ class ModerationDetailSerializer(ModerationItemSerializer):
                 'location_path': p.location_ref.path if p.location_ref_id and p.location_ref.is_active else None,
                 'purpose': p.purpose, 'category': p.category, 'subtype': p.subtype, 'size': size_text(p),
                 'size_m2': float(p.size_m2) if p.size_m2 is not None else None,
+                'size_value': float(p.size_value) if p.size_value is not None else None,
+                'size_unit': p.size_unit or None, 'price_type': p.price_type or None,
                 'bedrooms': p.bedrooms, 'bathrooms': p.bathrooms, 'attributes': _attributes(p)}
 
     def get_digest(self, i) -> str:

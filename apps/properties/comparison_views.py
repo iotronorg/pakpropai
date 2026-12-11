@@ -11,6 +11,8 @@ from rest_framework.views import APIView
 from apps.core.permissions import FeatureEnabled, get_user_org
 from apps.core.throttles import PropertySearchThrottle
 
+from apps.ai.lang import AI_UNAVAILABLE_CODES, WEB_LANGUAGE_CHOICES
+
 from . import comparison as K
 from . import criteria as C
 from . import public_listings as P
@@ -32,6 +34,8 @@ class ComparedListingSerializer(serializers.Serializer):
     deposit = serializers.IntegerField(allow_null=True)
     service_charge = serializers.IntegerField(allow_null=True)
     size_m2 = serializers.FloatField(allow_null=True)
+    size_value = serializers.FloatField(allow_null=True, help_text='FBG-146: the size as entered, in `size_unit`')
+    size_unit = serializers.CharField(allow_null=True, help_text='FBG-146: sqft, sqm, marla, kanal, …')
     floor = serializers.IntegerField(allow_null=True)
     year_built = serializers.IntegerField(allow_null=True)
     parking_spaces = serializers.IntegerField(allow_null=True)
@@ -166,6 +170,44 @@ class NarrativeThrottle(UserRateThrottle):
     scope = 'comparison_narrative'           # each call is a paid model call
 
 
+class NarrativeSentenceSerializer(serializers.Serializer):
+    text = serializers.CharField()
+    cells = serializers.ListField(child=serializers.CharField(), help_text='The table cells it uses, e.g. A.price')
+
+
+class NarrativeLeftOutSerializer(serializers.Serializer):
+    problems = serializers.ListField(child=serializers.ChoiceField(
+        choices=['no_cell', 'unknown_cell', 'judgement_or_advice', 'number_not_in_cells']))
+
+
+class NarrativeUnknownSerializer(serializers.Serializer):
+    row = serializers.CharField()
+    label = serializers.CharField(help_text='English; translate by `row`')
+    not_specified_for = serializers.ListField(child=serializers.CharField(), help_text='Letters A–D')
+
+
+class NarrativeSerializer(serializers.Serializer):
+    sentences = NarrativeSentenceSerializer(many=True, help_text='In `language`; each checked against the table')
+    left_out = NarrativeLeftOutSerializer(many=True)
+    unknowns = NarrativeUnknownSerializer(many=True)
+    listings = serializers.DictField(child=serializers.UUIDField(), help_text='Letter → listing id')
+    language = serializers.ChoiceField(choices=WEB_LANGUAGE_CHOICES)
+    label = serializers.CharField(help_text='English; the client shows its own text')
+
+
+class ComparisonNarrativeSerializer(serializers.Serializer):
+    """FBG-149: what ``compare/narrative/`` answers (the raw comparison, not the card form, plus the text)."""
+    currency = serializers.CharField()
+    fx = FxBasisSerializer(allow_null=True)
+    items = serializers.ListField(child=serializers.JSONField(), help_text='As `compare/` items, without `listing`')
+    shared_amenities = serializers.ListField(child=serializers.CharField())
+    amenity_labels = serializers.DictField(child=serializers.DictField(child=serializers.CharField()))
+    best = serializers.DictField(child=serializers.CharField(allow_null=True))
+    narrative = NarrativeSerializer(allow_null=True)
+    code = serializers.ChoiceField(choices=AI_UNAVAILABLE_CODES, required=False,
+                                   help_text='503 only: why there is no narrative')
+
+
 class CompareNarrativeView(APIView):
     """
     ``GET /compare/narrative/?ids=…`` (T-4030, FR-CMP-003): the comparison plus a short
@@ -174,14 +216,20 @@ class CompareNarrativeView(APIView):
     permission_classes = [IsAuthenticated, FeatureEnabled('feature_comparison_narrative')]
     throttle_classes = [NarrativeThrottle]
 
-    @extend_schema(operation_id='compare_narrative', parameters=_QUERY[:2], responses={
-        200: OpenApiResponse(description='Comparison plus `narrative` (cited sentences, unknowns, left out)'),
-        403: OpenApiResponse(description='Feature off'), 404: OpenApiResponse(description='Fewer than two listings'),
-        503: OpenApiResponse(description='No model available')})
+    @extend_schema(operation_id='compare_narrative', parameters=[
+        *_QUERY[:2], OpenApiParameter('lang', str, enum=['en', 'ur', 'ar'],
+                                      description='FBG-149: the language of the sentences (default en)')],
+        responses={200: ComparisonNarrativeSerializer, 400: OpenApiResponse(description='Field errors'),
+                   403: OpenApiResponse(description='Feature off'),
+                   404: OpenApiResponse(description='Fewer than two listings'),
+                   503: OpenApiResponse(ComparisonNarrativeSerializer,
+                                        description='No model available: `narrative` null, `code` says why')})
     def get(self, request):
         from apps.ai.comparison_narrative import narrative
+        from apps.ai.lang import web_language
         from apps.ai.llm import AIStopped, LLMUnavailable
         viewer_org = get_user_org(request.user) if request.user.role in ('agent', 'developer') else None
+        lang = web_language(request.query_params.get('lang'))
         ids, currency = _ids(request.query_params), _currency(request.query_params)
         listings = K.load(ids, viewer_org)
         if len(listings) < K.MIN:
@@ -189,7 +237,7 @@ class CompareNarrativeView(APIView):
         out = K.compare(listings, currency=currency, viewer_org=viewer_org)
         headers = {'Cache-Control': 'private, no-store'}
         try:
-            text = narrative(out, country=listings[0].country, user=request.user)
+            text = narrative(out, country=listings[0].country, user=request.user, lang=lang)
         except LLMUnavailable as exc:
             stopped = isinstance(exc, AIStopped)
             return Response({**out, 'narrative': None, 'code': 'ai.stopped' if stopped else 'ai.unavailable'},

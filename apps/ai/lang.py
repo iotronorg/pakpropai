@@ -16,3 +16,24 @@ def detect(text: str) -> str:
     if _ARABIC.search(text):
         return 'ur' if _URDU_ONLY.search(text) else 'ar'
     return 'roman' if len(_ROMAN.findall(text)) >= 2 else 'en'
+
+
+# FBG-149/151/152: the languages the web app is read in (``apps.users.session.SUPPORTED_LOCALES``).
+WEB_LANGUAGES = {'en': 'English', 'ur': 'Urdu (in Urdu script)', 'ar': 'Modern Standard Arabic'}
+WEB_LANGUAGE_CHOICES = tuple(WEB_LANGUAGES)
+AI_UNAVAILABLE_CODES = ('ai.stopped', 'ai.unavailable')      # the 503 of model-backed endpoints
+_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬', '01234567890123456789.,')
+
+
+def web_language(value, *, field: str = 'lang') -> str:
+    """``value`` (``en`` when empty) or a DRF 400 naming ``field``."""
+    value = (value or 'en').strip().lower()
+    if value not in WEB_LANGUAGES:
+        from rest_framework.exceptions import ValidationError
+        raise ValidationError({field: [f"One of: {', '.join(WEB_LANGUAGES)}."]})
+    return value
+
+
+def western_digits(text: str) -> str:
+    """Arabic-Indic and Persian/Urdu digits (and separators) as 0-9, so number checks read any script."""
+    return (text or '').translate(_DIGITS)

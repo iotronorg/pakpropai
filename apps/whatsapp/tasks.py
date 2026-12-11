@@ -598,8 +598,8 @@ def process_copilot_recommendations(self, session_id: str):
 
         session = WhatsAppSession.objects.select_related('organization').get(id=session_id)
 
-        if not session.copilot_active or session.conversation_mode != 'AGENT_MANAGED':
-            return
+        if not session.copilot_active or session.conversation_mode != 'AGENT_MANAGED' or not session.controlled_by_id:
+            return                                              # FBG-154: only for a chat someone holds
         from apps.compliance import consent
         if not consent.allows(session.user, consent.AI):       # FBG-083
             return
@@ -623,7 +623,7 @@ def process_copilot_recommendations(self, session_id: str):
 
         # Build recommendations
         org = session.organization
-        items = CopilotRecommendationEngine.build_recommendations(intent, session, org)
+        items = CopilotRecommendationEngine.build_recommendations(intent, session, org, message_text)
 
         # Persist
         recs = [

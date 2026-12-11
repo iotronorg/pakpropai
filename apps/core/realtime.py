@@ -11,7 +11,7 @@ recipient's own group, ``user_<id>``, joined by every agent-room connection.
 
 Events: ``message.inbound``, ``message.outbound``, ``message.status``, ``lead.created``,
 ``lead.assigned``, ``handoff.requested``, ``control.changed``, ``presence.changed``,
-``notification.created``, ``viewing.changed``.
+``notification.created``, ``viewing.changed``, ``pending_action.created`` (personal, FBG-152).
 """
 from __future__ import annotations
 

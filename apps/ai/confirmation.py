@@ -126,6 +126,12 @@ def propose(spec, args: dict) -> dict:
             if attempt == 2:
                 raise
     logger.info('ai.pending proposed id=%s tool=%s', action.pk, spec.name)
+    if action.user_id:                      # FBG-152: the person's open dashboards refresh their list
+        from apps.core import realtime
+        realtime.to_user(action.user_id, 'pending_action.created',
+                         {'id': str(action.pk), 'tool': action.tool, 'expires_at': action.expires_at.isoformat(),
+                          'organization_id': str(action.organization_id) if action.organization_id else None},
+                         org_id=action.organization_id)
     return {'success': False, 'confirmation_required': True, 'pending_action_id': str(action.pk),
             'summary': summary, 'message': prompt, 'whatsapp_summary': prompt}
 

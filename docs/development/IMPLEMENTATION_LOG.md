@@ -967,3 +967,46 @@
 - **Audit:** `audit/views.py` (`AuditPdfDownloadView`, `_BenchmarkValues`), `urls.py`, `openapi.py` (FBG‑133).
 - **Tests changed:** `test_observability` (collector f/h, metrics keys).
 - **No migrations.**
+
+## 2026-12-10 — Session 51: frontend backend gaps FBG‑136…156 (ADR‑096)
+- **New files:** `ai/search_parse.py`, `leads/saved_listing_views.py`, migrations `reports/0004_report_organization.py` and `leads/0033_lead_saved_listings.py`, `tests/test_fbg_session51.py`.
+- **Verification:** `verification/views.py` + `openapi.py` (`verification=none`) (FBG‑136).
+- **Reports:**
+  - `reports/analytics_engine.py`: `compute_funnel_steps`, calendar months for WhatsApp tokens.
+  - `reports/bi_views.py`: funnel `period`.
+  - `reports/listing_performance.py`: `scope_q`.
+  - `reports/views.py`: bot report per organization and period, `_PlatformOrOrgReports`, `reports/mine/` organization filter and `download`.
+  - `reports/models.py`: `Report.organization`.
+  - `reports/tasks.py`: `report.ready` / `report.failed` with a path.
+  - `reports/exports.py`: filter checks, `_safe` keeps phones and numbers.
+  - `core/throttles.py`: `report_export` scope.
+  - `reports/openapi.py`.
+  - Gaps FBG‑137, 138, 141, 142, 143.
+- **WhatsApp:** `whatsapp/control.py` (hand‑off request activity; release and revert clear `copilot_active`), `copilot_stream.py` (suggestions from the conversation), `consumers.py` (holder only, connection count), `tasks.py` (FBG‑141, 153, 154).
+- **AI:**
+  - `ai/views.py` + `cost_views.py`: viewers, `stopped`.
+  - `ai/openapi.py`.
+  - `ai/lang.py`: web languages, `western_digits`.
+  - `ai/comparison_narrative.py` and `investment_commentary.py`: prompts v2 with language.
+  - `ai/prompts.py`: `search.parse` v1.
+  - `ai/pending_views.py` + `confirmation.py`: fields, 409 `status`, `pending_action.created`.
+  - `core/realtime.py`: docstring.
+  - Gaps FBG‑139, 140, 147, 149, 151, 152.
+- **Listings:**
+  - `properties/serializers.py`: `assigned_agent` org check.
+  - `markets/licensing.py`: codes.
+  - `core/errors.py`: `field_codes`.
+  - `moderation/views.py`: facts.
+  - `properties/listing_search.py`: reason codes, sizes.
+  - `search_views.py`: `SearchListing`, codes, `SearchParseView`.
+  - `public_views.py`, `comparison.py`, `comparison_views.py`.
+  - `investment.py` + `investment_views.py`: return with the loan repaid, codes, typed.
+  - `config/urls.py`: `search/parse/`.
+  - Gaps FBG‑144…151.
+- **Leads:** `leads/models.py` (`LeadListing`), `urls.py`, `contacts.py` + `contact_views.py` (`last_message_at`, ordering, tags), `serializers.py` (`contact_id`), `offer_views.py` (`lead_name`) (FBG‑148, 155, 156).
+- **Settings:** `REPORT_EXPORT_RATE`, `SEARCH_PARSE_RATE`; `ENUM_NAME_OVERRIDES` (`LanguageEnum` pinned, four new enums).
+- **Tests changed:**
+  - `test_copilot_stream`: holder set, cards from a stubbed search.
+  - `test_mvp_data_protection`: `LeadListing.lead` erased.
+  - `test_public_listings`: `size_value`, `size_unit`.
+

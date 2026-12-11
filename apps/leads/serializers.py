@@ -32,6 +32,8 @@ class LeadSerializer(serializers.ModelSerializer):
     last_activity_at = serializers.SerializerMethodField()
     last_message_preview = serializers.SerializerMethodField()
     needs_reply = serializers.SerializerMethodField()
+    contact_id = serializers.UUIDField(source='user_id', read_only=True, allow_null=True,
+                                       help_text='FBG-155: the person, as `leads/contacts/{contact_id}/`')
 
     def get_name(self, obj) -> str | None:
         from .manual import person_name
@@ -120,7 +122,7 @@ class LeadSerializer(serializers.ModelSerializer):
             'last_contacted_at', 'created_at',
             'wa_session_id', 'contact_withheld',
             'last_activity_at', 'last_message_preview', 'needs_reply',
-            'organization_id', 'permissions', 'conversation',
+            'organization_id', 'permissions', 'conversation', 'contact_id',
         )
         read_only_fields = (
             'id', 'phone', 'name', 'intent', 'intent_score',

@@ -14,7 +14,7 @@ withdrew the consent to share contact details is listed without a phone number.
 from django.contrib.auth import get_user_model
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from drf_spectacular.types import OpenApiTypes
-from rest_framework import exceptions
+from rest_framework import exceptions, serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -53,18 +53,60 @@ def messages_response(request, qs):
     return Response({'results': C.message_dicts(rows), 'next': nxt})
 
 
+class ContactRowSerializer(serializers.Serializer):
+    id = serializers.UUIDField(help_text='The person (`contact_id` on leads)')
+    name = serializers.CharField(allow_null=True)
+    phone = serializers.CharField(allow_null=True)
+    contact_withheld = serializers.BooleanField()
+    tags = serializers.ListField(child=serializers.CharField())
+    leads = serializers.IntegerField()
+    open_leads = serializers.IntegerField()
+    last_lead_at = serializers.DateTimeField()
+    last_contacted_at = serializers.DateTimeField(allow_null=True, help_text="The team's last message")
+    last_message_at = serializers.DateTimeField(allow_null=True, help_text='FBG-155: the newest message either way '
+                                                                         '(CRM log or WhatsApp chat)')
+
+
+class ContactPageSerializer(serializers.Serializer):
+    organization = serializers.UUIDField()
+    count = serializers.IntegerField()
+    results = ContactRowSerializer(many=True)
+
+
+class ContactTagSerializer(serializers.Serializer):
+    tag = serializers.CharField()
+    contacts = serializers.IntegerField(help_text='People with this tag that the caller sees')
+
+
+class ContactTagsView(APIView):
+    """FBG-155: ``GET contacts/tags/`` — the tags in use on the people the caller sees, most used first."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(operation_id='leads_contacts_tags', parameters=[_ORG],
+                   responses={200: ContactTagSerializer(many=True)})
+    def get(self, request):
+        org, visible = _scope(request)
+        return Response(C.tags_in_use(visible, org))
+
+
 class ContactListView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(operation_id='leads_contacts_list',
                    parameters=[_ORG, OpenApiParameter('search', str), OpenApiParameter('tag', str),
+                               OpenApiParameter('ordering', str, enum=list(C.ORDERINGS),
+                                                description='FBG-155: newest lead first (default) or newest '
+                                                            'message first (people with no message last)'),
                                OpenApiParameter('limit', int), OpenApiParameter('offset', int)],
-                   responses={200: OpenApiResponse(description='People with lead counts, newest activity first')})
+                   responses={200: ContactPageSerializer})
     def get(self, request):
         org, visible = _scope(request)
         limit, offset = limit_offset(request.query_params, default=50, maximum=200)
+        ordering = request.query_params.get('ordering') or '-last_lead_at'
+        if ordering not in C.ORDERINGS:
+            raise exceptions.ValidationError({'ordering': [f"One of: {', '.join(C.ORDERINGS)}."]})
         rows = C.people(visible, org, search=(request.query_params.get('search') or '')[:100],
-                        tag=(request.query_params.get('tag') or '')[:C.MAX_TAG])
+                        tag=(request.query_params.get('tag') or '')[:C.MAX_TAG], ordering=ordering)
         total = rows.count()
         return Response({'organization': str(org.pk), 'count': total,
                          'results': C.people_dicts(org, list(rows[offset:offset + limit]))})

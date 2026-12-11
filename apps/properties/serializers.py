@@ -208,6 +208,8 @@ class ListingV2ValidationMixin:
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        if 'assigned_agent' in attrs:
+            self._check_assigned_agent(attrs['assigned_agent'])
         if self.instance is None and not attrs.get('country') and (country := self._organization_country()):
             attrs['country'] = country                   # FBG-071: the organization's market, not the platform's
         for new, old in (('size_value', 'area_marla'), ('size_unit', 'area_unit')):
@@ -241,6 +243,29 @@ class ListingV2ValidationMixin:
 
     def _organization_country(self):
         """Country of the organization a new listing is created for (None: no organization)."""
+        org = self._create_organization()
+        return (org.market_id or org.country or None) if org is not None else None
+
+    def _check_assigned_agent(self, agent):
+        """FBG-144: only an agent who works the listing's organization (``org_agents``) may be assigned;
+        a listing without an organization takes only the caller's own agent profile."""
+        if agent is None:
+            return
+        org = self.instance.organization if self.instance is not None else self._create_organization()
+        if org is not None:
+            from apps.leads.assignment import org_agents
+            if org_agents(org).filter(pk=agent.pk).exists():
+                return
+        else:
+            request = self.context.get('request')
+            if agent.user_id and agent.user_id == getattr(getattr(request, 'user', None), 'pk', None):
+                return
+        raise serializers.ValidationError(
+            {'assigned_agent': ["This agent doesn't work for the listing's organization."]},
+            code='agent_other_organization')
+
+    def _create_organization(self):
+        """The organization a new listing is created for, as ``perform_create`` decides it (None: none)."""
         request = self.context.get('request')
         user = getattr(request, 'user', None)
         if user is None or not user.is_authenticated:
@@ -258,7 +283,7 @@ class ListingV2ValidationMixin:
             org = get_user_org(user)
         else:
             org = None
-        return (org.market_id or org.country or None) if org is not None else None
+        return org
 
     def _target_market(self, attrs):
         """Market the written listing will be validated against."""

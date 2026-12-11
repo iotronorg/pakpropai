@@ -197,7 +197,10 @@ class DocumentScanListView(APIView):
 
         # Filters
         if verification_id := request.query_params.get('verification'):
-            qs = qs.filter(verification_id=verification_id)
+            if verification_id == 'none':                                          # FBG-136: not linked yet
+                qs = qs.filter(verification__isnull=True)
+            else:
+                qs = qs.filter(verification_id=verification_id)
         if doc_type := request.query_params.get('document_type'):
             qs = qs.filter(document_type=doc_type)
         if scan_status := request.query_params.get('status'):

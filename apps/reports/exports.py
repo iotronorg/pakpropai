@@ -11,6 +11,8 @@ Organization data exports (FBG-023): ``POST reports/generate/ {report_type: lead
 from __future__ import annotations
 
 import csv
+import re
+from decimal import Decimal
 
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -38,12 +40,42 @@ def start_export(request, report_type):
                          'error_info': {'code': 'permission_denied'}}, status=status.HTTP_403_FORBIDDEN)
     data = request.data if isinstance(request.data, dict) else {}
     filters = {k: str(data[k])[:40] for k in ('status', 'created_after', 'created_before') if data.get(k)}
-    report = Report.objects.create(user=request.user, report_type=report_type, status=Report.Status.READY,
-                                   ready_at=timezone.now(),
+    _check_filters(report_type, filters)                     # FBG-143: refused now, not inside the download
+    report = Report.objects.create(user=request.user, organization=org, report_type=report_type,
+                                   status=Report.Status.READY, ready_at=timezone.now(),
                                    content={'organization_id': str(org.pk), 'filters': filters})
     return Response({'id': str(report.id), 'report_type': report_type, 'status': report.status,
                      'created_at': report.created_at.isoformat(),
                      'download': f'/api/v1/reports/{report.id}/download/'}, status=status.HTTP_202_ACCEPTED)
+
+
+def _check_filters(report_type, filters):
+    """FBG-143: 400 with field errors for a status or day the export could not use."""
+    from rest_framework.exceptions import ValidationError
+    errors = {}
+    if report_type == 'leads_csv':
+        from apps.leads.list_filters import _when
+        from apps.leads.models import Lead
+        if filters.get('status') and filters['status'] not in Lead.Status.values:
+            errors['status'] = f"One of: {', '.join(Lead.Status.values)}."
+        days = {}
+        for name in ('created_after', 'created_before'):
+            try:
+                days[name] = _when(filters, name)
+            except ValidationError as exc:
+                errors.update(exc.detail)
+        if days.get('created_after') and days.get('created_before') and \
+                days['created_after'] >= days['created_before']:
+            errors['created_before'] = 'Must be after created_after.'
+    else:
+        from apps.properties.models import Property
+        if filters.get('status') and filters['status'] not in Property.Status.values:
+            errors['status'] = f"One of: {', '.join(Property.Status.values)}."
+        for name in ('created_after', 'created_before'):
+            if filters.get(name):
+                errors[name] = 'Listings exports filter by status only.'
+    if errors:
+        raise ValidationError(errors)
 
 
 class _Echo:
@@ -86,9 +118,19 @@ def _listing_rows(org, filters):
                p.created_at.isoformat(), p.expires_at.isoformat() if getattr(p, 'expires_at', None) else '')
 
 
+_PHONE = re.compile(r'\+\d{6,15}')
+
+
 def _safe(value):
-    """Neutralise spreadsheet formulas (CSV injection)."""
-    text = '' if value is None else str(value)
+    """Neutralise spreadsheet formulas (CSV injection). Numbers and phone numbers (``+`` and digits
+    only, which a spreadsheet cannot run) are written as they are (FBG-143)."""
+    if value is None:
+        return ''
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        return str(value)
+    text = str(value)
+    if _PHONE.fullmatch(text):
+        return text
     return "'" + text if text[:1] in ('=', '+', '-', '@', '\t', '\r') else text
 
 

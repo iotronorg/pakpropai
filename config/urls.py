@@ -24,7 +24,7 @@ from apps.core.views import metrics_view
 from apps.organizations.theme_views import ThemeConfigView
 from apps.properties.comparison_views import CompareNarrativeView, CompareView
 from apps.properties.price_context_views import PriceContextView
-from apps.properties.search_views import SearchView
+from apps.properties.search_views import SearchParseView, SearchView
 from apps.core.global_search import GlobalSearchView
 from apps.moderation.views import ReportListingView
 from apps.preferences.views import StopAlertsView
@@ -62,6 +62,7 @@ urlpatterns = [
         path('investment/',   include('apps.properties.investment_urls')),   # T-4010
         path('price-context/', PriceContextView.as_view(), name='price-context'),   # T-4020
         path('search/global/', GlobalSearchView.as_view(), name='global-search'),          # FBG-020
+        path('search/parse/', SearchParseView.as_view(), name='listing-search-parse'),      # FBG-147
         path('search/',       SearchView.as_view(), name='listing-search'),
         path('locations/',    include('apps.locations.urls')),
         path('markets/',      include('apps.markets.urls')),          # FBG-004

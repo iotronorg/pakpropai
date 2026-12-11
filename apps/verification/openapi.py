@@ -53,7 +53,9 @@ review = extend_schema(
     responses={200: VerificationSerializer, 400: ERROR, 404: ERROR})
 scans = extend_schema(                                                           # FBG-127: paged, review_status
     operation_id='verification_documents_list',
-    parameters=[*(OpenApiParameter(n, str) for n in ('verification', 'document_type', 'status')),
+    parameters=[OpenApiParameter('verification', str, description='A request id, or `none` for scans '
+                                 'linked to no request (FBG-136)'),
+                *(OpenApiParameter(n, str) for n in ('document_type', 'status')),
                 OpenApiParameter('review_status', str, description='Review queue state (T-4070)'),
                 OpenApiParameter('page', int), OpenApiParameter('page_size', int, description='1–100, default 20')],
     responses={200: inline_serializer('DocumentScanPage', {

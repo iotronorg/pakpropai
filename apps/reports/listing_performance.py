@@ -27,12 +27,12 @@ DEFAULT_LIMIT, MAX_LIMIT = 50, 200
 
 
 def scope_q(user, org, manager: bool) -> Q:
-    q = Q(owner=user) | Q(listed_by_agent__user=user)
-    if org is not None:
-        q |= Q(organization=org, assigned_agent__user=user)
-        if manager:
-            q |= Q(organization=org)
-    return q
+    mine = Q(owner=user) | Q(listed_by_agent__user=user)
+    if org is None:                                    # the personal workspace
+        return mine
+    if manager:
+        return Q(organization=org)
+    return Q(organization=org) & (mine | Q(assigned_agent__user=user))    # FBG-138: only this org's listings
 
 
 def _pct(part, whole):

@@ -14,7 +14,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.core.permissions import IsAdminOrOrgAdmin
+from apps.core.scope import IsOrgAdminOrViewer
 
 from .models import AITrace
 from .views import _scope_org
@@ -77,8 +77,8 @@ def _per(total, n):
 
 
 class AICostReportView(APIView):
-    """Org owner/admin: the active org. Platform admin: everything, or ?org=<uuid>. Days are UTC."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    """Org owner/admin/viewer: the active org (FBG-139). Platform admin: everything, or ?org=<uuid>. Days are UTC."""
+    permission_classes = [IsOrgAdminOrViewer]
 
     @extend_schema(responses=AICostReportSerializer, parameters=[
         OpenApiParameter('start', str, description='YYYY-MM-DD (default: 30 days)'),
@@ -90,7 +90,7 @@ class AICostReportView(APIView):
 
         from apps.leads.models import Lead
         start, end = _range(request.query_params)
-        org = _scope_org(request)
+        org = _scope_org(request, readers=True)
         window = {'created_at__gte': datetime.combine(start, time.min, dt_timezone.utc),
                   'created_at__lt': datetime.combine(end + timedelta(days=1), time.min, dt_timezone.utc)}
         traces = AITrace.objects.filter(**window).order_by()

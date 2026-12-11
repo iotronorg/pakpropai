@@ -9,7 +9,11 @@ ORG = OpenApiParameter('org', str, description='Platform admins: the organizatio
 
 token_budget = extend_schema(parameters=[ORG], responses={200: inline_serializer('TokenBudgetStatus', {
     'used': s.IntegerField(), 'limit': s.IntegerField(), 'percent': s.FloatField(),
-    'state': s.CharField(help_text='ok | warning | throttled | hard_limit')}), 400: ERROR, 404: ERROR},
+    'state': s.CharField(help_text='ok | warning | throttled | hard_limit'),
+    'stopped': inline_serializer('AIStopState', {
+        'scope': s.ChoiceField(['platform', 'market', 'organization']), 'since': s.DateTimeField()},
+        allow_null=True, help_text='FBG-140: the stop of the assistant in force for this organization, or null')}),
+    400: ERROR, 404: ERROR},
     description='The organization\'s sliding-window token budget; `org` is required for platform admins.')
 token_usage = extend_schema(
     parameters=[ORG, OpenApiParameter('start', OpenApiTypes.DATETIME), OpenApiParameter('end', OpenApiTypes.DATETIME),

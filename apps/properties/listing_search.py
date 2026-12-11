@@ -56,6 +56,8 @@ class Hit:
     tradeoffs: list
     also_listed: list = field(default_factory=list)       # other matching copies of the same property
     also_listed_count: int = 0
+    reason_codes: list = field(default_factory=list)      # FBG-148: [{code, values}], same order as reasons
+    tradeoff_codes: list = field(default_factory=list)
 
 
 @dataclass
@@ -365,51 +367,70 @@ def price_text(p: Property) -> str:
     return text
 
 
-def _explain(p, c, names, weights, labels, keys, as_of):
+def _explain(p, c, names, weights, labels, keys, as_of, *, coded: bool = False):
+    """``(reasons, tradeoffs)``: English sentences. ``coded`` adds, for each, ``{code, values}`` (FBG-148) so a
+    client can say it in the reader's language: ``((reasons, reason_codes), (tradeoffs, tradeoff_codes))``."""
     good, bad = [], []
 
-    def add(weight, text):
-        good.append((weight, text))
+    def add(weight, text, code, **values):
+        good.append((weight, text, code, values))
+
+    def against(weight, text, code, **values):
+        bad.append((weight, text, code, values))
 
     f = {n: getattr(p, f'f_{n}') or 0.0 for n in names}
     if c.price.max:
-        add(weights['price'] * max(f.get('price', 0), 0.5), f'Within your budget ({price_text(p)})')
+        price, price_type = shown_price(p)
+        add(weights['price'] * max(f.get('price', 0), 0.5), f'Within your budget ({price_text(p)})', 'within_budget',
+            price=None if p.price_on_request else price, currency=p.currency, price_type=price_type)
         if f.get('price', 1) < 0.6:
-            bad.append((weights['price'], 'Near the top of your budget'))
+            against(weights['price'], 'Near the top of your budget', 'near_budget_top')
     if c.location.geo and c.location.geo.type == 'radius':
-        add(weights['location'] * f.get('location', 0), f'{p.distance_km:.1f} km from the point you chose')
+        add(weights['location'] * f.get('location', 0), f'{p.distance_km:.1f} km from the point you chose',
+            'distance', km=round(float(p.distance_km), 1))
     elif c.location.location_ids or c.location.free_text:
-        add(weights['location'] * f.get('location', 0.5), f'In {p.location}, {p.city}')
+        add(weights['location'] * f.get('location', 0.5), f'In {p.location}, {p.city}', 'in_area',
+            location=p.location, city=p.city)
         if c.location.location_ids and p.location_ref_id is None:
-            bad.append((weights['location'] / 2, 'Area taken from the lister\'s text, not matched on our map'))
+            against(weights['location'] / 2, 'Area taken from the lister\'s text, not matched on our map',
+                    'area_from_text')
     if c.bedrooms.min is not None:
-        add(20, f'{p.bedrooms} bedroom{"s" if p.bedrooms != 1 else ""} (you asked for {c.bedrooms.min}+)')
+        add(20, f'{p.bedrooms} bedroom{"s" if p.bedrooms != 1 else ""} (you asked for {c.bedrooms.min}+)',
+            'bedrooms', bedrooms=p.bedrooms, asked=c.bedrooms.min)
     if c.size.min is not None or c.size.max is not None:
-        add(weights['size'] * f.get('size', 1), f'{size_text(p)} fits the size you asked for')
+        add(weights['size'] * f.get('size', 1), f'{size_text(p)} fits the size you asked for', 'size_fits',
+            size_value=float(p.size_value) if p.size_value is not None else None, size_unit=p.size_unit or None)
     for k in [*c.amenities_required, *c.accessibility]:
-        add(18, f'{labels.get(k, k)} listed in amenities')
+        add(18, f'{labels.get(k, k)} listed in amenities', 'amenity_listed', amenity=k)
     for k in c.amenities_preferred:
         if k in keys:
-            add(weights['amenities'], f'{labels.get(k, k)} listed in amenities')
+            add(weights['amenities'], f'{labels.get(k, k)} listed in amenities', 'amenity_listed', amenity=k)
         else:
-            bad.append((weights['amenities'], f'{labels.get(k, k)} not listed'))
+            against(weights['amenities'], f'{labels.get(k, k)} not listed', 'amenity_missing', amenity=k)
     days = max(0, (as_of - (p.published_at or p.created_at)).days)
     if days <= 7:
-        add(weights['freshness'], 'Listed today' if days == 0 else f'Listed {days} day{"s" if days != 1 else ""} ago')
+        add(weights['freshness'], 'Listed today' if days == 0 else f'Listed {days} day{"s" if days != 1 else ""} ago',
+            'listed_recently', days=days)
     elif days > 60:
-        bad.append((weights['freshness'], f'Listed {days} days ago'))
+        against(weights['freshness'], f'Listed {days} days ago', 'listed_long_ago', days=days)
     if p.legal_status == Property.LegalStatus.VERIFIED:
-        add(weights['verification'], 'Documents verified')
+        add(weights['verification'], 'Documents verified', 'documents_verified')
     elif p.legal_status == Property.LegalStatus.DISPUTED:
-        bad.append((100, 'Legal status is disputed'))
+        against(100, 'Legal status is disputed', 'legal_disputed')
     else:
-        bad.append((weights['verification'], 'Documents not verified'))
+        against(weights['verification'], 'Documents not verified', 'documents_unverified')
     if p.status == Property.Status.UNDER_OFFER:
-        bad.append((90, 'Already under offer'))
+        against(90, 'Already under offer', 'under_offer')
     if p.price_on_request:
-        bad.append((30, 'Price on request'))
-    top = lambda items, n: [t for _, t in sorted(items, key=lambda x: -x[0])[:n]]     # noqa: E731 - stable sort
-    return top(good, 3), top(bad, 1)
+        against(30, 'Price on request', 'price_on_request')
+
+    def top(items, n):
+        chosen = sorted(items, key=lambda x: -x[0])[:n]               # stable sort
+        return [t for _, t, _, _ in chosen], [{'code': code, 'values': v} for _, _, code, v in chosen]
+    (reasons, reason_codes), (tradeoffs, tradeoff_codes) = top(good, 3), top(bad, 1)
+    if coded:
+        return (reasons, reason_codes), (tradeoffs, tradeoff_codes)
+    return reasons, tradeoffs
 
 
 def summary(p: Property) -> dict:
@@ -419,6 +440,8 @@ def summary(p: Property) -> dict:
         'id': str(p.pk), 'ref_no': p.ref_no, 'title': public_text(p, p.title), 'city': p.city, 'location': p.location,
         'price': None if p.price_on_request else p.price, 'currency': p.currency, 'price_type': p.price_type,
         'purpose': p.purpose, 'category': p.category, 'subtype': p.subtype, 'size': size_text(p),
+        'size_value': float(p.size_value) if p.size_value is not None else None,       # FBG-146
+        'size_unit': p.size_unit or None,
         'bedrooms': p.bedrooms, 'bathrooms': p.bathrooms,
         'verified': p.legal_status == Property.LegalStatus.VERIFIED,
         'price_display': price_text(p), 'rent_terms': rent_terms(p),
@@ -593,10 +616,12 @@ def execute(c: SearchCriteria, *, viewer_org=None, sort: str = 'relevance', limi
     copies = _also_listed(base, rows) if collapse else {}
     hits = []
     for p in rows:
-        reasons, tradeoffs = _explain(p, c, names, weights, labels, {a.key for a in p.amenities.all()}, as_of)
+        (reasons, reason_codes), (tradeoffs, tradeoff_codes) = _explain(
+            p, c, names, weights, labels, {a.key for a in p.amenities.all()}, as_of, coded=True)
         others = copies.get(p.pk, [])
         hits.append(Hit(p, round((p.score or 0) * 100), reasons, tradeoffs,
-                        [copy_summary(q) for q in others[:ALSO_LISTED_SHOWN]], len(others)))
+                        [copy_summary(q) for q in others[:ALSO_LISTED_SHOWN]], len(others),
+                        reason_codes, tradeoff_codes))
     next_cursor = None
     if more:
         next_cursor = signing.dumps({'k': rows[-1].sort_key, 'i': str(rows[-1].pk), 't': as_of.isoformat(),

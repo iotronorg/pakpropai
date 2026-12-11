@@ -870,3 +870,26 @@
 ### Handoff → session 51
 1. `git status`: session 50 is uncommitted on top of `b3d82ae`. **Do not commit** unless the owner asks. New: `tests/test_fbg_session50.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session‑50 contracts. Other tracked routes (`celery.process_whatsapp`, …) still record no latency.
+
+## 2026-12-10 — Session 51: frontend backend gaps (FBG‑136…156)
+- **Objective:** close the gaps that frontend sessions 52–63 added (ADR‑096). No owner decision was needed.
+- **Completed:**
+  - FBG‑136…156. FBG‑152 is only partly closed: the pending‑action texts stay English, so the web labels them by `tool`.
+  - Frontend docs updated: gap register 1.36, API map "Contracts shipped in backend session 51", KI‑FE statuses, changelog.
+- **Found:**
+  - The investment return left out the loan repaid and counted payments after the loan ended (FBG‑150: −134 % on a sound purchase).
+  - Hand‑off requests were never recorded.
+  - The copilot let any organization admin connect, and the first disconnect turned it off for everyone.
+  - Admins could assign another organization's agent to a listing.
+  - Exports with a bad day were queued and never finished.
+- **Tests:** new `tests/test_fbg_session51.py` (34). Updated: `test_copilot_stream`, `test_mvp_data_protection`, `test_public_listings`. Full run **3241 passed, 1 skipped, 1 failed** (484 subtests, 903 s): the failure was `test_llm::test_market_neutral_templates`, because the new `search.parse` prompt named Urdu and marla. The prompt was made market‑neutral (`{area_unit}`, `{currency}`), and a render test was added. Then `test_llm` and `test_fbg_session51` were re‑run (43 + 34 passed), which gives 3243 passed, 1 skipped. Migrations `reports 0004`, `leads 0033`. **Not committed.**
+
+### Handoff → session 52
+1. `git status`: session 51 is uncommitted on top of `6b40a04`. **Do not commit** unless the owner asks.
+   - New files: `apps/ai/search_parse.py`, `apps/leads/saved_listing_views.py`, the two migrations, `tests/test_fbg_session51.py`.
+2. Deploy: GO_LIVE §88 (migrations; optional `REPORT_EXPORT_RATE`, `SEARCH_PARSE_RATE`).
+3. Dev:
+   - Only the Future gaps (003, 019, 029, 031–033) are left.
+   - The frontend adopts the session‑51 contracts and adds `reports` to its workspace notification paths.
+   - Possible follow‑up: localized pending‑action texts (FBG‑152 partial).
+

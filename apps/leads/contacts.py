@@ -26,7 +26,8 @@ import binascii
 from datetime import datetime
 
 from django.db import transaction
-from django.db.models import Count, Max, Q
+from django.db.models import Count, DateTimeField, Max, OuterRef, Q, Subquery
+from django.db.models.functions import Greatest
 from django.utils.dateparse import parse_datetime
 
 from .models import ConversationMessage, CRMContact, Lead, UnifiedMessage
@@ -132,8 +133,24 @@ def _known(org, ids) -> set:
                .values_list('user_id', flat=True))
 
 
-def people(visible, org, *, search: str = '', tag: str = ''):
-    """One row per person among the caller's leads of ``org``, most recent activity first."""
+ORDERINGS = {'-last_lead_at': ('-last_lead_at', 'user_id'),
+             '-last_message_at': ('-last_message_at', '-last_lead_at', 'user_id')}       # FBG-155
+
+
+def _last_message(visible, org):
+    """FBG-155: the newest message with the person under ``org``: the CRM log of the leads the caller sees,
+    or the person's WhatsApp chat with the organization's number (either direction)."""
+    crm = (ConversationMessage.objects.filter(lead__in=visible.filter(organization=org),
+                                              lead__user_id=OuterRef('user_id'))
+           .filter(Q(enquiry__isnull=True) | Q(enquiry__organization=org)).order_by('-created_at'))
+    wa = UnifiedMessage.objects.filter(session__isnull=False, session__organization_id=org.pk,
+                                       session__user_id=OuterRef('user_id')).order_by('-created_at')
+    return Greatest(Subquery(crm.values('created_at')[:1], output_field=DateTimeField()),
+                    Subquery(wa.values('created_at')[:1], output_field=DateTimeField()))
+
+
+def people(visible, org, *, search: str = '', tag: str = '', ordering: str = '-last_lead_at'):
+    """One row per person among the caller's leads of ``org``, most recent lead first (or ``ordering``)."""
     leads = visible.filter(organization=org)
     if tag:
         tagged = CRMContact.objects.filter(organization=org, tags__contains=[tag]).values('user_id')
@@ -146,11 +163,23 @@ def people(visible, org, *, search: str = '', tag: str = ''):
         if len(digits) >= 4:                      # a phone search never finds a person who withheld it
             q |= Q(user__phone__contains=digits, contact_withheld=False)
         leads = leads.filter(q)
-    return (leads.order_by().values('user_id')
+    from django.db.models import F
+    keys = ORDERINGS.get(ordering, ORDERINGS['-last_lead_at'])
+    rows = (leads.order_by().values('user_id')
             .annotate(leads=Count('pk', distinct=True), open_leads=Count('pk', filter=OPEN, distinct=True),
                       shared=Count('pk', filter=Q(contact_withheld=False), distinct=True),
                       last_lead_at=Max('created_at'), last_contacted_at=Max('last_contacted_at'))
-            .order_by('-last_lead_at', 'user_id'))
+            .annotate(last_message_at=_last_message(visible, org)))
+    return rows.order_by(*(F(k[1:]).desc(nulls_last=True) if k.startswith('-') else k for k in keys))
+
+
+def tags_in_use(visible, org) -> list[dict]:
+    """FBG-155: the tags on the people the caller sees in ``org``, most used first."""
+    from collections import Counter
+    people_ids = visible.filter(organization=org).values('user_id')
+    counts = Counter(t for tags in CRMContact.objects.filter(organization=org, user_id__in=people_ids)
+                     .values_list('tags', flat=True) for t in (tags or []))
+    return [{'tag': t, 'contacts': n} for t, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))]
 
 
 def people_dicts(org, rows) -> list[dict]:
@@ -165,7 +194,8 @@ def people_dicts(org, rows) -> list[dict]:
         out.append({'id': str(r['user_id']), 'name': (n.name if n and n.name else None) or (u.name if u and u.pk in known else None),
                     'phone': u.phone if u and r['shared'] else None, 'contact_withheld': not r['shared'],
                     'tags': n.tags if n else [], 'leads': r['leads'], 'open_leads': r['open_leads'],
-                    'last_lead_at': r['last_lead_at'], 'last_contacted_at': r['last_contacted_at']})
+                    'last_lead_at': r['last_lead_at'], 'last_contacted_at': r['last_contacted_at'],
+                    'last_message_at': r.get('last_message_at')})
     return out
 
 

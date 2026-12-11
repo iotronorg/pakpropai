@@ -85,8 +85,17 @@ class RecommendationEngineTests(TestCase):
             is_active=True,
         )
         from apps.whatsapp.copilot_stream import CopilotIntent
+        from apps.properties import listing_search as S
         intent = CopilotIntent(intent='property_search', confidence=0.9)
-        with patch.object(CopilotRecommendationEngine, '_ai_response', return_value=None):
+        villa = Property.objects.get(title='Test Villa')
+        # FBG-153: cards come from the conversation's last search (stubbed here)
+        found = MagicMock(hits=[S.Hit(listing=villa, score=90, reasons=['In Dubai'], tradeoffs=[])])
+        with patch.object(CopilotRecommendationEngine, '_ai_response', return_value=None), \
+                patch('apps.conversations.models.ConversationState.objects.filter') as state, \
+                patch('apps.properties.criteria.parse', return_value=MagicMock()), \
+                patch('apps.properties.criteria.prepare', return_value=(MagicMock(missing_required=[]), [])), \
+                patch('apps.properties.listing_search.execute', return_value=found):
+            state.return_value.first.return_value = MagicMock(active_criteria={'location': 'Dubai', 'purpose': 'sale'})
             items = CopilotRecommendationEngine.build_recommendations(intent, self._session, self._org)
         inv = [i for i in items if i.type == 'inventory_card']
         self.assertGreater(len(inv), 0)
@@ -144,6 +153,7 @@ class CopilotTaskTests(TestCase):
             organization=self._org,
             conversation_mode='AGENT_MANAGED',
             copilot_active=True,
+            controlled_by=self._dev,                   # FBG-154: only a held chat gets suggestions
         )
         # Create a dummy inbound message
         from apps.whatsapp.models import WhatsAppMessage
@@ -277,6 +287,7 @@ class CopilotConsumerIntegrationTests(TransactionTestCase):
             organization=self._org,
             conversation_mode='AGENT_MANAGED',
             copilot_active=False,
+            controlled_by=self._dev,                   # FBG-154: the socket is for the chat's holder
         )
 
     def _make_jwt(self, user):

@@ -260,6 +260,7 @@ def generate_report_task(report_id: str):
         logger.exception(f"generate_report_task failed for {report_id}: {exc}")
         report.status = Report.Status.FAILED
         report.save(update_fields=['status'])
+        _notify_user(report, failed=True)                       # FBG-142: say it, don't leave it pending
 
 
 # ─── Content builders ─────────────────────────────────────────────────────────
@@ -616,7 +617,9 @@ def _save_pdf(report, pdf_bytes: bytes) -> str:
 
 # ─── Notification ─────────────────────────────────────────────────────────────
 
-def _notify_user(report):
+def _notify_user(report, failed: bool = False):
+    """``report_ready`` / ``report_failed`` to the person who asked; FBG-142: opens the Reports page of
+    the report's organization (``/w/{org}/reports``)."""
     try:
         title_map = {
             'property_analysis': 'Property Analysis',
@@ -626,6 +629,15 @@ def _notify_user(report):
         }
         label = title_map.get(report.report_type, 'Report')
         from apps.notifications.services import notify_user
+        org_id = report.organization_id
+        common = {'event': 'report.failed' if failed else 'report.ready',
+                  'path': f'/w/{org_id}/reports' if org_id else '',
+                  'entity': ('report', report.pk), 'organization': report.organization}
+        if failed:
+            notify_user(report.user, title=f"{label} Report Failed",
+                        message=f"Your {label} report could not be made. Please try again.",
+                        event_type='report_ready', send_whatsapp=False, **common)
+            return
         notify_user(
             report.user,
             title=f"{label} Report Ready",
@@ -635,6 +647,7 @@ def _notify_user(report):
                 f"{report.file_url}"
             ),
             event_type='report_ready',
+            **common,
         )
     except Exception as exc:
-        logger.warning(f"Failed to notify user {report.user.phone} for report {report.id}: {exc}")
+        logger.warning(f"Failed to notify user {report.user_id} for report {report.id}: {exc}")

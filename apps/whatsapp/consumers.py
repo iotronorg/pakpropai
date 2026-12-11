@@ -193,9 +193,14 @@ class AgentCopilotConsumer(AsyncWebsocketConsumer):
     Group: copilot_{org_id}_{session_id}
 
     On connect:  set session.copilot_active = True
-    On disconnect: set session.copilot_active = False
+    On disconnect: set session.copilot_active = False once no connection is left (counted, FBG-154)
     On copilot_update event: broadcast recommendations JSON to the connected agent
+
+    FBG-154: only the team member who holds the chat (``controlled_by``, set by ``take-control/``, which
+    applies the lead's-agent-or-staff rule) may connect; a connection whose person no longer holds the
+    chat is closed (4003) at its next update.
     """
+    CONN_TTL = 12 * 60 * 60
 
     async def connect(self):
         user = self.scope.get("user")
@@ -223,9 +228,11 @@ class AgentCopilotConsumer(AsyncWebsocketConsumer):
 
         self.session_id = str(session.id)
         self.org_id     = str(session.organization_id)
+        self.user_id    = user.pk
         self.group_name = f"copilot_{self.org_id}_{self.session_id}"
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self._count(+1)
         await self._set_copilot_active(session_id, True)
         await self.accept()
 
@@ -233,11 +240,16 @@ class AgentCopilotConsumer(AsyncWebsocketConsumer):
         if hasattr(self, "group_name"):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
         if hasattr(self, "session_id"):
-            await self._set_copilot_active(self.session_id, False)
+            left = await self._count(-1)
+            if left <= 0:                       # FBG-154: one person leaving no longer turns it off for others
+                await self._set_copilot_active(self.session_id, False)
 
     # ── Group event handler ───────────────────────────────────────────────────
 
     async def copilot_update(self, event):
+        if not await self._still_holder():      # FBG-154: control moved to someone else (or back to the AI)
+            await self.close(code=4003)
+            return
         await self.send(text_data=json.dumps(event))
 
     # ── Helpers ───────────────────────────────────────────────────────────────
@@ -252,14 +264,30 @@ class AgentCopilotConsumer(AsyncWebsocketConsumer):
 
     @sync_to_async
     def _is_allowed(self, user, session):
-        if user.role == "admin":
-            return True
-        from apps.organizations.models import OrganizationMembership
-        return OrganizationMembership.objects.filter(
-            user=user,
-            organization=session.organization,
-            is_active=True,
-        ).exists()
+        """FBG-154: the holder of the chat only (was: any active member of the organization, or any admin)."""
+        return bool(session.organization_id) and session.controlled_by_id == user.pk
+
+    @sync_to_async
+    def _still_holder(self):
+        from apps.whatsapp.models import WhatsAppSession
+        return WhatsAppSession.objects.filter(id=self.session_id, conversation_mode="AGENT_MANAGED",
+                                              controlled_by_id=self.user_id).exists()
+
+    @sync_to_async
+    def _count(self, step: int) -> int:
+        """Open copilot connections of this chat (FBG-154), kept in the cache for ``CONN_TTL``."""
+        from django.core.cache import cache
+        key = f"copilot:conns:{self.session_id}"
+        cache.add(key, 0, timeout=self.CONN_TTL)
+        try:
+            n = cache.incr(key, step) if step > 0 else cache.decr(key, -step)
+        except ValueError:                      # expired between add and incr
+            cache.set(key, max(step, 0), timeout=self.CONN_TTL)
+            n = max(step, 0)
+        cache.touch(key, self.CONN_TTL)
+        if n <= 0:
+            cache.delete(key)
+        return n
 
     @sync_to_async
     def _set_copilot_active(self, session_id, value: bool):

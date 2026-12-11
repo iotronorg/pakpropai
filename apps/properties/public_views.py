@@ -17,21 +17,14 @@ from . import analytics as A
 from . import criteria as C
 from . import listing_search as S
 from . import public_listings as P
-from .search_views import ListingCopySerializer, ListingSummarySerializer
+from .search_views import (CodedReasonSerializer, LicencesSerializer, ListerSerializer, ListingCopySerializer,  # noqa: F401
+                           ListingSummarySerializer, PublicImageSerializer)
 
 MAX_AGE = 60
 
 
 class PublicListingThrottle(AnonRateThrottle):
     scope = 'public_listings'
-
-
-class PublicImageSerializer(serializers.Serializer):
-    url = serializers.CharField()
-    thumbnail_url = serializers.CharField()
-    alt_text = serializers.CharField(allow_blank=True)
-    width = serializers.IntegerField(allow_null=True)
-    height = serializers.IntegerField(allow_null=True)
 
 
 class PublicCardSerializer(ListingSummarySerializer):
@@ -44,12 +37,6 @@ class PublicAmenitySerializer(serializers.Serializer):
     labels = serializers.JSONField()
 
 
-class LicencesSerializer(serializers.Serializer):
-    permit = serializers.CharField(allow_null=True, help_text='AE: RERA / Trakheesi permit number')
-    agent_brn = serializers.CharField(allow_null=True, help_text="AE: the agent's Broker Registration Number")
-    agency_orn = serializers.CharField(allow_null=True, help_text="AE: the agency's Office Registration Number")
-
-
 class NearbyItemSerializer(serializers.Serializer):
     kind = serializers.CharField()
     name = serializers.CharField(allow_null=True)
@@ -60,13 +47,6 @@ class NearbySerializer(serializers.Serializer):
     items = NearbyItemSerializer(many=True)
     approximate = serializers.BooleanField()
     attribution = serializers.CharField(help_text='Show it wherever these facts are shown (ODbL)')
-
-
-class ListerSerializer(serializers.Serializer):
-    type = serializers.CharField()
-    name = serializers.CharField(allow_null=True)
-    slug = serializers.CharField(allow_null=True)
-    licences = LicencesSerializer(allow_null=True, help_text='Licence numbers in markets that require them (T-5014)')
 
 
 class PublicContactSerializer(serializers.Serializer):
@@ -113,6 +93,8 @@ class PublicHitSerializer(serializers.Serializer):
     match_score = serializers.IntegerField()
     reasons = serializers.ListField(child=serializers.CharField())
     tradeoffs = serializers.ListField(child=serializers.CharField())
+    reason_codes = CodedReasonSerializer(many=True, help_text='FBG-148: `reasons` as codes with values, same order')
+    tradeoff_codes = CodedReasonSerializer(many=True, help_text='FBG-148: `tradeoffs` as codes with values')
     also_listed = ListingCopySerializer(many=True)
     also_listed_count = serializers.IntegerField()
 
@@ -244,7 +226,8 @@ class PublicListingSearchView(PublicView):
         A.shown(request, [h.listing for h in found.hits])
         return self.cached(request, PublicSearchSerializer({
             'results': [{'listing': P.card(h.listing, request), 'match_score': h.score, 'reasons': h.reasons,
-                         'tradeoffs': h.tradeoffs, 'also_listed': h.also_listed,
+                         'tradeoffs': h.tradeoffs, 'reason_codes': h.reason_codes,
+                         'tradeoff_codes': h.tradeoff_codes, 'also_listed': h.also_listed,
                          'also_listed_count': h.also_listed_count} for h in found.hits],
             'total': found.total, 'next_cursor': found.next_cursor,
             'ranking_version': found.ranking_version, 'sort': found.sort}).data)

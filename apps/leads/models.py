@@ -648,3 +648,25 @@ class UnifiedMessage(models.Model):
         managed  = False
         db_table = 'unified_messages'
         ordering = ['created_at']
+
+
+class LeadListing(models.Model):
+    """
+    FBG-148: a listing the team kept for a lead ("add to the lead's matches" from Find listings).
+    Unlike ``properties/recommended/?lead=`` (computed each time) these are chosen by a person.
+    """
+    id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    lead       = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name='saved_listings')
+    property   = models.ForeignKey('properties.Property', on_delete=models.CASCADE, related_name='saved_for_leads')
+    added_by   = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    note       = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'lead_saved_listings'
+        ordering = ['-created_at', 'pk']
+        constraints = [models.UniqueConstraint(fields=['lead', 'property'], name='lead_saved_listing_unique')]
+
+    def __str__(self):
+        return f'{self.property_id} kept for lead {self.lead_id}'

@@ -37,16 +37,31 @@ generate = extend_schema(
                                          help_text='loan_eligibility, tax_advisory; default: the property price'),
         'ownership_type': s.ChoiceField(['filer', 'non_filer'], required=False, help_text='tax_advisory'),
         'holding_years': s.IntegerField(required=False, min_value=0, help_text='tax_advisory'),
-        'purchase_price': s.IntegerField(required=False, min_value=0, help_text='tax_advisory (capital gains)')},
+        'purchase_price': s.IntegerField(required=False, min_value=0, help_text='tax_advisory (capital gains)'),
+        # FBG-142: the CSV export filters (FBG-023)
+        'status': s.CharField(required=False, help_text='leads_csv: a lead status; listings_csv: a listing status'),
+        'created_after': s.CharField(required=False, help_text='leads_csv: ISO 8601 day or date-time'),
+        'created_before': s.CharField(required=False, help_text='leads_csv: ISO 8601 day or date-time')},
         help_text='Other keys are passed to the report as its input'),
     responses={202: inline_serializer('ReportQueued', {
-        'id': s.UUIDField(), 'report_type': s.CharField(), 'status': s.CharField(), 'created_at': s.DateTimeField()}),
-        400: ERROR, 404: ERROR})
+        'id': s.UUIDField(), 'report_type': s.CharField(), 'status': s.CharField(), 'created_at': s.DateTimeField(),
+        'download': s.CharField(required=False, help_text='CSV exports only: the address that streams the file')}),
+        400: ERROR, 403: ERROR, 404: ERROR, 429: ERROR},
+    description='AI reports: 5 an hour (`report_generate`). FBG-143: CSV exports (`leads_csv`, `listings_csv`) '
+                'have their own limit (`report_export`, default 30 an hour) and bad filters are refused here '
+                'with field errors (400), never in the download.')
 status_ = extend_schema(responses={200: inline_serializer('ReportState', {**REPORT}), 403: ERROR, 404: ERROR})
 download = extend_schema(responses={302: OpenApiResponse(description='Redirect to the PDF'), 403: ERROR, 404: ERROR,
                                     409: OpenApiResponse(description='Not ready yet')})
-mine = extend_schema(responses=inline_serializer('ReportHistoryItem', {**REPORT}, many=True),
-                     description='The 50 most recent.')
+mine = extend_schema(
+    parameters=[OpenApiParameter('organization', str, description='FBG-142: only reports made in this '
+                                                                  'organization (UUID), or `none`')],
+    responses={200: inline_serializer('ReportHistoryItem', {
+        **REPORT,
+        'organization_id': s.UUIDField(allow_null=True, help_text='FBG-142: the organization it was made in'),
+        'download': s.CharField(allow_null=True, help_text='CSV exports: the address that streams the file')},
+        many=True), 400: ERROR},
+    description='The caller\'s 50 most recent.')
 my_stats = extend_schema(parameters=[PERIOD], responses={200: inline_serializer('AgentPersonalStats', {
     'organization_id': s.UUIDField(allow_null=True, help_text='FBG-135: with X-Organization-ID, leads and listings '
                                    'count only that organization; null: every organization'),
@@ -89,11 +104,31 @@ revenue = extend_schema(parameters=[PERIOD], responses=inline_serializer('Revenu
             help_text='ISO 4217 code → completed payments'),
         'total_completed_amount': s.IntegerField(help_text=_MIXED), 'by_gateway': counts(),
         'trend': trend('RevenuePaymentsTrend', required=False)})}))
-bot = extend_schema(parameters=[PERIOD], responses=inline_serializer('BotReport', {
-    **{n: s.IntegerField() for n in ('total_messages', 'inbound', 'outbound', 'total_sessions', 'active_users_7d',
-                                     'active_users_30d')},
-    'by_message_type': counts(), 'daily_trend': trend('BotDailyTrend', help_text='Last 14 days'),
-    'trend': trend('BotReportTrend', required=False)}))
+bot = extend_schema(
+    parameters=[PERIOD,
+                OpenApiParameter('org', str, description='Platform admins only: one organization (UUID)'),
+                OpenApiParameter('from', str, description='FBG-141: first local day of `period`, YYYY-MM-DD '
+                                                          '(default: 30 days before `to`)'),
+                OpenApiParameter('to', str, description='Last local day, YYYY-MM-DD (default: today)')],
+    description='Platform report admins: the platform, or `org`. Report readers of an organization '
+                '(owner, admins, managers, viewer): their active organization only (FBG-141).',
+    responses={200: inline_serializer('BotReport', {
+        'organization_id': s.UUIDField(allow_null=True, help_text='null: the whole platform'),
+        **{n: s.IntegerField() for n in ('total_messages', 'inbound', 'outbound', 'total_sessions',
+                                         'active_users_7d', 'active_users_30d')},
+        'by_message_type': counts(), 'daily_trend': trend('BotDailyTrend', help_text='Last 14 days'),
+        'trend': trend('BotReportTrend', required=False),
+        'period': inline_serializer('BotReportPeriod', {
+            'from': s.DateField(), 'to': s.DateField(),
+            **{n: s.IntegerField() for n in ('messages', 'inbound', 'outbound')},
+            'conversations': s.IntegerField(help_text='WhatsApp chats with a message in the period'),
+            'handoffs_requested': s.IntegerField(help_text='Times a client asked for a person (or the '
+                                                           'assistant handed over); counted from 2026-12-10'),
+            'taken_over': s.IntegerField(help_text='Times a team member took a chat over from the assistant'),
+            'daily': inline_serializer('BotReportDay', {
+                'date': s.DateField(), 'messages': s.IntegerField(), 'conversations': s.IntegerField()},
+                many=True, help_text='Every day of the period, zeros included')})}),
+        400: ERROR, 403: ERROR, 404: ERROR})
 monthly = extend_schema(
     parameters=[OpenApiParameter('org', str, description='Platform admins only: one organization (UUID)')],
     responses={200: inline_serializer('MonthlyReportItem', {
@@ -106,16 +141,30 @@ monthly = extend_schema(
 
 BI_ORG = OpenApiParameter('org', str, description='Required for platform admins: the organization (UUID)')
 BI_REFUSED = {400: ERROR, 403: ERROR, 404: ERROR}
-funnel = extend_schema(parameters=[BI_ORG], responses={200: inline_serializer('SalesFunnel', {
-    'stages': inline_serializer('SalesFunnelStage', {
-        'stage': s.CharField(help_text='Discover, Qualify, Verify, Connect, Negotiate, Transact'),
-        'count': s.IntegerField(), 'conversion': s.FloatField(help_text='Percent of Discover')}, many=True),
-    'total_leads': s.IntegerField(), 'overall_conversion': s.FloatField()}), **BI_REFUSED})
+funnel = extend_schema(
+    parameters=[BI_ORG,
+                OpenApiParameter('from', str, description='FBG-137: first local day of `period`, YYYY-MM-DD '
+                                                          '(default: 30 days before `to`)'),
+                OpenApiParameter('to', str, description='Last local day, YYYY-MM-DD (default: today)')],
+    responses={200: inline_serializer('SalesFunnel', {
+        'stages': inline_serializer('SalesFunnelStage', {
+            'stage': s.CharField(help_text='Discover, Qualify, Verify, Connect, Negotiate, Transact'),
+            'count': s.IntegerField(), 'conversion': s.FloatField(help_text='Percent of Discover')}, many=True,
+            help_text='All time, not nested (legacy; cached 5 minutes)'),
+        'total_leads': s.IntegerField(), 'overall_conversion': s.FloatField(),
+        'period': inline_serializer('SalesFunnelPeriod', {
+            'from': s.DateField(), 'to': s.DateField(),
+            'steps': inline_serializer('SalesFunnelStep', {
+                'key': s.ChoiceField(['leads', 'qualified', 'viewing', 'offer', 'won']),
+                'count': s.IntegerField(help_text='Leads created in the period that reached this step or a later one'),
+                'pct_of_previous': s.FloatField(), 'pct_of_first': s.FloatField()}, many=True)},
+            help_text='FBG-137: leads created in the period; each step is a part of the one before')}),
+        **BI_REFUSED})
 wa_tokens = extend_schema(parameters=[BI_ORG], responses={200: inline_serializer('WaTokenUsage', {
     'monthly': inline_serializer('WaTokenMonth', {'period': s.CharField(help_text='YYYY-MM'),
                                                   'tokens': s.IntegerField()}, many=True),
     'current_period': s.CharField(), 'current_month': s.IntegerField(), 'total_6m': s.IntegerField()}),
-    **BI_REFUSED}, description='The last six months.')
+    **BI_REFUSED}, description='The last six calendar months, oldest first, each once.')
 speed_leaderboard = extend_schema(
     parameters=[BI_ORG, OpenApiParameter('top_n', int, description='1–50, default 10'),
                 OpenApiParameter('refresh', str, enum=['1'], description='Recompute instead of the cached ranking'),

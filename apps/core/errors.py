@@ -71,11 +71,31 @@ def status_code_name(status_code: int) -> str:
     return 'server_error' if status_code >= 500 else 'error'
 
 
-def build_error(status_code: int, code: str, message: str, fields=None) -> dict:
+def build_error(status_code: int, code: str, message: str, fields=None, field_codes=None) -> dict:
     error = {'status': status_code, 'code': code, 'message': message}
     if fields:
         error['fields'] = fields
+    if field_codes:
+        error['field_codes'] = field_codes
     return {ENVELOPE_KEY: error, 'request_id': get_request_id()}
+
+
+def _field_codes(exc, fields) -> dict | None:
+    """FBG-146: ``{field: code}`` of the first error per field (``required``, ``invalid``,
+    ``licence.permit_required``, …), so clients can word the refusal in the reader's language."""
+    try:
+        codes = exc.get_codes()
+    except Exception:                       # noqa: BLE001 — the envelope must never fail
+        return None
+    if not isinstance(codes, dict) or not fields:
+        return None
+
+    def first(value):
+        while isinstance(value, (list, tuple)) and value:
+            value = value[0]
+        return value if isinstance(value, str) else None
+    out = {k: c for k in fields if (c := first(codes.get(k)))}
+    return out or None
 
 
 def _has_envelope(data: dict) -> bool:
@@ -126,16 +146,18 @@ def attach_envelope(response, exc):
     if not isinstance(data, dict) or _has_envelope(data):
         return response
 
-    fields = None
+    fields = field_codes = None
     if isinstance(exc, exceptions.ValidationError):
         fields = {k: v for k, v in data.items() if k not in NON_FIELD_KEYS} or None
+        field_codes = _field_codes(exc, fields)
         message = _first_message(data.get('non_field_errors') or data.get('detail')) or 'Invalid input.'
     else:
         message = _first_message(data.get('detail', data)) or 'Error.'
 
     if isinstance(exc, ApiError):
         data.setdefault('error', message)          # the legacy key of the responses it replaces
-    data.update(build_error(response.status_code, _code_for(exc, response.status_code), message, fields))
+    data.update(build_error(response.status_code, _code_for(exc, response.status_code), message, fields,
+                            field_codes))
     return response
 
 

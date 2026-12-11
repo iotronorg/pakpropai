@@ -9,6 +9,7 @@ import logging
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import Count, Q
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,43 @@ def compute_funnel(org):
     return result
 
 
+FUNNEL_STEPS = ('leads', 'qualified', 'viewing', 'offer', 'won')
+
+
+def compute_funnel_steps(org, p) -> dict:
+    """
+    FBG-137: the organization's leads created in period ``p`` (``performance.Period``), by the furthest
+    step each reached: all → qualified → viewing booked → offer made → won. A lead counts at a step
+    when it reached that step or a later one, so each step is a part of the one before.
+
+    qualified: status warm/qualified · viewing: a visit not cancelled · offer: any offer on the lead ·
+    won: its pipeline stage is of kind ``won``. Computed, not cached.
+    """
+    from django.db.models import Exists, OuterRef
+
+    from apps.leads.models import Appointment, Lead, LeadOffer as Offer, PipelineStage
+
+    leads = Lead.objects.filter(organization=org, created_at__gte=p.start, created_at__lt=p.end)
+    won = Q(stage__kind=PipelineStage.Kind.WON)
+    offer = won | Q(has_offer=True)
+    viewing = offer | Q(has_viewing=True)
+    qualified = viewing | Q(status__in=(Lead.Status.WARM, Lead.Status.QUALIFIED))
+    counts = leads.annotate(
+        has_offer=Exists(Offer.objects.filter(lead=OuterRef('pk'))),
+        has_viewing=Exists(Appointment.objects.filter(lead=OuterRef('pk'))
+                           .exclude(status=Appointment.Status.CANCELLED)),
+    ).aggregate(leads=Count('pk'), qualified=Count('pk', filter=qualified), viewing=Count('pk', filter=viewing),
+                offer=Count('pk', filter=offer), won=Count('pk', filter=won))
+    steps, previous = [], None
+    for key in FUNNEL_STEPS:
+        n = counts[key] or 0
+        steps.append({'key': key, 'count': n,
+                      'pct_of_previous': 100.0 if previous is None else _pct(n, previous),
+                      'pct_of_first': _pct(n, counts['leads'])})
+        previous = n
+    return {'from': p.first.isoformat(), 'to': p.last.isoformat(), 'steps': steps}
+
+
 # ── WhatsApp token usage ───────────────────────────────────────────────────────
 
 def compute_wa_token_usage(org):
@@ -94,15 +132,13 @@ def compute_wa_token_usage(org):
     if hit is not None:
         return hit
 
-    from datetime import timedelta
-
     now = timezone.now()
     months = []
     total = 0
 
-    for i in range(5, -1, -1):
-        dt = now - timedelta(days=30 * i)
-        period = dt.strftime('%Y-%m')
+    for i in range(5, -1, -1):                       # FBG-141: calendar months, each once
+        y, m = divmod(now.year * 12 + now.month - 1 - i, 12)
+        period = f'{y:04d}-{m + 1:02d}'
         redis_key = f'billing:{org.id}:wa_tokens:{period}'
         count = int(cache.get(redis_key) or 0)
         months.append({'period': period, 'tokens': count})

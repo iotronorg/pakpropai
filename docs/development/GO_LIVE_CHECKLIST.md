@@ -673,3 +673,14 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] Leave `CONFIG_UNFROZEN_FLAGS` empty for the MVP. Listing a frozen module there lets super/ops admins switch it on from the config page; production `check_release` still fails while it is on.
 - [ ] Assign platform roles (KI‑144, §86): `config/` is now super/ops only, so billing, AI, support and compliance admins lose the platform configuration page.
 - **Behaviour changes:** fraud blacklist POST needs `reason` and accepts phrases of up to six words; `config/` adds `sources` and `read_only` and refuses frozen modules; `ai_backend` and `gemini_model` are shown from the environment and skipped on PATCH; outage `updated_at` is ISO 8601; `security/chain-verify/` checks the newest events.
+
+## 88. Session-51 changes: frontend backend gaps FBG‑136…156 (ADR‑096)
+- [ ] Run migrations: `reports 0004_report_organization` (nullable column; CSV export rows are backfilled from their stored organization) and `leads 0033_lead_saved_listings` (new table).
+- [ ] Optional env: `REPORT_EXPORT_RATE` (CSV exports per person, default `30/hour`; AI reports keep `report_generate`) and `SEARCH_PARSE_RATE` (`search/parse/`, default `60/hour`).
+- **Behaviour changes:**
+  - `reports/bot/` answers the caller's active organization unless they are a platform report admin.
+  - The copilot socket admits only the person who holds the chat (admins included).
+  - A listing's `assigned_agent` must work for the listing's organization.
+  - CSV exports with a bad filter are refused with 400 at the start.
+  - Investment `total_return` now counts the loan repaid and the purchase costs, so figures change.
+  - Hand‑off requests are recorded as lead activity from this deploy on; `handoffs_requested` before it is 0.

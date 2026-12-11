@@ -68,8 +68,18 @@ class PropertySearchThrottle(RoleAwareUserThrottle):
 
 
 class ReportGenerateThrottle(RoleAwareUserThrottle):
-    """5 reports/hour — each report runs AI + Celery + PDF generation."""
+    """5 reports/hour — each report runs AI + Celery + PDF generation.
+    FBG-143: CSV exports (no AI) count separately, under ``report_export``."""
     scope = 'report_generate'
+    EXPORT_TYPES = ('leads_csv', 'listings_csv')
+
+    def allow_request(self, request, view):
+        data = request.data if isinstance(getattr(request, 'data', None), dict) else {}
+        if data.get('report_type') in self.EXPORT_TYPES:
+            self.scope = 'report_export'
+            self.rate = self.get_rate()
+            self.num_requests, self.duration = self.parse_rate(self.rate)
+        return super().allow_request(request, view)
 
 
 class BulkOperationThrottle(RoleAwareUserThrottle):

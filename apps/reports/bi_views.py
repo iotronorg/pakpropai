@@ -61,7 +61,15 @@ class FunnelAnalyticsView(APIView):
         org, err = _org_or_403(request)
         if err:
             return err
-        return Response(compute_funnel(org))
+        from rest_framework import exceptions
+
+        from . import performance as P
+        from .analytics_engine import compute_funnel_steps
+        try:                                                            # FBG-137: steps over a period
+            p = P.period(org, request.query_params.get('from'), request.query_params.get('to'))
+        except P.PeriodInvalid as exc:
+            raise exceptions.ValidationError({'period': str(exc)}) from None
+        return Response({**compute_funnel(org), 'period': compute_funnel_steps(org, p)})
 
 
 class WaTokenUsageView(APIView):

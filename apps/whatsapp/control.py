@@ -179,7 +179,8 @@ def release(session, user):
     session.conversation_mode = S.ConversationMode.AI_MANAGED
     session.controlled_by = None
     session.control_started_at = None
-    session.save(update_fields=['conversation_mode', 'controlled_by', 'control_started_at'])
+    session.copilot_active = False              # FBG-154: no suggestions once nobody holds the chat
+    session.save(update_fields=['conversation_mode', 'controlled_by', 'control_started_at', 'copilot_active'])
     _changed(session, user)
     return session
 
@@ -190,7 +191,8 @@ def revert(session) -> None:
     session.conversation_mode = S.ConversationMode.AI_MANAGED
     session.controlled_by = None
     session.control_started_at = None
-    session.save(update_fields=['conversation_mode', 'controlled_by', 'control_started_at'])
+    session.copilot_active = False              # FBG-154: also clears a flag a server stop left on
+    session.save(update_fields=['conversation_mode', 'controlled_by', 'control_started_at', 'copilot_active'])
     _changed(session, None)
 
 
@@ -206,6 +208,11 @@ def request_handoff(session, reason: str = 'talk_to_agent') -> None:
     session.save(update_fields=['handoff_requested_at', 'handoff_reason'])
     from apps.core import realtime
     lead = session_lead(session)
+    if lead is not None:                                   # FBG-141: kept, so hand-offs can be counted per period
+        from apps.leads.models import LeadActivity
+        LeadActivity.objects.create(lead=lead, action=LeadActivity.ActionType.HANDOVER,
+                                    meta={'requested': True, 'session_id': str(session.pk),
+                                          'reason': session.handoff_reason})
     realtime.emit(session.organization_id, 'handoff.requested',
                   {'lead_id': str(lead.pk) if lead else None, 'session_id': str(session.pk), 'reason': reason},
                   users=realtime.lead_users(lead) if lead else ())

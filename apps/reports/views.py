@@ -97,8 +97,10 @@ class ReportGenerateView(APIView):
         input_params = {k: v for k, v in request.data.items()
                         if k not in ('report_type', 'property_id')}
 
+        from apps.core.scope import membership_context
         report = Report.objects.create(
             user=request.user,
+            organization=membership_context(request.user)[0],   # FBG-142: the active organization
             property=prop,
             report_type=report_type,
             status=Report.Status.PENDING,
@@ -178,15 +180,29 @@ class MyReportsView(APIView):
 
     @API.mine
     def get(self, request):
-        reports = Report.objects.filter(user=request.user).order_by('-created_at')[:50]
+        reports = Report.objects.filter(user=request.user)
+        if raw := request.query_params.get('organization'):              # FBG-142
+            if raw == 'none':
+                reports = reports.filter(organization__isnull=True)
+            else:
+                import uuid
+                try:
+                    reports = reports.filter(organization_id=uuid.UUID(raw))
+                except ValueError:
+                    return Response({'detail': 'organization: a UUID, or none.',
+                                     'error_info': {'code': 'validation_error'}},
+                                    status=status.HTTP_400_BAD_REQUEST)
+        rows = reports.order_by('-created_at')[:50]
         return Response([{
             'id':          str(r.id),
             'report_type': r.report_type,
             'status':      r.status,
+            'organization_id': str(r.organization_id) if r.organization_id else None,
             'file_url':    r.file_url or None,
+            'download':    f'/api/v1/reports/{r.id}/download/' if r.report_type in CSV_TYPES else None,
             'created_at':  r.created_at.isoformat(),
             'ready_at':    r.ready_at.isoformat() if r.ready_at else None,
-        } for r in reports])
+        } for r in rows])
 
 
 class AgentPersonalReportView(APIView):
@@ -487,17 +503,50 @@ class RevenueReportView(APIView):
         return Response(result)
 
 
+class _PlatformOrOrgReports(PlatformReports):
+    """Platform report admins, or report readers of the active organization (FBG-141)."""
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        if user.role == 'admin':
+            return super().has_permission(request, view)
+        return report_org(user) is not None
+
+
 class BotReportView(APIView):
-    """GET /reports/bot/ — WhatsApp bot activity analytics. Admin only."""
-    permission_classes = [PlatformReports]
+    """
+    GET /reports/bot/ — WhatsApp bot activity. Platform report admins: the platform (or ``?org=``).
+    FBG-141: an organization's report readers get their active organization only, and every caller
+    gets ``period`` (``from``/``to``, local days of the organization; default the last 30) with
+    conversations, messages and hand-offs to a person.
+    """
+    permission_classes = [_PlatformOrOrgReports]
 
     @API.bot
     def get(self, request):
+        from rest_framework import exceptions
+
         from apps.leads.models import UnifiedMessage
         from apps.whatsapp.models import WhatsAppSession
+        from . import performance as P
+
+        org = None
+        if request.user.role != 'admin':
+            org = report_org(request.user)
+        elif raw := request.query_params.get('org'):
+            from apps.organizations.models import Organization
+            try:
+                org = Organization.objects.get(pk=raw)
+            except (Organization.DoesNotExist, ValidationError, ValueError):
+                raise exceptions.NotFound('Organization not found.') from None
 
         now  = timezone.now()
         msgs = UnifiedMessage.objects.filter(session__isnull=False)      # T-3100b: both logs
+        sessions = WhatsAppSession.objects.all()
+        if org is not None:
+            msgs, sessions = msgs.filter(organization_id=org.pk), sessions.filter(organization=org)
+        tz = user_timezone(request.user)
 
         cutoff_30d = now - datetime.timedelta(days=30)
         cutoff_7d  = now - datetime.timedelta(days=7)
@@ -514,7 +563,7 @@ class BotReportView(APIView):
         cutoff_14d = now - datetime.timedelta(days=14)
         daily_rows = (
             msgs.filter(created_at__gte=cutoff_14d)
-                .annotate(day=TruncDay('created_at', tzinfo=user_timezone(request.user)))
+                .annotate(day=TruncDay('created_at', tzinfo=tz))
                 .values('day')
                 .annotate(count=Count('id'))
                 .order_by('day')
@@ -531,10 +580,11 @@ class BotReportView(APIView):
         )
 
         result = {
+            'organization_id': str(org.pk) if org is not None else None,
             'total_messages':   msgs.count(),
             'inbound':          msgs.filter(direction='inbound').count(),
             'outbound':         msgs.filter(direction='outbound').count(),
-            'total_sessions':   WhatsAppSession.objects.count(),
+            'total_sessions':   sessions.count(),
             'active_users_7d':  active_7d,
             'active_users_30d': active_30d,
             'by_message_type':  by_type,
@@ -543,9 +593,42 @@ class BotReportView(APIView):
 
         period = request.query_params.get('period')
         if period in ('weekly', 'monthly'):
-            result['trend'] = _get_trend(msgs, 'created_at', period, user_timezone(request.user))
+            result['trend'] = _get_trend(msgs, 'created_at', period, tz)
 
+        try:
+            p = P.period(org, request.query_params.get('from'), request.query_params.get('to'))
+        except P.PeriodInvalid as exc:
+            raise exceptions.ValidationError({'period': str(exc)}) from None
+        result['period'] = _bot_period(msgs, org, p)
         return Response(result)
+
+
+def _bot_period(msgs, org, p) -> dict:
+    """FBG-141: conversations, messages and hand-offs in the period, with every day (zeros included)."""
+    from django.db.models import Q
+
+    from apps.leads.models import LeadActivity
+    window = msgs.filter(created_at__gte=p.start, created_at__lt=p.end)
+    agg = window.aggregate(messages=Count('id'), inbound=Count('id', filter=Q(direction='inbound')),
+                           outbound=Count('id', filter=Q(direction='outbound')),
+                           conversations=Count('session_id', distinct=True))
+    handovers = LeadActivity.objects.filter(action=LeadActivity.ActionType.HANDOVER,
+                                            created_at__gte=p.start, created_at__lt=p.end)
+    if org is not None:
+        handovers = handovers.filter(lead__organization=org)
+    per_day = {r['day'].date() if hasattr(r['day'], 'date') else r['day']: r for r in (
+        window.annotate(day=TruncDay('created_at', tzinfo=p.tz)).values('day')
+        .annotate(messages=Count('id'), conversations=Count('session_id', distinct=True)).order_by('day'))}
+    days, d = [], p.first
+    while d <= p.last:
+        row = per_day.get(d, {})
+        days.append({'date': d.isoformat(), 'messages': row.get('messages', 0),
+                     'conversations': row.get('conversations', 0)})
+        d += datetime.timedelta(days=1)
+    return {'from': p.first.isoformat(), 'to': p.last.isoformat(), **agg,
+            'handoffs_requested': handovers.filter(meta__requested=True).count(),
+            'taken_over': handovers.filter(meta__from='AI').count(),
+            'daily': days}
 
 
 class MonthlyReportListView(APIView):
