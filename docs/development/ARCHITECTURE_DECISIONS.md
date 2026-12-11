@@ -1513,3 +1513,9 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Fraud check (FBG‑165):** the fixed answers carry codes; reporting steps are per market (`verification.services._REPORT`). Prompt `fraud.check` v4 takes the language (English unless given, from `market_vars`).
 - **Knowledge files (FBG‑166):** `FileRefused.code` becomes the field code. Field codes carry no parameters, so the limits are in `limits`.
 - **Billing admin (FBG‑167, 168):** one function (`billing.usage.plan_usage`) gives the organization and the billing console the same figures.
+
+### ADR‑100 — Agent identity ids and WhatsApp session scope (session 56; owner approval 2026‑12‑11)
+- **KI‑145:** `national_id_number` and `tax_id_number` are personal data. `AgentSerializer` (team, available agents, suggested agents) leaves them out; `AgentSelfSerializer` (`agents/me/`) and `AgentAdminSerializer` (`agents/`, `agents/{id}/`) keep them (`IDENTITY_FIELDS`). The schema changes accordingly (the frontend reads them only in the console).
+- **`agents/available/`:** platform admins see every available agent; org owners/admins and org agents their organization's; everyone else (consumers, freelancers without an organization) an empty list. The frontend does not call it.
+- **KI‑146:** `whatsapp.control.visible_sessions` no longer opens a person's other chats through their leads (`known_people`, FBG‑065). Staff: sessions on the organization's number. Agents: sessions on their organization's number of people whose leads they hold there. Platform‑number chats stay platform‑only (2026‑12‑09).
+

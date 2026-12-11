@@ -3,8 +3,9 @@ Who may see a WhatsApp conversation, who controls it, the 24 h window, and hand-
 requests (FBG-016, FBG-059, FBG-060; owner decisions 2026-12-02).
 
 * **Scope** (``visible_sessions``): platform admins see all; the organization's STAFF
-  see the sessions on its number and those of its leads' people; agents see the
-  sessions of the people whose leads they are assigned. Matching is by
+  see the sessions on its own number; agents see the sessions on their organization's
+  number of the people whose leads they are assigned. A person's chats with another
+  organization's number are never shown (KI-146, owner 2026-12-11). Matching is by
   ``session.user`` (sessions store ``92…``, users ``+92…``, so the phone never
   matched: FBG-059).
 * **Control**: ``take`` sets ``AGENT_MANAGED`` with ``controlled_by``; another member
@@ -35,7 +36,6 @@ def lock_key(session_id) -> str:
 
 def visible_sessions(user, qs=None):
     from apps.core.scope import AGENTS, STAFF, org_role
-    from apps.leads.manual import known_people
     from apps.leads.models import Lead
     from .models import WhatsAppSession
     qs = WhatsAppSession.objects.all() if qs is None else qs
@@ -44,18 +44,17 @@ def visible_sessions(user, qs=None):
     org, role = org_role(user)
     # Owner 2026-12-09: chats on the platform number are for platform staff (role admin) only.
     qs = qs.filter(organization__isnull=False)
+    # KI-146 (owner 2026-12-11): only the organization's own number. A person who is also another
+    # agency's lead keeps their chats with that agency private (this replaces the FBG-065 clause).
     if org is not None and role in STAFF:
-        # FBG-065: a lead typed in by the team opens none of the person's other chats
-        people = known_people(Lead.objects.filter(organization=org))
-        return qs.filter(Q(organization=org) | Q(user_id__in=people))
+        return qs.filter(organization=org)
     agent = getattr(user, 'agent_profile', None)
     if agent is not None and (role in AGENTS or role is None and user.role == 'agent'):
-        people = Lead.objects.filter(assigned_agent=agent, user__isnull=False)
-        if org is not None:
-            people = people.filter(organization=org)
-        own_number = Q(organization_id__isnull=False, organization_id=getattr(agent, 'organization_id', None)
-                       if org is None else org.pk)
-        return qs.filter(Q(user_id__in=known_people(people)) | own_number & Q(user_id__in=people.values('user_id')))
+        own_org = org.pk if org is not None else getattr(agent, 'organization_id', None)
+        if own_org is None:
+            return qs.none()
+        people = Lead.objects.filter(assigned_agent=agent, organization_id=own_org, user__isnull=False)
+        return qs.filter(organization_id=own_org, user_id__in=people.values('user_id'))
     return qs.none()
 
 

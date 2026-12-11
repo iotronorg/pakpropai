@@ -1039,3 +1039,9 @@
 - `leads/messaging.py` (`listing_card`) and `properties/tasks.py` (`_notify_matching_leads`) use `listing_search.price_text`. A hidden price no longer takes part in the alert's budget check.
 - **KI‑147:** `properties/lifecycle.py` (`announce`, called by `transition` and `on_create` on the first publication, after commit) queues the new task `notify_new_listing`; scoring no longer alerts; `_notify_matching_leads` takes only the listing organization's leads.
 - **New file:** `tests/test_fbg_session55.py`.
+
+## 2026-12-11 — Session 56: KI‑145, KI‑146 (ADR‑100)
+- `agents/serializers.py`: `IDENTITY_FIELDS` out of `AgentSerializer`, into `AgentSelfSerializer`; `agents/views.py`: `AgentAdminSerializer` adds them back; `AgentAvailableListView` scope.
+- `whatsapp/control.py` (`visible_sessions`): own number only for staff and agents.
+- **New files:** `tests/test_agent_identity_privacy.py`, `tests/test_ki146_session_scope.py`.
+

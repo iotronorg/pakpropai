@@ -701,3 +701,11 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - No migration and no setting.
 - [ ] Have Arabic and Urdu readers review the word lists in `apps/ai/copy_checks.py` before drafts in those languages are offered.
 - [ ] Confirm where each market reports fraud (`_REPORT` in `apps/verification/services.py`).
+
+## 92. Session-56 changes: KI‑145, KI‑146 (ADR‑100)
+- No migration and no setting.
+- **Behaviour changes:**
+  - Agent responses outside `agents/me/` and the platform admin endpoints no longer carry `national_id_number` or `tax_id_number`.
+  - `agents/available/` answers an empty list to consumers and to freelancers without an organization.
+  - Organization staff and agents no longer see a person's WhatsApp chats with other organizations' numbers in the inbox or the session endpoints.
+

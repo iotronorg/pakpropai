@@ -940,3 +940,14 @@
 ### Handoff → session 56
 1. `git status`: session 55 is uncommitted on top of `8b42965`. **Do not commit** unless the owner asks. New: `tests/test_fbg_session55.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left, and FBG‑152 partly.
+
+## 2026-12-11 — Session 56: KI‑145, KI‑146 (ADR‑100)
+- **Objective:** the two privacy defects the master audit verified (workspace `docs/project-management/UNIFIED_GAP_ANALYSIS.md`, UG‑001/UG‑002); owner approved both.
+- **Completed:** KI‑145, KI‑146 (see IMPLEMENTATION_LOG). Schema: `Agent` loses `national_id_number`/`tax_id_number`; `AgentSelf`/`AgentAdmin` keep them (frontend snapshot regenerated, frontend session 70).
+- **Found:** FBG‑170 (billing endpoints are legacy‑role scoped and return to legacy pages; manual invoices missing; Stripe errors uncaught) — registered in the frontend gap register.
+- **Tests:** new tests fail on the old code (5 of 8, 4 of 5) and pass on the new; full suite **3315 passed, 1 skipped, 0 failed** (484 subtests, 1146 s). No migration. **Not committed.**
+
+### Handoff → session 57
+1. `git status`: session 56 is uncommitted on top of `a474dbc`. **Do not commit** unless the owner asks. New: `tests/test_agent_identity_privacy.py`, `tests/test_ki146_session_scope.py`.
+2. Dev: FBG‑170, then the frontend billing screens (FE‑BILL‑001…003).
+

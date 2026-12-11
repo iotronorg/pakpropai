@@ -36,7 +36,7 @@ class AgentSerializer(serializers.ModelSerializer):
             'id', 'name', 'agent_type', 'employment_type', 'phone', 'whatsapp_number', 'email',
             'company_name', 'designation', 'bio',
             'specializations', 'cities', 'areas', 'primary_city',
-            'national_id_number', 'tax_id_number', 'license_number',
+            'license_number',
             'languages', 'years_experience',                                    # FBG-157
             'is_verified', 'is_active', 'is_featured',
             'availability_status',
@@ -78,6 +78,11 @@ class AgentSerializer(serializers.ModelSerializer):
         return value
 
 
+# KI-145: national and tax ids are personal data. Only the agent themself (``agents/me/``) and platform
+# admins (``AgentAdminSerializer``) read or write them; every other agent response leaves them out.
+IDENTITY_FIELDS = ('national_id_number', 'tax_id_number')
+
+
 class AgentSelfSerializer(AgentSerializer):
     """
     ``agents/me/`` (FBG-079): an agent edits their own descriptive fields. Organization, employment,
@@ -85,6 +90,7 @@ class AgentSelfSerializer(AgentSerializer):
     endpoint (``agents/me/availability/``). Sent anyway, these are ignored.
     """
     class Meta(AgentSerializer.Meta):
+        fields = AgentSerializer.Meta.fields + IDENTITY_FIELDS
         read_only_fields = AgentSerializer.Meta.read_only_fields + (
             'organization', 'agent_type', 'employment_type', 'is_active', 'is_featured', 'availability_status')
 

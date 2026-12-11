@@ -17,6 +17,7 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 
 ## Results (all executed — nothing estimated)
 
+- **Session 56 (2026-12-11):** full suite **3315 passed, 1 skipped, 0 failed** (484 subtests, 1146 s). New: `test_agent_identity_privacy` (8; 5 fail on the old code), `test_ki146_session_scope` (5; 4 fail on the old code). Related suites (`test_assignment_rules`, `test_endpoint_matrix`, `test_openapi_schema`, WhatsApp/inbox suites, 194 tests) re-run green. No migrations.
 - **Session 55 (2026-12-11):** full suite **3302 passed, 1 skipped, 0 failed** (484 subtests, 865 s). New: `test_fbg_session55`. No migrations.
 - **Session 54 (2026-12-11):** full suite **3285 passed, 1 skipped, 0 failed** (484 subtests, 978 s). New: `test_fbg_session54`; `listing_copy` eval suite extended. `makemigrations --check` clean; `manage.py check` clean.
 - **Session 53 (2026-12-11):** full suite **3265 passed, 1 skipped, 0 failed** (484 subtests, 863 s). `test_lead_merge` +6, `test_openapi_schema` +1. `makemigrations --check` clean; `manage.py check` clean.

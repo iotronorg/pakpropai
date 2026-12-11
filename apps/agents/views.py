@@ -13,7 +13,7 @@ from apps.core.permissions import IsAdminOrDeveloper
 from apps.organizations.models import Organization
 from . import openapi as API
 from .models import Agent
-from .serializers import AgentSerializer, AgentSelfSerializer, AgentRegistrationSerializer
+from .serializers import AgentSerializer, AgentSelfSerializer, AgentRegistrationSerializer, IDENTITY_FIELDS
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +64,7 @@ def _audit_agent(request, agent, action, detail):
 class AgentAdminSerializer(AgentSerializer):
     """Extends AgentSerializer to allow admins to write all status + identity fields."""
     class Meta(AgentSerializer.Meta):
+        fields = AgentSerializer.Meta.fields + IDENTITY_FIELDS                         # KI-145
         read_only_fields = (
             'id', 'total_leads', 'total_listings',
             'closed_deals', 'user_phone', 'user_email',
@@ -523,8 +524,12 @@ class AgentAvailableListView(generics.ListAPIView):
             availability_status=Agent.AvailabilityStatus.AVAILABLE,
         ).select_related('user')
 
+        # KI-145: only platform admins see agents platform-wide. Org admins and org agents see their own
+        # organization's; everyone else (consumers, freelancers without an organization) sees none.
         role = self.request.user.role
-        if role == 'developer':
+        if role == 'admin':
+            pass
+        elif role == 'developer':
             from apps.core.permissions import get_admin_org
             org = get_admin_org(self.request.user)
             if org is None:
@@ -532,10 +537,12 @@ class AgentAvailableListView(generics.ListAPIView):
             qs = qs.filter(organization=org)
         elif role == 'agent':
             from apps.core.permissions import get_user_org
-            org = get_user_org(self.request.user)   # None for freelancers: platform-wide
-            if org:
-                qs = qs.filter(organization=org)
-        # admin: sees all available agents platform-wide
+            org = get_user_org(self.request.user)
+            if org is None:
+                return Agent.objects.none()
+            qs = qs.filter(organization=org)
+        else:
+            return Agent.objects.none()
 
         city = self.request.query_params.get('city', '').strip()
         if city:
