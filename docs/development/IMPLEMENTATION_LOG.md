@@ -1056,3 +1056,10 @@
 - `campaigns/views.py`: new `campaign_org` (owner/org admin via `core.scope.org_role`, else `ApiError` 403 `campaigns.forbidden`) and `_state_error` (400 with a `campaigns.*` code). `CampaignViewSet` (queryset, create, update, destroy, `send`, `cancel`, `schedule`, `progress`) and `CampaignTemplateListView` use them; `get_user_org` and the `role == 'developer'` checks are gone.
 - `campaigns/openapi.py`: `campaign_list` (`status` parameter), `send`, `cancel`, `schedule`, `progress` descriptions; new schema components `CampaignQueued`, `CampaignProgress`, `CampaignScheduleRequest`.
 - **New file:** `tests/test_fbg171_campaigns_workspace.py` (10 tests; 5 fail on the old code, the other 5 guard unchanged behaviour).
+
+## 2026-12-11 — Session 59: FBG‑172, FBG‑173, KI‑148 (ADR‑103; master task FE‑ORG‑P3)
+- `billing/views.py`: `OrgPaymentSettingsView` scoped by `_billing_org` (403 `payment_settings.forbidden`), PATCH validates gateway, environments, text type and column lengths (400 `payment_settings.invalid`); unused `_admin_org` removed. `billing/openapi.py`: descriptions, 400 on PATCH, no 404.
+- `organizations/external_api.py`: new `_keys_org` (owner/org admin via `core.scope.org_role`, else 403 `api_keys.forbidden`) for list, create and revoke; revoke answers 404 `api_keys.not_found`; platform admins still revoke any key. `organizations/openapi.py`: descriptions.
+- `inventory/views.py` + **new** `inventory/openapi.py`: schema for `test/`, `sync/`, `logs/` (unpaginated), `resolve/`; `test/` adds `listings` and no longer returns the exception text; `resolve/` raises 400 `inventory.invalid_resolution`.
+- `compliance/erasure.py`: the own‑customer check applies to every requester except platform admins (KI‑148).
+- **New file:** `tests/test_fbg172_org_settings_scope.py` (18 tests; 11 fail on the old code).

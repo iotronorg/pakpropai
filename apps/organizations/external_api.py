@@ -4,7 +4,7 @@ External Developer API — key management + tenant-scoped data endpoints.
 Authentication: ApiKeyAuthentication (Bearer rtk_… or X-API-Key header)
 Authorization:  HasApiKeyScope + cross-org object isolation
 
-Key management endpoints use the standard JWT auth (developer role).
+Key management endpoints use the standard JWT auth (owners and org admins, FBG-172).
 Data endpoints use ApiKeyAuthentication exclusively.
 """
 import logging
@@ -16,6 +16,8 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
+
+from apps.core.errors import ApiError
 
 from . import openapi as API
 
@@ -178,7 +180,20 @@ class ApiKeyListSerializer(serializers.Serializer):
         return f"rtk_{obj.key_prefix}_{'*' * 20}"  # safe display format
 
 
-# ── Key Management Views (JWT auth — developer role) ───────────────────────────
+# ── Key Management Views (JWT auth) ────────────────────────────────────────────
+
+def _keys_org(user):
+    """
+    FBG-172: the organization whose API keys the caller manages — owner or org admin of the
+    organization the request names (membership), or a legacy developer's own organization.
+    Platform admins own no organization: they may only revoke. Others: 403 ``api_keys.forbidden``.
+    """
+    from apps.core.scope import ADMINS, org_role
+    org, role = org_role(user)
+    if org is None or role not in ADMINS:
+        raise ApiError('Only organization owners and admins can manage API keys.', 'api_keys.forbidden', 403)
+    return org
+
 
 class DeveloperApiKeyListCreateView(APIView):
     """
@@ -187,29 +202,16 @@ class DeveloperApiKeyListCreateView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
-    def _get_org(self, user):
-        role = getattr(user, 'role', None)
-        if role == 'developer':
-            from apps.core.permissions import get_admin_org
-            return get_admin_org(user)
-        if role == 'admin':
-            return None  # admins can't own an org; deny
-        return None
-
     @API.keys_list
     def get(self, request):
-        org = self._get_org(request.user)
-        if org is None:
-            return Response({'detail': 'No organization found for this account.'}, status=403)
+        org = _keys_org(request.user)
         from apps.organizations.models import DeveloperApiKey
         keys = DeveloperApiKey.objects.filter(organization=org).order_by('-created_at')
         return Response(ApiKeyListSerializer(keys, many=True).data)
 
     @API.keys_create
     def post(self, request):
-        org = self._get_org(request.user)
-        if org is None:
-            return Response({'detail': 'No organization found for this account.'}, status=403)
+        org = _keys_org(request.user)
 
         ser = ApiKeyCreateSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
@@ -242,21 +244,13 @@ class DeveloperApiKeyRevokeView(APIView):
     @API.key_revoke
     def delete(self, request, key_id):
         from apps.organizations.models import DeveloperApiKey
-        role = getattr(request.user, 'role', None)
-        if role not in ('developer', 'admin'):
-            return Response(status=status.HTTP_403_FORBIDDEN)
-
         qs = DeveloperApiKey.objects.filter(pk=key_id, is_active=True)
-        if role == 'developer':
-            from apps.core.permissions import get_admin_org
-            org = get_admin_org(request.user)
-            if not org:
-                return Response(status=status.HTTP_403_FORBIDDEN)
-            qs = qs.filter(organization=org)
+        if getattr(request.user, 'role', None) != 'admin':
+            qs = qs.filter(organization=_keys_org(request.user))
 
         key = qs.first()
         if not key:
-            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+            raise ApiError('Not found.', 'api_keys.not_found', 404)
 
         key.is_active = False
         key.save(update_fields=['is_active'])

@@ -75,10 +75,13 @@ PAYMENT_SETTINGS = {
 SECRETS = ('safepay_secret_key', 'bsecure_client_secret')
 payment_settings = extend_schema(responses={200: inline_serializer('OrgPaymentSettings', {
     **PAYMENT_SETTINGS, **{n: s.CharField(allow_blank=True, help_text='`__configured__` when set') for n in SECRETS}}),
-    403: ERROR, 404: ERROR})
+    403: ERROR},
+    description='Deal-lock gateway settings (used only while `feature_deal_lock` is on). Owners and org admins '
+                '(`payment_settings.forbidden` 403 for others).')
 payment_settings_update = extend_schema(
     request=inline_serializer('OrgPaymentSettingsUpdate', {
         **PAYMENT_SETTINGS, **{n: s.CharField(allow_blank=True, required=False,
                                               help_text='Blank keeps the stored value') for n in SECRETS}}),
-    responses={200: inline_serializer('OrgPaymentSettingsSaved', {'saved': s.BooleanField()}), 403: ERROR, 404: ERROR},
-    description='Unknown keys are ignored.')
+    responses={200: inline_serializer('OrgPaymentSettingsSaved', {'saved': s.BooleanField()}), 400: ERROR, 403: ERROR},
+    description='Unknown keys are ignored. `gateway` is `safepay`, `bsecure` or `manual`; environments `sandbox` or '
+                '`production` (`payment_settings.invalid` 400 otherwise). Owners and org admins only.')

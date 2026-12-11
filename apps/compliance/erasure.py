@@ -34,8 +34,11 @@ class RTBFOrchestrator:
         if user is None:
             raise ValueError('No such customer.')
         # An organization may erase its own customer, not someone who also uses the platform
-        # or other organizations. The answer is the same as for an unknown number.
-        if getattr(requested_by_user, 'role', None) == 'developer' and not only_customer_of(user, org):
+        # or other organizations. The answer is the same as for an unknown number. This holds for
+        # every organization requester (owner, org admin by membership, legacy developer) — only a
+        # platform admin erases anyone (KI-148: the check used to cover `developer` accounts only).
+        requester_role = getattr(requested_by_user, 'role', None)
+        if requested_by_user is not None and requester_role != 'admin' and not only_customer_of(user, org):
             raise ValueError('No such customer.')
         if reason := blocked_reason(user):
             raise ValueError(reason)

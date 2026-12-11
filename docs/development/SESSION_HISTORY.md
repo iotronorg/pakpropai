@@ -969,3 +969,12 @@
 ### Handoff → session 59
 1. `git status`: session 58 is uncommitted on top of `bca94e7` ("session 106" = session 57). **Do not commit** unless the owner asks. New: `tests/test_fbg171_campaigns_workspace.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. `payment-settings/` is still legacy‑role scoped; check the API‑key, integration and compliance endpoints the same way before frontend FE‑ORG‑P3.
+
+## 2026-12-11 — Session 59: FBG‑172, FBG‑173, KI‑148 (ADR‑103; master FE‑ORG‑P3)
+- **Objective:** make the payment‑settings, API‑key and integration endpoints usable by the `/w` settings screens (master session 5), and check the org compliance endpoints, as FBG‑170/171 did for billing and campaigns.
+- **Completed:** FBG‑172 (payment settings, API keys by membership; coded refusals; gateway values validated), FBG‑173 (integration action schema; `test/` stops echoing exceptions; coded `resolve/` refusal), KI‑148 (found: an org admin by membership could erase any platform user; now only the organization's own customers). Compliance lists were already organization‑scoped (FBG‑082). Found and recorded: KI‑149 (adapters hide request errors).
+- **Tests:** new `test_fbg172_org_settings_scope` 18/18 (11 fail on the old code); related suites 94 + 106 green; full suite **3352 passed, 1 skipped, 0 failed** (484 subtests, 934 s); `spectacular --validate --fail-on-warn`, `manage.py check`, `makemigrations --check` clean. No migration. **Not committed.**
+
+### Handoff → session 60
+1. `git status`: session 59 is uncommitted on top of `6652817` ("session 107" = session 58). **Do not commit** unless the owner asks. New: `apps/inventory/openapi.py`, `tests/test_fbg172_org_settings_scope.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. Next master task is frontend FE‑LEG‑002, then UG‑022 (notifications per organization — needs a backend organization filter on `notifications/`).

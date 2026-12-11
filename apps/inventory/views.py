@@ -7,12 +7,15 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.errors import ApiError
 from apps.core.permissions import IsAdminUser, IsOrgAdmin
 from apps.inventory.models import (
     ExternalPlatformConnection,
     SyncConflictAlert,
     WebhookDeliveryRecord,
 )
+
+from . import openapi as API
 
 logger = logging.getLogger(__name__)
 
@@ -116,18 +119,22 @@ class ExternalPlatformConnectionViewSet(viewsets.ModelViewSet):
         org = _get_org(self.request.user)
         serializer.save(org=org)
 
+    @API.test
     @action(detail=True, methods=['post'], url_path='test')
     def test_connection(self, request, pk=None):
         connection = self.get_object()
         from apps.inventory.sync_engine import _adapter_for
-        from apps.inventory.adapters.base import AdapterConfig
         try:
             adapter = _adapter_for(connection)
             listings = adapter.poll_listings(limit=1)
-            return Response({'status': 'connected', 'detail': f'Got {len(listings)} listing(s)'})
+            return Response({'status': 'connected', 'detail': f'Got {len(listings)} listing(s)',
+                             'listings': len(listings)})
         except Exception as exc:
-            return Response({'status': 'error', 'detail': str(exc)}, status=status.HTTP_200_OK)
+            logger.warning('inventory test failed for %s: %s', connection.pk, exc)
+            return Response({'status': 'error', 'detail': 'The platform could not be reached.'},
+                            status=status.HTTP_200_OK)
 
+    @API.sync
     @action(detail=True, methods=['post'], url_path='sync')
     def trigger_sync(self, request, pk=None):
         connection = self.get_object()
@@ -137,7 +144,8 @@ class ExternalPlatformConnectionViewSet(viewsets.ModelViewSet):
         sync_external_platform.delay(str(connection.id))
         return Response({'detail': 'Sync queued.'}, status=status.HTTP_202_ACCEPTED)
 
-    @action(detail=True, methods=['get'], url_path='logs')
+    @API.logs
+    @action(detail=True, methods=['get'], url_path='logs', pagination_class=None)
     def logs(self, request, pk=None):
         connection = self.get_object()
         records = WebhookDeliveryRecord.objects.filter(connection=connection).order_by('-created_at')[:100]
@@ -162,12 +170,13 @@ class SyncConflictAlertViewSet(viewsets.GenericViewSet,
             return SyncConflictAlert.objects.none()
         return SyncConflictAlert.objects.filter(org=org).select_related('property', 'connection')
 
+    @API.resolve
     @action(detail=True, methods=['patch'], url_path='resolve')
     def resolve(self, request, pk=None):
         alert = self.get_object()
         resolution = request.data.get('resolution')
         if resolution not in ('internal_wins', 'external_wins', 'manual'):
-            return Response({'detail': 'Invalid resolution.'}, status=status.HTTP_400_BAD_REQUEST)
+            raise ApiError('Invalid resolution.', 'inventory.invalid_resolution', 400)
         alert.resolution  = resolution
         alert.resolved_at = timezone.now()
         alert.resolved_by = request.user

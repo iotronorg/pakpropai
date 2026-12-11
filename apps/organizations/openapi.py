@@ -126,17 +126,22 @@ def _keys():
 
 
 def keys_list(view_method):
-    return extend_schema(responses={200: _keys()[1](many=True), 403: ERROR})(view_method)
+    return extend_schema(responses={200: _keys()[1](many=True), 403: ERROR},
+                         description='Owners and org admins of the organization (`api_keys.forbidden` 403 for '
+                                     'others). Revoked keys are listed with `is_active` false.')(view_method)
 
 
 def keys_create(view_method):
     return extend_schema(request=_keys()[0], responses={201: inline_serializer('ApiKeyCreated', {
         'id': s.UUIDField(), 'name': s.CharField(), 'token': s.CharField(help_text='Shown exactly once'),
         'key_hint': s.CharField(), 'scopes': s.ListField(child=s.CharField()),
-        'expires_at': s.DateTimeField(allow_null=True), 'warning': s.CharField()}), 400: ERROR, 403: ERROR})(view_method)
+        'expires_at': s.DateTimeField(allow_null=True), 'warning': s.CharField()}), 400: ERROR, 403: ERROR},
+        description='Owners and org admins (`api_keys.forbidden` 403 for others). The raw token is returned once.')(view_method)
 
 
-key_revoke = extend_schema(responses={204: None, 403: ERROR, 404: ERROR})
+key_revoke = extend_schema(responses={204: None, 403: ERROR, 404: ERROR},
+                           description='Owners and org admins revoke their organization\'s keys; platform admins any '
+                                       'key. `api_keys.not_found` 404 for an unknown or already revoked key.')
 
 
 def external_leads(view_method):

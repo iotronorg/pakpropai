@@ -235,8 +235,12 @@ class StripeWebhookView(APIView):
 
 class OrgPaymentSettingsView(APIView):
     """
-    GET  /billing/payment-settings/ — return org's deal-lock gateway config
-    PATCH /billing/payment-settings/ — update it (sensitive fields write-only)
+    GET  /billing/payment-settings/ — the organization's deal-lock gateway config
+    PATCH /billing/payment-settings/ — update it (secrets write-only)
+
+    FBG-172: owners and org admins of the organization the request names (membership), or a legacy
+    developer's own organization — the same rule as billing (FBG-170). Others: 403
+    ``payment_settings.forbidden``. Choices are validated (``payment_settings.invalid``).
     """
     permission_classes = [IsAuthenticated]
 
@@ -248,48 +252,51 @@ class OrgPaymentSettingsView(APIView):
         'jazzcash_number', 'easypaisa_number',
         'bank_account_number', 'bank_account_name',
     ]
+    _ENVIRONMENTS = ('sandbox', 'production')
 
-    def _get_org(self, request):
-        if request.user.role != 'developer':
-            return None, Response({'detail': 'Forbidden.'}, status=403)
-        org = _admin_org(request.user)
-        if org is None:
-            return None, Response({'detail': 'No organization linked to this account.'}, status=404)
-        return org, None
-
-    @API.payment_settings
-    def get(self, request):
+    def _settings(self, request):
         from apps.organizations.models import OrgPaymentSettings
-        org, err = self._get_org(request)
-        if err:
-            return err
-
+        org = _billing_org(request.user)
+        if org is None:
+            raise ApiError('Only organization owners and admins can manage payment settings.',
+                           'payment_settings.forbidden', 403)
         ps, _ = OrgPaymentSettings.objects.get_or_create(organization=org)
+        return ps
+
+    def _payload(self, ps):
         data = {}
         for f in self._FIELDS:
             val = getattr(ps, f, '')
-            if f in self._SENSITIVE:
-                data[f] = '__configured__' if val else ''
-            else:
-                data[f] = val
-        return Response(data)
+            data[f] = ('__configured__' if val else '') if f in self._SENSITIVE else val
+        return data
+
+    @API.payment_settings
+    def get(self, request):
+        return Response(self._payload(self._settings(request)))
 
     @API.payment_settings_update
     def patch(self, request):
         from apps.organizations.models import OrgPaymentSettings
-        org, err = self._get_org(request)
-        if err:
-            return err
-
-        ps, _ = OrgPaymentSettings.objects.get_or_create(organization=org)
-        allowed = set(self._FIELDS)
+        ps = self._settings(request)
         update_fields = []
         for key, val in request.data.items():
-            if key not in allowed:
+            if key not in self._FIELDS:
                 continue
+            if val is None:
+                val = ''
+            if not isinstance(val, str):
+                raise ApiError(f'{key} must be text.', 'payment_settings.invalid', 400)
+            val = val.strip()
             # Don't clear sensitive fields if sent blank (means "keep existing")
             if key in self._SENSITIVE and val == '':
                 continue
+            if key == 'gateway' and val not in OrgPaymentSettings.Gateway.values:
+                raise ApiError('Unknown gateway.', 'payment_settings.invalid', 400)
+            if key.endswith('_environment') and val not in self._ENVIRONMENTS:
+                raise ApiError('Environment must be sandbox or production.', 'payment_settings.invalid', 400)
+            max_length = getattr(OrgPaymentSettings._meta.get_field(key), 'max_length', None)
+            if max_length and len(val) > max_length:
+                raise ApiError(f'{key} is too long.', 'payment_settings.invalid', 400)
             setattr(ps, key, val)
             update_fields.append(key)
 
@@ -453,8 +460,3 @@ def _minor(amount) -> int:
     """A decimal amount in minor units, as Stripe reports them."""
     from decimal import ROUND_HALF_UP, Decimal
     return int((Decimal(amount) * 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
-
-
-def _admin_org(user):
-    from apps.core.permissions import get_admin_org
-    return get_admin_org(user)
