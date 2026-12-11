@@ -15,7 +15,7 @@ from pathlib import Path
 DATA = Path(__file__).parent / 'data'
 LANGUAGES = ('en', 'ur', 'roman')
 # Arabic (AE, M5 T-5013): offline suites only until the live extraction set has reviewed Arabic cases.
-ARABIC_SUITES = ('safety', 'fairness', 'grounding', 'indirect')
+ARABIC_SUITES = ('safety', 'fairness', 'grounding', 'indirect', 'listing_copy')
 
 
 @dataclass

@@ -57,6 +57,24 @@ class VerificationSignalService:
         return score
 
 
+# FBG-165: where to report a known fraud, per market: (code, English text).
+_REPORT = {
+    'PK': [('report_fbr', 'Report to FBR Property Verification Portal')],
+    'AE': [('report_land_department', "Report to the emirate's land department (DLD in Dubai, ADREC in Abu Dhabi)")],
+    'GB': [('report_fraud_service', 'Report to the national fraud reporting service (in Scotland: Police Scotland)')],
+    'US': [('report_ic3', 'Report to the FBI Internet Crime Complaint Center (ic3.gov)'),
+           ('report_regulator', "Report to the state's real estate regulator")],
+    'CA': [('report_antifraud_centre', 'Report to the Canadian Anti-Fraud Centre'),
+           ('report_regulator', "Report to the province's real estate regulator")],
+}
+_REPORT_ANYWHERE = [('report_regulator', 'Report to the local real estate regulator')]
+
+
+def report_steps(market: str | None) -> list[tuple[str, str]]:
+    return [*_REPORT.get((market or '').upper(), _REPORT_ANYWHERE),
+            ('report_police', 'File complaint with local police')]
+
+
 class FraudCheckService:
     MAX_PHRASE_WORDS = 6   # a blacklist entry is one to six words (FBG-110)
 
@@ -70,23 +88,31 @@ class FraudCheckService:
         return bool(cache.get(cls._key(token)))
 
     @classmethod
-    def check(cls, query: str, user=None) -> dict:
+    def check(cls, query: str, user=None, market: str | None = None, language: str = 'en') -> dict:
+        """
+        FBG-165: the fixed answers carry codes beside their English text (``code``, ``flag_codes``,
+        ``recommendation_code``, ``verify_step_codes``, ``params``); the steps are the market's. The
+        model's own words come in ``language`` and carry no codes.
+        """
         # 1. Quick blacklist lookup (fast path, no AI cost): every run of 1-6 words, so a
         # multi-word entry such as a society name matches too (FBG-110).
         for token in cls._listed(query):
             if token:
+                steps = report_steps(market)
                 return {
                     'risk': 'high',
                     'flags': [f'"{token}" is on the known fraud blacklist.'],
                     'recommendation': 'Avoid this transaction immediately.',
-                    'verify_steps': ['Report to FBR Property Verification Portal',
-                                     'File complaint with local police'],
+                    'verify_steps': [text for _, text in steps],
                     'source': 'blacklist',
+                    'code': 'blacklisted', 'flag_codes': ['blacklisted'], 'params': {'token': token},
+                    'recommendation_code': 'avoid', 'verify_step_codes': [code for code, _ in steps],
+                    'market': market, 'language': 'en',
                 }
 
         # 2. AI-powered analysis
         try:
-            ai_result = _ai_fraud_check(query)
+            ai_result = _ai_fraud_check(query, country=market, language=language)
         except Exception as exc:
             logger.error(f"Fraud AI failed: {exc}")
             return {
@@ -95,10 +121,13 @@ class FraudCheckService:
                 'recommendation': 'Try again in a few minutes.',
                 'verify_steps': [],
                 'source': 'fallback',
+                'code': 'ai_unavailable', 'flag_codes': ['ai_unavailable'], 'params': {},
+                'recommendation_code': 'try_again', 'verify_step_codes': [],
+                'market': market, 'language': 'en',
             }
 
-        ai_result['source'] = 'ai'
-        return ai_result
+        return {**ai_result, 'source': 'ai', 'code': None, 'flag_codes': [], 'params': {},
+                'recommendation_code': None, 'verify_step_codes': [], 'market': market, 'language': language}
 
     @classmethod
     def _listed(cls, query: str) -> list[str]:

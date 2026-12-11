@@ -21,7 +21,7 @@ from django.conf import settings
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import ErrorDetail, NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -94,7 +94,7 @@ class KnowledgeUploadSerializer(serializers.Serializer):
         try:
             return text_from_upload(f)
         except FileRefused as exc:
-            raise ValidationError(str(exc)) from None
+            raise ValidationError(str(exc), code=exc.code) from None
 
     def validate(self, attrs):
         has_text, has_file = attrs.get('text') is not None, attrs.get('file') is not None
@@ -102,9 +102,10 @@ class KnowledgeUploadSerializer(serializers.Serializer):
             raise ValidationError({'text': ['Send either text or file.']})
         text = _CONTROL.sub('', attrs.pop('file', None) if has_file else attrs.pop('text'))
         if not text.strip():
-            raise ValidationError({'text': ['The text is empty.']})
+            raise ValidationError({'text': [ErrorDetail('The text is empty.', code='empty')]})
         if len(text) > settings.KNOWLEDGE_ORG_MAX_CHARS:
-            raise ValidationError({'text': [f'At most {settings.KNOWLEDGE_ORG_MAX_CHARS:,} characters.']})
+            raise ValidationError({'text': [ErrorDetail(f'At most {settings.KNOWLEDGE_ORG_MAX_CHARS:,} characters.',
+                                                        code='too_many_characters')]})
         attrs['text'] = text
         eff, review = attrs.get('effective_date'), attrs.get('review_by')
         if eff and review and review < eff:
@@ -236,8 +237,13 @@ def _queue_embedding(org, source, market) -> None:
 
 
 def _limits() -> dict:
+    from apps.core.documents import DOCUMENT_MAX_BYTES
+
+    from .knowledge_files import MAX_PDF_PAGES
     return {'max_sources': settings.KNOWLEDGE_ORG_MAX_SOURCES, 'max_passages': settings.KNOWLEDGE_ORG_MAX_PASSAGES,
-            'max_chars_per_source': settings.KNOWLEDGE_ORG_MAX_CHARS}
+            'max_chars_per_source': settings.KNOWLEDGE_ORG_MAX_CHARS,
+            # FBG-166: the numbers behind the refusals `too_many_pages` and `too_large`
+            'max_pdf_pages': MAX_PDF_PAGES, 'max_pdf_bytes': DOCUMENT_MAX_BYTES}
 
 
 def _audit(action, user, org, source, market, meta):

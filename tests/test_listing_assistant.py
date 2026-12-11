@@ -240,5 +240,5 @@ class EvalSuiteTest(TestCase):
 
     def test_prompts_are_registered(self):
         from apps.ai import prompts as P
-        self.assertEqual((P.get('listing.describe').version, P.get('listing.extract').version), (1, 1))
-        self.assertTrue(LA.DESCRIBE_PROMPT.variables >= {'facts', 'notes', 'market_name'})
+        self.assertEqual((P.get('listing.describe').version, P.get('listing.extract').version), (2, 1))
+        self.assertTrue(LA.DESCRIBE_PROMPT.variables >= {'facts', 'notes', 'market_name', 'language'})

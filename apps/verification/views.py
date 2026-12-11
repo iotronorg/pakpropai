@@ -46,6 +46,21 @@ def _audit_decision(request, verification, old_status, detail):
 
 # ── Fraud check (existing, unchanged) ────────────────────────────────────────
 
+def _fraud_market(request) -> str | None:
+    """FBG-165: the market asked for, else the active organization's; None when neither is known."""
+    from apps.markets.registry import MARKET_REGISTRY
+    value = request.data.get('market')
+    if value:
+        code = str(value).strip().upper()
+        if code not in MARKET_REGISTRY:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'market': [f'Unknown market {code[:8]!r}.']})
+        return code
+    from apps.core.permissions import get_user_org
+    org = get_user_org(request.user)
+    return (getattr(org, 'market_id', None) or getattr(org, 'country', None) or '').upper() or None
+
+
 class FraudCheckView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [FraudCheckThrottle]
@@ -57,7 +72,9 @@ class FraudCheckView(APIView):
             raise ApiError('query is required', 'verification.query_required', 400)
         if len(query) > 500:
             raise ApiError('query too long (max 500 chars)', 'verification.query_too_long', 400)
-        result = FraudCheckService.check(query, user=request.user)
+        from apps.ai.lang import web_language
+        language = web_language(request.data.get('language'), field='language')
+        result = FraudCheckService.check(query, user=request.user, market=_fraud_market(request), language=language)
         return Response(result)
 
 
@@ -325,6 +342,11 @@ class FraudStatsView(APIView):
         })
 
 
+def _alert(code: str, flags, *, document_type=None, ai_score=None) -> dict:
+    """FBG-165: what an alert's English ``detail`` says, as data."""
+    return {'code': code, 'flags': [str(f) for f in flags or []], 'document_type': document_type, 'ai_score': ai_score}
+
+
 class FraudAlertsView(APIView):
     """GET /verification/fraud/alerts/ — chronological feed of fraud signals."""
     permission_classes = [IsAdmin]
@@ -347,7 +369,9 @@ class FraudAlertsView(APIView):
                 'type':      'document_scan',
                 'severity':  'high' if s.status == 'suspicious' else 'medium',
                 'phone':     s.phone or (s.user.phone if s.user else ''),
-                'detail':    f"{s.get_document_type_display()} — {len(s.red_flags)} red flag(s): {', '.join(s.red_flags[:3])}",
+                'detail':    f"{s.get_document_type_display()} — {len(s.red_flags)} red flag(s): "
+                             f"{', '.join(str(f) for f in s.red_flags[:3])}",
+                **_alert('document_flags', s.red_flags, document_type=s.document_type),
                 'owner':     s.owner_name,
                 'created_at': s.created_at.isoformat(),
             }
@@ -368,6 +392,7 @@ class FraudAlertsView(APIView):
                 'severity':  'high',
                 'phone':     v.requested_by.phone if v.requested_by else '',
                 'detail':    f"Verification fraud flags: {', '.join(str(f) for f in v.fraud_flags[:3])}",
+                **_alert('verification_flags', v.fraud_flags),
                 'owner':     v.property.title,
                 'created_at': v.created_at.isoformat(),
             }
@@ -390,7 +415,9 @@ class FraudAlertsView(APIView):
                     'type':      'property',
                     'severity':  'medium',
                     'phone':     p.owner.phone if p.owner else '',
-                    'detail':    f"High-risk property — AI score: {p.ai_score}",
+                    'detail':    'High-risk property — ' + ('no AI score yet' if p.ai_score is None
+                                                            else f'AI score: {p.ai_score}'),
+                    **_alert('high_risk_listing', [], ai_score=p.ai_score),
                     'owner':     p.title,
                     'created_at': p.created_at.isoformat(),
                 }

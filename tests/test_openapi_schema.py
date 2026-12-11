@@ -56,6 +56,15 @@ class SchemaGenerationTest(TestCase):
         self.assertEqual(schemes['jwtCookie']['in'], 'cookie')
         self.assertEqual(schemes['orgApiKey']['name'], 'X-API-Key')
 
+    def test_verification_statuses_are_two_enums(self):
+        """FBG-163: the listing verification's status is not the agent licence's."""
+        c = self.schema['components']['schemas']
+        self.assertEqual(c['VerificationStatusEnum']['enum'], ['pending', 'passed', 'failed', 'disputed'])
+        self.assertEqual(c['FreelanceVerificationStatusEnum']['enum'],
+                         ['unverified', 'pending', 'verified', 'rejected'])
+        self.assertIn('/VerificationStatusEnum', str(c['Verification']['properties']['status']))
+        self.assertIn('FreelanceVerificationStatusEnum', str(c['FreelanceProfile']['properties']['verification_status']))
+
     def test_error_envelope_component_is_documented(self):
         env = self.schema['components']['schemas']['ErrorEnvelope']
         self.assertEqual(set(env['properties']), {'error_info', 'request_id'})

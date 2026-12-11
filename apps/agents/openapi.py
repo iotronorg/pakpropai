@@ -59,9 +59,11 @@ stats = extend_schema(
         'rating': s.FloatField(), 'is_verified': s.BooleanField(), 'by_status': counts(), 'by_source': counts(),
         'trend': inline_serializer('AgentStatsPeriod', {'period': s.CharField(), 'count': s.IntegerField()},
                                    many=True, required=False)}), 403: ERROR, 404: ERROR})
+# FBG-163: named in ENUM_NAME_OVERRIDES, so it doesn't take the listing verification's VerificationStatusEnum.
+FREELANCE_STATUSES = ['unverified', 'pending', 'verified', 'rejected']
 FREELANCE = inline_serializer('FreelanceProfile', {
     'id': s.IntegerField(help_text='The agent id'), 'license_number': s.CharField(allow_blank=True),
-    'verification_status': s.ChoiceField(choices=['unverified', 'pending', 'verified', 'rejected']),
+    'verification_status': s.ChoiceField(choices=FREELANCE_STATUSES),
     'registration_status': s.CharField(), 'verified_at': s.DateTimeField(allow_null=True),
     'global_rating': s.CharField(allow_null=True), 'created_at': s.DateTimeField()})
 freelance = extend_schema(

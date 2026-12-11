@@ -1022,3 +1022,15 @@
 - **Leads (FBG‑161):** `leads/admin_views.py` (`MERGE_ROLES`, `_platform_or_org`, organization‑scoped duplicates and merge), `leads/openapi.py`.
 - **Tests changed:** `test_freelance_profile` (rewritten for the retired profile).
 
+## 2026-12-11 — Session 53: frontend backend gaps FBG‑162, FBG‑163 (ADR‑098)
+- **New file:** `leads/merge.py` (`MOVED`, `move_everything`).
+- **Leads (FBG‑162):** `leads/admin_views.py` (`MergeLeadsView` locks both leads, moves everything, answers `transferred`), `leads/openapi.py`.
+- **Schema (FBG‑163):** `config/settings/base.py` (`ENUM_NAME_OVERRIDES`), `agents/openapi.py` (`FREELANCE_STATUSES`).
+- **Tests:** `test_lead_merge` (+6), `test_openapi_schema` (+1).
+
+## 2026-12-11 — Session 54: frontend backend gaps FBG‑164…168 (ADR‑099)
+- **New files:** `ai/copy_checks.py`, `tests/test_fbg_session54.py`.
+- **Listing assistant (FBG‑164):** `ai/listing_assistant.py`, `ai/lang.py` (a value that is not text → 400), `properties/assistant_views.py`; eval suite `listing_copy` covers Arabic and more Urdu.
+- **Fraud desk (FBG‑165):** `verification/services.py`, `views.py`, `openapi.py`; `ai/scoring.py`, `ai/prompts.py`.
+- **Knowledge (FBG‑166):** `ai/knowledge_files.py`, `knowledge_views.py`, `ai/openapi.py`.
+- **Billing (FBG‑167, 168):** new `billing/usage.py` (`plan_usage`); `billing/admin_views.py`, `views.py`, `openapi.py`.

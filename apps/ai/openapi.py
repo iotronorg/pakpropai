@@ -49,7 +49,7 @@ knowledge_list = extend_schema(
         'results': KnowledgeSourceSerializer(many=True),
         'limits': inline_serializer('KnowledgeLimits', {
             'max_sources': s.IntegerField(), 'max_passages': s.IntegerField(),
-            'max_chars_per_source': s.IntegerField()})}), 403: ERROR, 404: ERROR},
+            'max_chars_per_source': s.IntegerField(), 'max_pdf_pages': s.IntegerField(), 'max_pdf_bytes': s.IntegerField()})}), 403: ERROR, 404: ERROR},
     description="Org owners and admins: the organization's own knowledge sources (FAQs, project notes). "
                 "The assistant cites them in this organization's conversations only.")
 knowledge_upload = extend_schema(
@@ -60,7 +60,11 @@ knowledge_upload = extend_schema(
         'changed': s.IntegerField(), 'unchanged': s.IntegerField(), 'deleted': s.IntegerField(),
         'pending_embedding': s.IntegerField(help_text='Embedded in the background; searchable as text now')}),
         200: OpenApiResponse(description='An existing source was replaced (same body)'),
-        400: ERROR, 403: ERROR, 404: ERROR,
+        400: OpenApiResponse(description='`error_info.field_codes.file` (FBG-166): unsupported_type, not_a_pdf, '
+                             'not_utf8, too_large (`limits.max_pdf_bytes`), too_many_characters '
+                             '(`limits.max_chars_per_source`), too_many_pages (`limits.max_pdf_pages`), '
+                             'no_text_layer (a scan), unreadable_pdf, encrypted, invalid_pdf, uninspectable, '
+                             'active_content, malware, scanner_unavailable, empty'), 403: ERROR, 404: ERROR,
         409: OpenApiResponse(description='The organization keeps its data on a regional cluster '
                                          '(`code` knowledge_region_unsupported)'),
         429: ERROR},

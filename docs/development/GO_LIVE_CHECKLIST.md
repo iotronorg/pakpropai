@@ -692,3 +692,12 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
   - `agents/{id}/stats/` counts the active organization's leads only. Managers and viewers can now read it, and CRM operators get 403.
   - Owners, org admins, team managers and CRM operators can list and merge their organization's duplicate leads.
   - `agents/freelance-profile/` POST answers 200 with the agent's id.
+
+## 90. Session-53 changes: frontend backend gaps FBG‑162, FBG‑163 (ADR‑098)
+- No migration and no setting.
+- **Behaviour change:** merging leads moves everything to the kept lead. Work deleted by earlier merges is not restored.
+
+## 91. Session-54 changes: frontend backend gaps FBG‑164…168 (ADR‑099)
+- No migration and no setting.
+- [ ] Have Arabic and Urdu readers review the word lists in `apps/ai/copy_checks.py` before drafts in those languages are offered.
+- [ ] Confirm where each market reports fraud (`_REPORT` in `apps/verification/services.py`).

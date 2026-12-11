@@ -30,10 +30,16 @@ duplicates = extend_schema(responses={200: inline_serializer('DuplicateLeadGroup
 merge = extend_schema(
     request=inline_serializer('MergeLeadsRequest', {'primary_id': s.UUIDField(), 'secondary_id': s.UUIDField()}),
     responses={200: inline_serializer('MergeLeadsResult', {
-        'detail': s.CharField(), 'primary_id': s.UUIDField(), 'messages_transferred': s.IntegerField()}),
+        'detail': s.CharField(), 'primary_id': s.UUIDField(), 'messages_transferred': s.IntegerField(),
+        'transferred': s.DictField(child=s.IntegerField(), help_text='FBG-162: what moved → count: messages, '
+                                  'enquiries, visits, tasks, offers, activities, saved_listings, …; '
+                                  '`offers_withdrawn`: accepted offers withdrawn (see the description)')}),
         400: ERROR, 403: ERROR, 404: ERROR,
         409: OpenApiResponse(description='`lead.merge_other_org`: the leads belong to different organizations')},
-    description='Super and ops admins (FBG-134). Both leads must belong to the same organization. Moves messages, '
-                'enquiries and appointments, then deletes the secondary; audited as `lead.merged`. FBG-161: '
+    description='Super and ops admins (FBG-134). Both leads must belong to the same organization. Everything on '
+                'the secondary (messages, enquiries, visits, tasks, offers, team notes and history, kept '
+                'listings, …) moves to the primary, then the secondary is deleted; audited as `lead.merged` '
+                'with the counts (FBG-162). A listing kept on both stays once. Where both leads have an accepted '
+                'offer on the same listing, the primary\'s stands and the other becomes `withdrawn`. FBG-161: '
                 'owners, org admins, team managers and CRM operators merge two leads of the active '
                 'organization (404 for any other lead).')

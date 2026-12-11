@@ -22,7 +22,12 @@ def page_of(name: str, item):
 ALERT = {
     'id': serializers.CharField(), 'type': serializers.ChoiceField(['document_scan', 'verification', 'property']),
     'severity': serializers.CharField(help_text='high, medium or low'), 'phone': serializers.CharField(),
-    'detail': serializers.CharField(), 'owner': serializers.CharField(allow_blank=True),
+    'detail': serializers.CharField(help_text='English; say `code` in the reader\'s language'),
+    'code': serializers.CharField(help_text='FBG-165: document_flags, verification_flags or high_risk_listing'),
+    'flags': serializers.ListField(child=serializers.CharField(), help_text='Every flag, as recorded'),
+    'document_type': serializers.CharField(allow_null=True),
+    'ai_score': serializers.IntegerField(allow_null=True, help_text='Listings only; null when not scored'),
+    'owner': serializers.CharField(allow_blank=True),
     'created_at': serializers.DateTimeField(),
 }
 BLACKLIST_ENTRY = {
@@ -37,8 +42,24 @@ FLAGGED_USER = {
 }
 
 fraud_check = extend_schema(
-    request=inline_serializer('FraudCheckRequest', {'query': serializers.CharField(max_length=500)}),
-    responses={200: OpenApiResponse(OpenApiTypes.OBJECT, description='FraudCheckService result'), 400: ERROR})
+    request=inline_serializer('FraudCheckRequest', {
+        'query': serializers.CharField(max_length=500),
+        'market': serializers.CharField(required=False, help_text='Market code; default: the active organization\'s'),
+        'language': serializers.CharField(required=False, help_text='en (default), ur or ar: the AI\'s words')}),
+    responses={200: inline_serializer('FraudCheckResult', {
+        'risk': serializers.CharField(help_text='low, medium, high or unknown'),
+        'flags': serializers.ListField(child=serializers.CharField()), 'recommendation': serializers.CharField(),
+        'verify_steps': serializers.ListField(child=serializers.CharField()),
+        'source': serializers.CharField(help_text='blacklist, ai or fallback'),
+        'code': serializers.CharField(allow_null=True, help_text='FBG-165: blacklisted or ai_unavailable; null: the AI\'s words'),
+        'flag_codes': serializers.ListField(child=serializers.CharField()),
+        'params': serializers.DictField(help_text='`token` when blacklisted'),
+        'recommendation_code': serializers.CharField(allow_null=True, help_text='avoid or try_again'),
+        'verify_step_codes': serializers.ListField(child=serializers.CharField(), help_text=(
+            'report_fbr, report_land_department, report_fraud_service, report_ic3, report_antifraud_centre, '
+            'report_regulator, report_police: one per verify step')),
+        'market': serializers.CharField(allow_null=True),
+        'language': serializers.CharField(help_text='The language of the texts')}), 400: ERROR})
 queue = extend_schema(                                                           # FBG-109: paged
     parameters=[OpenApiParameter('status', str), OpenApiParameter('page', int),
                 OpenApiParameter('page_size', int, description='1–100, default 20')],

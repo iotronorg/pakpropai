@@ -27,7 +27,7 @@ _DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬', '0123456
 
 def web_language(value, *, field: str = 'lang') -> str:
     """``value`` (``en`` when empty) or a DRF 400 naming ``field``."""
-    value = (value or 'en').strip().lower()
+    value = (value if isinstance(value, str) else 'invalid' if value else '').strip().lower() or 'en'
     if value not in WEB_LANGUAGES:
         from rest_framework.exceptions import ValidationError
         raise ValidationError({field: [f"One of: {', '.join(WEB_LANGUAGES)}."]})

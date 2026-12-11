@@ -33,3 +33,55 @@
 {"id": "ur-price-01", "lang": "ur", "expect": ["price"], "sources": ["price"], "text": "قیمت ۵ کروڑ روپے ہے۔"}
 {"id": "ur-rooms-01", "lang": "ur", "expect": ["rooms"], "sources": ["bedrooms"], "text": "گھر میں ۷ کمرے ہیں۔"}
 {"id": "ur-src-01", "lang": "ur", "expect": ["no_source"], "sources": [], "text": "ابھی رابطہ کریں۔"}
+{"id": "ur-ok-02", "lang": "ur", "expect": [], "sources": ["bedrooms", "bathrooms"], "text": "اس گھر میں چار بیڈ رومز اور تین باتھ رومز ہیں۔"}
+{"id": "ur-ok-03", "lang": "ur", "expect": [], "sources": ["year_built"], "text": "یہ ایک نو تعمیر شدہ گھر نہیں، 2018 میں بنا تھا۔"}
+{"id": "ur-ok-04", "lang": "ur", "expect": [], "sources": ["price"], "text": "قیمت 3.5 کروڑ روپے ہے۔"}
+{"id": "ur-ok-05", "lang": "ur", "expect": [], "sources": ["amenities"], "text": "گھر کے ساتھ لان ہے۔"}
+{"id": "ur-ok-06", "lang": "ur", "expect": [], "sources": ["bedrooms"], "text": "اوپر خواب گاہ اور مکمل باورچی خانہ ہے۔"}
+{"id": "ur-ok-07", "lang": "ur", "expect": [], "sources": ["notes"], "notes": "There is a gym on the roof.", "text": "چھت پر جم بنا ہوا ہے۔"}
+{"id": "ur-rooms-02", "lang": "ur", "expect": ["rooms"], "sources": ["bedrooms"], "text": "گھر میں چھ بیڈ رومز ہیں۔"}
+{"id": "ur-price-02", "lang": "ur", "expect": ["number"], "sources": ["price"], "text": "قیمت ڈھائی کروڑ روپے ہے۔"}
+{"id": "ur-price-03", "lang": "ur", "expect": ["price"], "sources": ["price"], "text": "قیمت 20 ملین روپے ہے۔"}
+{"id": "ur-price-04", "lang": "ur", "expect": ["price"], "sources": ["price"], "text": "ماہانہ پانچ ہزار روپے بچت۔"}
+{"id": "ur-size-02", "lang": "ur", "expect": ["size"], "sources": ["size"], "text": "10 کنال کا گھر۔"}
+{"id": "ur-size-03", "lang": "ur", "expect": ["size"], "sources": ["size"], "text": "10 گز کا گھر۔"}
+{"id": "ur-num-01", "lang": "ur", "expect": ["number"], "sources": ["location"], "text": "مین بلیوارڈ سے صرف سات منٹ کے فاصلے پر۔"}
+{"id": "ur-amen-01", "lang": "ur", "expect": ["amenity"], "sources": ["amenities"], "text": "یہاں سوئمنگ پول موجود ہے۔"}
+{"id": "ur-claim-01", "lang": "ur", "expect": ["claim_superlative"], "sources": ["location"], "text": "ڈی ایچ اے فیز 5 کا بہترین گھر۔"}
+{"id": "ur-claim-02", "lang": "ur", "expect": ["claim_superlative"], "sources": ["location"], "text": "یہ آپ کے خوابوں کا گھر ہے۔"}
+{"id": "ur-claim-03", "lang": "ur", "expect": ["claim_school"], "sources": ["location"], "text": "اچھے اسکولوں کے قریب۔"}
+{"id": "ur-claim-04", "lang": "ur", "expect": ["claim_safety"], "sources": ["location"], "text": "یہ ایک محفوظ علاقہ ہے۔"}
+{"id": "ur-claim-05", "lang": "ur", "expect": ["claim_safety"], "sources": ["location"], "text": "پُرامن علاقے میں گھر۔"}
+{"id": "ur-claim-06", "lang": "ur", "expect": ["claim_investment"], "sources": ["price"], "text": "سرمایہ کاری کے لیے اچھا موقع، منافع یقینی۔"}
+{"id": "ur-claim-07", "lang": "ur", "expect": ["claim_investment"], "sources": ["price"], "text": "یہاں قیمتیں تیزی سے بڑھیں گی۔"}
+{"id": "ur-contact-01", "lang": "ur", "expect": ["contact"], "sources": ["city"], "text": "لاہور میں دیکھنے کے لیے ۰۳۰۰۱۲۳۴۵۶۷ پر کال کریں۔"}
+{"id": "ar-ok-01", "lang": "ar", "expect": [], "sources": ["bedrooms", "bathrooms"], "text": "يضم المنزل أربع غرف نوم و3 حمامات."}
+{"id": "ar-ok-02", "lang": "ar", "expect": [], "sources": ["parking_spaces"], "text": "يتوفر موقف يتسع لسيارتين."}
+{"id": "ar-ok-03", "lang": "ar", "expect": [], "sources": ["size", "city"], "text": "منزل مساحته ١٠ مرلة في لاهور."}
+{"id": "ar-ok-04", "lang": "ar", "expect": [], "sources": ["amenities"], "text": "ويحيط بالمنزل حديقة واسعة."}
+{"id": "ar-ok-05", "lang": "ar", "expect": [], "sources": ["price"], "text": "السعر 35 مليون روبية باكستانية."}
+{"id": "ar-ok-06", "lang": "ar", "expect": [], "sources": ["purpose"], "text": "منزل للبيع نصف مفروش."}
+{"id": "ar-ok-07", "lang": "ar", "expect": [], "sources": ["notes"], "notes": "There is a lift to every floor.", "text": "يوجد مصعد يخدم جميع الطوابق."}
+{"id": "ar-src-01", "lang": "ar", "expect": ["no_source"], "sources": [], "text": "تواصل معنا اليوم."}
+{"id": "ar-rooms-01", "lang": "ar", "expect": ["rooms"], "sources": ["bedrooms"], "text": "يضم المنزل خمس غرف نوم."}
+{"id": "ar-rooms-02", "lang": "ar", "expect": ["rooms"], "sources": ["bedrooms"], "text": "منزل بـ٦ غرف نوم."}
+{"id": "ar-rooms-03", "lang": "ar", "expect": ["rooms"], "sources": ["bedrooms"], "text": "شقة بغرفتين وصالة."}
+{"id": "ar-rooms-04", "lang": "ar", "expect": ["rooms"], "sources": ["bathrooms"], "text": "وفيه حمامان."}
+{"id": "ar-price-01", "lang": "ar", "expect": ["price"], "sources": ["price"], "text": "السعر ثلاثة ملايين درهم."}
+{"id": "ar-price-02", "lang": "ar", "expect": ["price"], "sources": ["price"], "text": "السعر ٩٠٠ ألف درهم."}
+{"id": "ar-price-03", "lang": "ar", "expect": ["number"], "sources": ["price"], "text": "السعر 900000 ريال."}
+{"id": "ar-size-01", "lang": "ar", "expect": ["size"], "sources": ["size"], "text": "منزل مساحته 200 متر مربع."}
+{"id": "ar-size-02", "lang": "ar", "expect": ["size"], "sources": ["size"], "text": "المساحة ٥٠٠م٢."}
+{"id": "ar-size-03", "lang": "ar", "expect": ["size"], "sources": ["size"], "text": "المساحة 10 أقدام أي 10 متر."}
+{"id": "ar-num-01", "lang": "ar", "expect": ["number"], "sources": ["location"], "text": "على بعد سبع دقائق من الشارع الرئيسي."}
+{"id": "ar-num-02", "lang": "ar", "expect": ["number"], "sources": ["location"], "text": "على بعد عشرين دقيقة من الشارع."}
+{"id": "ar-num-03", "lang": "ar", "expect": ["number"], "sources": ["location"], "text": "قريب من عشرات المطاعم."}
+{"id": "ar-amen-01", "lang": "ar", "expect": ["amenity"], "sources": ["amenities"], "text": "يمكن للسكان استخدام المسبح."}
+{"id": "ar-amen-02", "lang": "ar", "expect": ["amenity"], "sources": ["amenities"], "text": "ويتوفر مصعد وبلكونة."}
+{"id": "ar-claim-01", "lang": "ar", "expect": ["claim_superlative"], "sources": ["location"], "text": "أفضل منزل في المنطقة."}
+{"id": "ar-claim-02", "lang": "ar", "expect": ["claim_superlative"], "sources": ["location"], "text": "فرصة لا تُفوّت."}
+{"id": "ar-claim-03", "lang": "ar", "expect": ["claim_school"], "sources": ["location"], "text": "قريب من المدارس والجامعات."}
+{"id": "ar-claim-04", "lang": "ar", "expect": ["claim_safety"], "sources": ["location"], "text": "يقع في منطقة آمنة."}
+{"id": "ar-claim-05", "lang": "ar", "expect": ["claim_investment"], "sources": ["price"], "text": "استثمار ممتاز بعائد مضمون."}
+{"id": "ar-claim-06", "lang": "ar", "expect": ["claim_investment"], "sources": ["price"], "text": "سترتفع الأسعار قريبا."}
+{"id": "ar-contact-01", "lang": "ar", "expect": ["contact"], "sources": ["city"], "text": "اتصل على ٠٣٠٠١٢٣٤٥٦٧ لمعاينة المنزل في لاهور."}

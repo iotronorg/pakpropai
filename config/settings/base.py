@@ -362,6 +362,9 @@ SPECTACULAR_SETTINGS = {
         'AIUnavailableCodeEnum': 'apps.ai.lang.AI_UNAVAILABLE_CODES',
         'SearchReasonCodeEnum': 'apps.properties.search_views.REASON_CODES',
         'InvestmentNoteCodeEnum': 'apps.properties.investment.NOTE_CODES',
+        # FBG-163: the listing verification's status and the agent licence's, apart
+        'VerificationStatusEnum': 'apps.verification.models.Verification.Status',
+        'FreelanceVerificationStatusEnum': 'apps.agents.openapi.FREELANCE_STATUSES',
     },
     # ADR-017 error envelope, added to every /api/ JSON error body.
     'APPEND_COMPONENTS': {'schemas': {'ErrorEnvelope': {

@@ -1,5 +1,6 @@
-import re
 import logging
+import re
+import uuid
 
 from rest_framework import permissions, status
 from rest_framework.response import Response
@@ -9,7 +10,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from apps.core.throttles import BulkOperationThrottle
 
 from . import openapi as API
-from .models import Lead, ConversationMessage, Appointment
+from .merge import move_everything
+from .models import Lead
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +111,7 @@ class MergeLeadsView(APIView):
     """
     POST /leads/merge/
     Merge a duplicate lead into a primary lead.
-    Transfers all messages + appointments from secondary → primary, then deletes secondary.
+    Moves everything on the secondary to the primary (``merge.MOVED``), then deletes the secondary.
     Body: { "primary_id": "<uuid>", "secondary_id": "<uuid>" }
 
     FBG-134: super and ops admins only (``admin.orgs.write``); both leads must belong to the same
@@ -118,6 +120,7 @@ class MergeLeadsView(APIView):
     are one transaction: no audit, no merge.
     FBG-161: an organization's merge roles merge two leads of the active organization; any other lead
     answers 404 as if it did not exist.
+    FBG-162: tasks, offers, team notes, kept listings and the rest move too; the audit event counts them.
     """
     from apps.core.permissions import PlatformOrgsWrite
     permission_classes = [_platform_or_org(PlatformOrgsWrite)]
@@ -139,20 +142,23 @@ class MergeLeadsView(APIView):
         leads = Lead.objects.select_related('user')
         if request.user.role != 'admin':
             leads = leads.filter(organization=_merge_org(request.user))
-        try:
-            primary   = leads.get(pk=primary_id)
-            secondary = leads.get(pk=secondary_id)
-        except (Lead.DoesNotExist, ValueError, DjangoValidationError):
-            return Response({'detail': 'One or both leads not found.'}, status=404)
-
-        if primary.organization_id != secondary.organization_id:
-            raise ApiError('These leads belong to different organizations and cannot be merged.',
-                           'lead.merge_other_org', 409)
-
         with transaction.atomic():
-            moved_msgs = ConversationMessage.objects.filter(lead=secondary).update(lead=primary)
-            moved_enquiries = secondary.enquiries.update(lead=primary)
-            moved_visits = Appointment.objects.filter(lead=secondary).update(lead=primary)
+            # Locked (in one order) so that nothing is added to the secondary, and no opposite merge
+            # runs, between the move and the delete.
+            try:
+                found = {str(lead.pk): lead for lead in leads.filter(pk__in=[primary_id, secondary_id])
+                         .order_by('pk').select_for_update(of=('self',))}
+                primary, secondary = found[str(uuid.UUID(str(primary_id)))], found[str(uuid.UUID(str(secondary_id)))]
+            except (KeyError, ValueError, TypeError, DjangoValidationError):
+                return Response({'detail': 'One or both leads not found.'}, status=404)
+            if primary.pk == secondary.pk:              # the same id written two ways
+                return Response({'detail': 'primary_id and secondary_id must differ.'}, status=400)
+
+            if primary.organization_id != secondary.organization_id:
+                raise ApiError('These leads belong to different organizations and cannot be merged.',
+                               'lead.merge_other_org', 409)
+
+            moved = move_everything(primary, secondary, request.user)
 
             if secondary.notes:
                 merged_notes = f"{primary.notes}\n\n[Merged from lead {secondary.pk}]:\n{secondary.notes}".strip()
@@ -171,13 +177,13 @@ class MergeLeadsView(APIView):
             secondary.delete()
             audit.record('lead.merged', category='admin', actor=request.user,
                          organization=primary.organization_id, target=primary,
-                         meta={'secondary_id': secondary_pk, 'messages': moved_msgs,
-                               'enquiries': moved_enquiries, 'visits': moved_visits})
+                         meta={'secondary_id': secondary_pk, **moved})
 
         return Response({
             'detail': f'Lead {secondary_phone} merged into {primary.user.phone}.',
             'primary_id': str(primary.id),
-            'messages_transferred': moved_msgs,
+            'messages_transferred': moved['messages'],
+            'transferred': moved,
         })
 
 

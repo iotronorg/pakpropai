@@ -14,16 +14,28 @@ webhook = extend_schema(exclude=True)
 
 
 def _meter(name, **extra):
-    return inline_serializer(name, {'used': s.IntegerField(),
-                                    'limit': s.IntegerField(allow_null=True, help_text='Null: unlimited'), **extra})
+    """The serializer class of one meter."""
+    return type(inline_serializer(name, {'used': s.IntegerField(),
+                                    'limit': s.IntegerField(allow_null=True, help_text='Null: unlimited'),
+                                    'remaining': s.IntegerField(allow_null=True, help_text='Null: unlimited'), **extra}))
+
+
+# Shared by two endpoints, so one class each (FBG-168): an inline serializer per use would clash by name.
+class BillingPlanLimits(s.Serializer):
+    max_agents = s.IntegerField(allow_null=True, required=False, help_text='Null: unlimited')
+    max_inventory = s.IntegerField(allow_null=True, required=False, help_text='Null: unlimited')
+    monthly_wa_tokens = s.IntegerField(allow_null=True, required=False, help_text='Null: unlimited')
+
+
+class BillingUsageMeters(s.Serializer):
+    agents = _meter('BillingMeterAgents')(required=False)
+    inventory = _meter('BillingMeterInventory')(required=False)
+    wa_tokens = _meter('BillingMeterWaTokens', period=s.CharField(help_text='YYYY-MM'))(required=False)
 
 
 usage = extend_schema(responses={200: inline_serializer('BillingUsage', {
-    'plan': s.CharField(), 'usage': inline_serializer('BillingUsageMeters', {
-        'agents': _meter('BillingMeterAgents', required=False),
-        'inventory': _meter('BillingMeterInventory', required=False),
-        'wa_tokens': _meter('BillingMeterWaTokens', period=s.CharField(help_text='YYYY-MM'), required=False)},
-        help_text='Empty for platform admins')}), 403: ERROR, 404: ERROR})
+    'plan': s.CharField(), 'limits': BillingPlanLimits(help_text='Empty for platform admins'),
+    'usage': BillingUsageMeters(help_text='Empty for platform admins')}), 403: ERROR, 404: ERROR})
 checkout = extend_schema(
     request=inline_serializer('BillingCheckoutRequest', {'plan': s.CharField()}),
     responses={200: inline_serializer('BillingCheckout', {

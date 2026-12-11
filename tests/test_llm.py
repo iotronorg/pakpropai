@@ -146,10 +146,10 @@ class RouterTest(TestCase):
 class PromptRegistryTest(TestCase):
     # Bump the prompt's version when you change its text, then update the digest here.
     PINNED = {
-        'property.score': 3, 'fraud.check': 3, 'search.verdicts': 3, 'document.ocr': 3,
+        'property.score': 3, 'fraud.check': 4, 'search.verdicts': 3, 'document.ocr': 3,
         'lead.summary': 2, 'lead.suggest_replies': 2, 'campaign.reengage.system': 1,
         'campaign.reengage.user': 2, 'agent.system': 11, 'agent.image': 2,
-        'faq.answer': 1, 'listing.describe': 1, 'listing.extract': 1,
+        'faq.answer': 1, 'listing.describe': 2, 'listing.extract': 1,
     }
 
     def test_library_complete_and_versioned(self):

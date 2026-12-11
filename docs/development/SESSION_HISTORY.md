@@ -911,3 +911,22 @@
    - The frontend adopts the session‑52 contracts.
    - Drop `freelance_agent_profiles` after one release.
 
+## 2026-12-11 — Session 53: frontend backend gaps (FBG‑162, FBG‑163)
+- **Objective:** close the gaps that frontend session 66 added (ADR‑098). The owner asked for the fix.
+- **Completed:** FBG‑162, FBG‑163. Frontend docs updated: gap register 1.41, API map "Contracts shipped in backend session 53", KI‑FE‑174, changelog.
+- **Found:** a merge also failed when the duplicate had a syndication submission with a commission record (the record is protected); fixed by moving the submission.
+- **Tests:** full suite **3265 passed, 1 skipped, 0 failed** (484 subtests, 863 s). `test_lead_merge` +6, `test_openapi_schema` +1. No migration. **Not committed.**
+
+### Handoff → session 54
+1. `git status`: session 53 is uncommitted on top of `fe48c25`. **Do not commit** unless the owner asks. New: `apps/leads/merge.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. The frontend adopts the session-53 contracts.
+
+## 2026-12-11 — Session 54: frontend backend gaps (FBG‑164…168)
+- **Objective:** close the gaps that frontend session 67 added, in two rounds (ADR‑099).
+- **Completed:** FBG‑164…168. Frontend docs updated: gap register 1.44, API map "Contracts shipped in backend session 54", KI‑FE‑041, 114, 161, changelog.
+- **Tests:** full suite **3285 passed, 1 skipped, 0 failed** (484 subtests, 978 s). New: `test_fbg_session54`; `listing_copy` eval suite extended. No migration. **Not committed.**
+
+### Handoff → session 55
+1. `git status`: sessions 53 and 54 are uncommitted on top of `fe48c25`. **Do not commit** unless the owner asks. New: `apps/leads/merge.py`, `apps/ai/copy_checks.py`, `tests/test_fbg_session54.py`.
+2. Owner: GO_LIVE §91.
+3. Dev: only the Future gaps (003, 019, 029, 031–033) are left.

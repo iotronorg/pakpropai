@@ -7,14 +7,17 @@ state, for super/billing admins (``PlatformBilling``, role matrix §4.3 ``admin.
   → records the payment and activates the plan (``manual.record_invoice``); 400 ``billing.invoice_invalid``
 * ``GET  billing/admin/invoices/{id}/`` · ``PATCH`` ``{note}`` only: an invoice is a financial
   record, so amount/plan/period never change (record a correcting invoice instead), and none is deleted.
-* ``GET  billing/admin/organizations/{id}/`` → plan, subscription, gateway, terms and recent invoices.
+* ``GET  billing/admin/organizations/{id}/`` → plan, its limits and usage (FBG-168), subscription, gateway
+  and recent invoices.
 """
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 
 from django.shortcuts import get_object_or_404
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -22,6 +25,7 @@ from rest_framework.views import APIView
 from apps.core.errors import ApiError
 from apps.core.permissions import PlatformBilling
 
+from . import openapi as API
 from .models import ManualInvoice
 
 
@@ -51,17 +55,25 @@ class InvoiceCreateSerializer(serializers.Serializer):
 class InvoiceListView(APIView):
     permission_classes = [PlatformBilling]
 
-    @extend_schema(parameters=[OpenApiParameter('organization', str), OpenApiParameter('from', str),
+    # FBG-167: a page, not a list (the operation keeps its name)
+    @extend_schema(operation_id='billing_admin_invoices_list',
+                   parameters=[OpenApiParameter('organization', OpenApiTypes.UUID), OpenApiParameter('from', str),
                                OpenApiParameter('to', str), OpenApiParameter('limit', int),
                                OpenApiParameter('offset', int)],
-                   responses=ManualInvoiceSerializer(many=True))
+                   responses={200: inline_serializer('ManualInvoicePage', {
+                       'count': serializers.IntegerField(), 'limit': serializers.IntegerField(),
+                       'offset': serializers.IntegerField(), 'results': ManualInvoiceSerializer(many=True)}),
+                       400: API.ERROR})
     def get(self, request):
         from apps.core.query_params import limit_offset
         from apps.leads.list_filters import _when
         qs = ManualInvoice.objects.select_related('organization', 'recorded_by').order_by('-paid_at', '-pk')
         p = request.query_params
         if p.get('organization'):
-            qs = qs.filter(organization_id=p['organization'])
+            try:
+                qs = qs.filter(organization_id=uuid.UUID(p['organization']))
+            except ValueError:
+                raise serializers.ValidationError({'organization': ['Not an organization id.']}) from None
         if (start := _when(p, 'from')) is not None:
             qs = qs.filter(paid_at__gte=start)
         if (end := _when(p, 'to')) is not None:
@@ -105,7 +117,9 @@ class InvoiceDetailView(APIView):
     def get(self, request, pk):
         return Response(ManualInvoiceSerializer(self._get(pk)).data)
 
-    @extend_schema(request=serializers.Serializer, responses=ManualInvoiceSerializer)
+    @extend_schema(request=inline_serializer('InvoiceNoteRequest', {
+        'note': serializers.CharField(max_length=500, allow_blank=True)}),
+        responses={200: ManualInvoiceSerializer, 400: API.ERROR})
     def patch(self, request, pk):
         inv = self._get(pk)
         data = request.data if isinstance(request.data, dict) else {}
@@ -138,6 +152,8 @@ class OrgBillingStateSerializer(serializers.Serializer):
     currency = serializers.CharField(allow_null=True)
     subscription = _SubscriptionStateSerializer(allow_null=True)
     invoices = ManualInvoiceSerializer(many=True)
+    limits = API.BillingPlanLimits()
+    usage = API.BillingUsageMeters()
 
 
 class OrgBillingStateView(APIView):
@@ -151,7 +167,10 @@ class OrgBillingStateView(APIView):
         org = get_object_or_404(Organization, pk=pk)
         sub = OrgSubscription.objects.filter(organization=org).first()
         recent = ManualInvoice.objects.filter(organization=org).select_related('recorded_by').order_by('-paid_at')[:10]
+        from .usage import plan_usage
+        usage = plan_usage(org)
         return Response({
+            'limits': usage['limits'], 'usage': usage['usage'],
             'organization_id': str(org.pk), 'name': org.name, 'plan': org.plan, 'market': market_of(org),
             'gateway': gateway_for(org, ''), 'currency': currency_of(org),
             'subscription': None if sub is None else {
