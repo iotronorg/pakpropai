@@ -951,3 +951,12 @@
 1. `git status`: session 56 is uncommitted on top of `a474dbc`. **Do not commit** unless the owner asks. New: `tests/test_agent_identity_privacy.py`, `tests/test_ki146_session_scope.py`.
 2. Dev: FBG‑170, then the frontend billing screens (FE‑BILL‑001…003).
 
+
+## 2026-12-11 — Session 57: FBG‑170 billing for the workspace (ADR‑101; master BE‑BILL‑001)
+- **Objective:** make the billing endpoints usable by the `/w` billing screens (master session 3).
+- **Completed:** FBG‑170 (see IMPLEMENTATION_LOG). Schema: `BillingInvoice` gains `source`, `plan`, `period_start`, `period_end` (additive); 403/502 responses documented. Frontend snapshot regenerated (frontend session 71).
+- **Tests:** new tests 9/9 pass, 8 fail on the old code; full suite **3324 passed, 1 skipped, 0 failed** (484 subtests, 1021 s); `spectacular --validate --fail-on-warn` clean. No migration. **Not committed.**
+
+### Handoff → session 58
+1. `git status`: session 57 is uncommitted on top of `a040960`. **Do not commit** unless the owner asks. New: `tests/test_fbg170_billing_workspace.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. `payment-settings/` is still legacy‑role scoped (frontend FE‑ORG‑P3 will need it moved to `_billing_org`).

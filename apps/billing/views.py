@@ -8,6 +8,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.errors import ApiError
+
 from . import openapi as API
 
 logger = logging.getLogger(__name__)
@@ -114,37 +116,65 @@ class BillingUsageView(APIView):
         return Response(plan_usage(org))
 
 
+def _billing_admin_org(user):
+    """FBG-170: the organization the caller manages billing for (owner/org admin by membership, or a
+    legacy developer's own); refuses everyone else with a coded 403."""
+    org = _billing_org(user)
+    if org is None:
+        raise ApiError('Only organization owners and admins can manage billing.', 'billing.forbidden', 403)
+    return org
+
+
+def _billing_return_base(request, org) -> str:
+    """FBG-170: Stripe sends the payer back to the workspace billing screen (SCR-ORG-110…112)."""
+    origin = _safe_origin(request)
+    if origin is None:
+        raise ApiError('Origin not allowed.', 'billing.origin_not_allowed', 400)
+    return f'{origin}/w/{org.pk}/billing'
+
+
+def _provider_error(where: str, exc: Exception):
+    logger.error('Billing %s failed: %s', where, exc)
+    return ApiError('Payment provider error. Please try again.', 'billing.provider_error', 502)
+
+
+def _stripe_customer(org):
+    """``(stripe module, customer id)`` for the org's Stripe subscription, or ``(None, None)``."""
+    from django.conf import settings as _settings
+    from .gateway import _cfg
+    from .models import OrgSubscription
+    secret_key = _cfg('stripe_secret_key') or getattr(_settings, 'STRIPE_SECRET_KEY', '')
+    customer = (OrgSubscription.objects.filter(organization=org)
+                .values_list('stripe_customer_id', flat=True).first())
+    if not secret_key or not customer:
+        return None, None
+    import stripe as _stripe
+    _stripe.api_key = secret_key
+    return _stripe, customer
+
+
 class BillingCheckoutView(APIView):
     permission_classes = [IsAuthenticated]
 
     @API.checkout
     def post(self, request):
-        user = request.user
-        if user.role != 'developer':
-            return Response({'detail': 'Only organization admins can manage billing.'}, status=403)
+        org = _billing_admin_org(request.user)
 
         plan = request.data.get('plan', '')
         if plan not in _UPGRADEABLE_PLANS:
-            return Response({'detail': f"Invalid plan '{plan}'."}, status=400)
+            raise ApiError(f"Invalid plan '{plan}'.", 'billing.invalid_plan', 400)
 
-        org = _admin_org(user)
-        if org is None:
-            return Response({'detail': 'No organization linked to this account.'}, status=404)
-
-        origin = _safe_origin(request)
-        if origin is None:
-            return Response({'detail': 'Origin not allowed.'}, status=400)
-        success_url = f"{origin}/organization/billing/success?plan={plan}"
-        cancel_url  = f"{origin}/organization/settings"
+        base = _billing_return_base(request, org)
+        success_url = f'{base}/success?plan={plan}'
+        cancel_url = base
 
         try:
             from .gateway import BillingGatewayDispatcher
             checkout_url = BillingGatewayDispatcher.create_checkout(org, plan, success_url, cancel_url)
         except ValueError as exc:
-            return Response({'detail': str(exc)}, status=400)
+            raise ApiError(str(exc), 'billing.not_configured', 400)
         except Exception as exc:
-            logger.error('Billing checkout creation failed: %s', exc)
-            return Response({'detail': 'Payment provider error. Please try again.'}, status=502)
+            raise _provider_error('checkout creation', exc)
 
         if checkout_url is None:
             # Paid by invoice (T-5107): staff record the payment, which starts the plan.
@@ -366,90 +396,63 @@ class BSecureBillingWebhookView(APIView):
 
 
 class BillingPortalView(APIView):
-    """POST /billing/portal/ — redirect to Stripe Customer Portal for subscription management."""
+    """POST /billing/portal/ — a Stripe Customer Portal session; returns to the workspace billing screen."""
     permission_classes = [IsAuthenticated]
 
     @API.portal
     def post(self, request):
-        from django.conf import settings as _settings
-        import stripe as _stripe
-        from .models import OrgSubscription
-        from .gateway import _cfg
-
-        org = _admin_org(request.user)
-        if org is None:
-            return Response({'detail': 'No organization linked to this account.'}, status=400)
-
-        secret_key = _cfg('stripe_secret_key') or getattr(_settings, 'STRIPE_SECRET_KEY', '')
-        if not secret_key:
-            return Response({'detail': 'Stripe is not configured.'}, status=400)
-
-        _stripe.api_key = secret_key
-
+        org = _billing_admin_org(request.user)
+        stripe, customer = _stripe_customer(org)
+        if stripe is None:
+            raise ApiError('This organization has no Stripe subscription to manage.', 'billing.no_subscription', 400)
+        base = _billing_return_base(request, org)
         try:
-            sub = OrgSubscription.objects.get(organization=org)
-        except OrgSubscription.DoesNotExist:
-            return Response({'detail': 'No subscription found.'}, status=400)
-
-        if not sub.stripe_customer_id:
-            return Response({'detail': 'No Stripe customer found.'}, status=400)
-
-        origin = _safe_origin(request)
-        if origin is None:
-            return Response({'detail': 'Origin not allowed.'}, status=400)
-        session = _stripe.billing_portal.Session.create(
-            customer=sub.stripe_customer_id,
-            return_url=f"{origin}/organization/settings/",
-        )
+            session = stripe.billing_portal.Session.create(customer=customer, return_url=base)
+        except Exception as exc:
+            raise _provider_error('portal session', exc)
         return Response({'url': session.url})
 
 
 class BillingInvoiceView(APIView):
-    """GET /billing/invoices/ — list past Stripe invoices for the org."""
+    """GET /billing/invoices/ — the org's plan payments: invoices recorded by staff (PK) and the 20 most
+    recent Stripe invoices, newest first (FBG-170)."""
     permission_classes = [IsAuthenticated]
 
     @API.invoices
     def get(self, request):
-        from django.conf import settings as _settings
-        import stripe as _stripe
-        from .models import OrgSubscription
-        from .gateway import _cfg
+        from .models import ManualInvoice
+        org = _billing_admin_org(request.user)
 
-        org = _admin_org(request.user)
-        if org is None:
-            return Response({'invoices': []})
+        rows = [{
+            'id': str(inv.pk), 'source': 'manual', 'number': inv.reference, 'plan': inv.plan,
+            'amount_due': _minor(inv.amount), 'amount_paid': _minor(inv.amount), 'currency': inv.currency,
+            'status': 'paid', 'created': int(inv.paid_at.timestamp()),
+            'period_start': inv.period_start.isoformat(), 'period_end': inv.period_end.isoformat(),
+            'hosted_invoice_url': None, 'invoice_pdf': None,
+        } for inv in ManualInvoice.objects.filter(organization=org).order_by('-paid_at')[:50]]
 
-        secret_key = _cfg('stripe_secret_key') or getattr(_settings, 'STRIPE_SECRET_KEY', '')
-        if not secret_key:
-            return Response({'invoices': []})
+        stripe, customer = _stripe_customer(org)
+        if stripe is not None:
+            try:
+                invoices = stripe.Invoice.list(customer=customer, limit=20)
+            except Exception as exc:
+                raise _provider_error('invoice list', exc)
+            rows += [{
+                'id': inv.id, 'source': 'stripe', 'number': inv.number, 'plan': None,
+                'amount_due': inv.amount_due, 'amount_paid': inv.amount_paid,
+                'currency': (inv.currency or '').upper(), 'status': inv.status, 'created': inv.created,
+                'period_start': None, 'period_end': None,
+                'hosted_invoice_url': inv.hosted_invoice_url, 'invoice_pdf': inv.invoice_pdf,
+            } for inv in invoices.data]
 
-        _stripe.api_key = secret_key
+        rows.sort(key=lambda r: r['created'], reverse=True)
+        return Response({'invoices': rows})
 
-        try:
-            sub = OrgSubscription.objects.get(organization=org)
-        except OrgSubscription.DoesNotExist:
-            return Response({'invoices': []})
 
-        if not sub.stripe_customer_id:
-            return Response({'invoices': []})
-
-        invoices = _stripe.Invoice.list(customer=sub.stripe_customer_id, limit=20)
-        return Response({
-            'invoices': [
-                {
-                    'id':                 inv.id,
-                    'number':             inv.number,
-                    'amount_due':         inv.amount_due,
-                    'amount_paid':        inv.amount_paid,
-                    'currency':           inv.currency.upper(),
-                    'status':             inv.status,
-                    'created':            inv.created,
-                    'hosted_invoice_url': inv.hosted_invoice_url,
-                    'invoice_pdf':        inv.invoice_pdf,
-                }
-                for inv in invoices.data
-            ]
-        })
+def _minor(amount) -> int:
+    """A decimal amount in minor units, as Stripe reports them."""
+    from decimal import ROUND_HALF_UP, Decimal
+    return int((Decimal(amount) * 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
 
 
 def _admin_org(user):

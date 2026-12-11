@@ -41,18 +41,32 @@ checkout = extend_schema(
     responses={200: inline_serializer('BillingCheckout', {
         'checkout_url': s.URLField(allow_null=True),
         'manual': s.BooleanField(required=False, help_text='True when the plan is changed offline by an admin')}),
-        400: ERROR, 403: ERROR, 404: ERROR, 502: ERROR},
-    description='Organization owners only.')
+        400: ERROR, 403: ERROR, 502: ERROR},
+    description='Organization owners and org admins (FBG-170). Stripe returns to `/w/{org}/billing/success?plan=` '
+                '(cancel: `/w/{org}/billing`). Codes: `billing.forbidden` 403, `billing.invalid_plan`, '
+                '`billing.not_configured`, `billing.origin_not_allowed` 400, `billing.provider_error` 502.')
 portal = extend_schema(request=None, responses={200: inline_serializer('BillingPortal', {'url': s.URLField()}),
-                                                400: ERROR},
-                       description='A Stripe customer-portal session for the organization\'s subscription.')
-invoices = extend_schema(responses=inline_serializer('BillingInvoices', {
+                                                400: ERROR, 403: ERROR, 502: ERROR},
+                       description='A Stripe customer-portal session for the organization\'s subscription; returns to '
+                                   '`/w/{org}/billing`. Owners and org admins. Codes: `billing.forbidden` 403, '
+                                   '`billing.no_subscription` 400, `billing.provider_error` 502.')
+invoices = extend_schema(responses={200: inline_serializer('BillingInvoices', {
     'invoices': inline_serializer('BillingInvoice', {
-        'id': s.CharField(), 'number': s.CharField(allow_null=True), 'amount_due': s.IntegerField(),
-        'amount_paid': s.IntegerField(), 'currency': s.CharField(), 'status': s.CharField(),
-        'created': s.IntegerField(help_text='Unix time'), 'hosted_invoice_url': s.URLField(allow_null=True),
-        'invoice_pdf': s.URLField(allow_null=True)}, many=True)}),
-    description='The 20 most recent Stripe invoices; empty without a Stripe subscription. Amounts in minor units.')
+        'id': s.CharField(),
+        'source': s.ChoiceField(choices=['manual', 'stripe'],
+                                help_text='`manual`: a payment recorded by staff (PK invoice); `stripe`: a Stripe invoice'),
+        'number': s.CharField(allow_null=True, help_text='Stripe number, or the payment reference'),
+        'plan': s.CharField(allow_null=True, help_text='Manual payments only'),
+        'amount_due': s.IntegerField(), 'amount_paid': s.IntegerField(), 'currency': s.CharField(),
+        'status': s.CharField(help_text='Stripe status; `paid` for manual payments'),
+        'created': s.IntegerField(help_text='Unix time (payment time for manual payments)'),
+        'period_start': s.DateField(allow_null=True, help_text='Manual payments only'),
+        'period_end': s.DateField(allow_null=True, help_text='Manual payments only'),
+        'hosted_invoice_url': s.URLField(allow_null=True), 'invoice_pdf': s.URLField(allow_null=True)}, many=True)}),
+    403: ERROR, 502: ERROR},
+    description='Plan payments, newest first: manual (PK) payments recorded by staff and the 20 most recent Stripe '
+                'invoices. Amounts in minor units. Owners and org admins (`billing.forbidden` 403 for others); '
+                '`billing.provider_error` 502 when Stripe fails.')
 PAYMENT_SETTINGS = {
     name: s.CharField(allow_blank=True, required=False)
     for name in ('gateway', 'safepay_merchant_key', 'safepay_environment', 'bsecure_client_id', 'bsecure_environment',

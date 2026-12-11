@@ -1519,3 +1519,9 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **`agents/available/`:** platform admins see every available agent; org owners/admins and org agents their organization's; everyone else (consumers, freelancers without an organization) an empty list. The frontend does not call it.
 - **KI‑146:** `whatsapp.control.visible_sessions` no longer opens a person's other chats through their leads (`known_people`, FBG‑065). Staff: sessions on the organization's number. Agents: sessions on their organization's number of people whose leads they hold there. Platform‑number chats stay platform‑only (2026‑12‑09).
 
+
+### ADR‑101 — Billing for the workspace screens (session 57, FBG‑170)
+- **Who:** checkout, portal and invoices act for the organization `_billing_org` resolves (owner/org admin of the active membership, or a legacy developer's own organization) — the same rule as `usage/` and `plans/`. Everyone else gets 403 `billing.forbidden`; before, `checkout/` required the legacy account role `developer` and `invoices/` answered an empty list.
+- **Where Stripe returns:** `/w/{org.id}/billing/success?plan=` after checkout, `/w/{org.id}/billing` on cancel and from the portal. The legacy `/organization/billing/*` pages redirect there (frontend session 71).
+- **Invoices:** one list of plan payments: staff‑recorded `ManualInvoice` rows (PK) and Stripe invoices, newest first, amounts in minor units, `source` tells them apart. Not paged (at most 70 rows); the frontend pages it.
+- **Provider failures:** any Stripe exception in checkout, portal or the invoice list answers 502 `billing.provider_error`; the exception text is logged, never returned.

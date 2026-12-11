@@ -1045,3 +1045,9 @@
 - `whatsapp/control.py` (`visible_sessions`): own number only for staff and agents.
 - **New files:** `tests/test_agent_identity_privacy.py`, `tests/test_ki146_session_scope.py`.
 
+
+## 2026-12-11 — Session 57: frontend backend gap FBG‑170 (ADR‑101; master task BE‑BILL‑001)
+- `billing/views.py`: new `_billing_admin_org` (membership‑first `_billing_org`, else 403 `billing.forbidden`), `_billing_return_base` (`{origin}/w/{org}/billing`), `_provider_error` (502 `billing.provider_error`, provider text only in the log), `_stripe_customer`, `_minor`. `BillingCheckoutView`, `BillingPortalView`, `BillingInvoiceView` use them; all refusals are `ApiError` with `billing.*` codes. `invoices/` merges `ManualInvoice` rows (newest 50) with the 20 newest Stripe invoices, newest first, and adds `source`, `plan`, `period_start`, `period_end`.
+- `billing/openapi.py`: checkout/portal/invoices descriptions, codes and 403/502 responses; `BillingInvoice` gains the four fields (additive).
+- **New file:** `tests/test_fbg170_billing_workspace.py` (9 tests; 8 fail on the old code).
+- `payment-settings/` keeps the legacy `developer` check (not used by `/w`; FE‑ORG‑P3).
