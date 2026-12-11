@@ -257,8 +257,12 @@ def _media_url(file) -> str:
 
 
 def listing_card(prop) -> tuple[str, str]:
-    """``(caption, image_url)`` for a listing: title, price, place and its public link."""
-    price = f'{prop.currency} {int(prop.price):,}' if getattr(prop, 'price', None) else ''
+    """
+    ``(caption, image_url)`` for a listing: title, price, place and its public link. The price
+    reads as on the public page: "Price on request" when hidden, rents with their period (FBG-169).
+    """
+    from apps.properties.listing_search import price_text
+    price = price_text(prop) if prop.price or prop.price_on_request else ''
     place = ', '.join(x for x in (getattr(prop, 'location', ''), getattr(prop, 'city', '')) if x)
     link = frontend_url(f'/listings/{prop.pk}')
     caption = '\n'.join(x for x in (f'*{prop.title}*', price, place, link) if x)

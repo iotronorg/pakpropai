@@ -17,6 +17,7 @@ REBUILD=1 scripts/dev/test.sh               # rebuild image after requirements c
 
 ## Results (all executed — nothing estimated)
 
+- **Session 55 (2026-12-11):** full suite **3302 passed, 1 skipped, 0 failed** (484 subtests, 865 s). New: `test_fbg_session55`. No migrations.
 - **Session 54 (2026-12-11):** full suite **3285 passed, 1 skipped, 0 failed** (484 subtests, 978 s). New: `test_fbg_session54`; `listing_copy` eval suite extended. `makemigrations --check` clean; `manage.py check` clean.
 - **Session 53 (2026-12-11):** full suite **3265 passed, 1 skipped, 0 failed** (484 subtests, 863 s). `test_lead_merge` +6, `test_openapi_schema` +1. `makemigrations --check` clean; `manage.py check` clean.
 - **Session 52 (2026-12-11):** full suite **3256 passed, 1 skipped, 2 failed** (484 subtests, 856 s). The two failures were out‑of‑date expectations: `test_agent_dashboard` (another organization's agent is now 404, not 403) and `test_membership_phase_c` (the staged contract migrations must sit on `agents 0017`; their dependencies were repointed). Both files were re‑run (39 passed), which gives 3258 passed, 1 skipped. New: `test_fbg_session52` (14). Rewritten: `test_freelance_profile`. Migration `agents 0017`; `makemigrations --check` clean; `manage.py check` clean; schema validates.

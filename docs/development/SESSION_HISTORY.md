@@ -930,3 +930,13 @@
 1. `git status`: sessions 53 and 54 are uncommitted on top of `fe48c25`. **Do not commit** unless the owner asks. New: `apps/leads/merge.py`, `apps/ai/copy_checks.py`, `tests/test_fbg_session54.py`.
 2. Owner: GO_LIVE §91.
 3. Dev: only the Future gaps (003, 019, 029, 031–033) are left.
+
+## 2026-12-11 — Session 55: frontend backend gap (FBG‑169)
+- **Objective:** close the gap that frontend session 68 added.
+- **Completed:** FBG‑169, and the same fault in the new-listing alert. Frontend docs updated: gap register 1.46, API map "Contracts shipped in backend session 55", KI‑FE‑176, changelog.
+- **KI‑147 (owner decision 2026‑12‑11):** the new-listing alert goes out on first publication only, to the listing organization's own leads.
+- **Tests:** full suite **3302 passed, 1 skipped, 0 failed** (484 subtests, 865 s). No migration. **Not committed.**
+
+### Handoff → session 56
+1. `git status`: session 55 is uncommitted on top of `8b42965`. **Do not commit** unless the owner asks. New: `tests/test_fbg_session55.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left, and FBG‑152 partly.

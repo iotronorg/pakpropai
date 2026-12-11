@@ -1,7 +1,5 @@
 import logging
-from datetime import timedelta
 from celery import shared_task
-from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -11,8 +9,6 @@ _ALERT_STATUSES = ('new', 'warm', 'qualified')
 _SKIP_INTENTS = ('sell', 'tax')
 # Max number of leads to notify per new property (prevents spam on popular cities)
 _MAX_ALERT_RECIPIENTS = 50
-# A property is "new" if it was created within this window (task may queue briefly)
-_NEW_PROPERTY_WINDOW = timedelta(minutes=10)
 
 
 @shared_task
@@ -118,15 +114,23 @@ def score_property_task(self, property_id: str):
     prop.save(update_fields=['ai_score', 'risk_level', 'ai_analysis'])
     logger.info(f"Scored {property_id}: {score}/100 [{risk}] source={result.get('source','ai')}")
 
-    # Only alert on fresh listings — nightly rescores must not re-notify
-    if timezone.now() - prop.created_at < _NEW_PROPERTY_WINDOW:
-        _notify_matching_leads(prop)
+
+@shared_task
+def notify_new_listing(property_id: str) -> int:
+    """
+    Alert the organization's matching leads when a listing is first published (KI-147; queued by
+    ``lifecycle.announce``). Reads the listing again: it may have been taken down meanwhile.
+    """
+    from .models import Property
+    prop = (Property.objects.select_related('organization')
+            .filter(pk=property_id, status=Property.Status.PUBLISHED, organization__isnull=False).first())
+    return _notify_matching_leads(prop) if prop is not None else 0
 
 
 def _notify_matching_leads(prop) -> int:
     """
-    Send a WhatsApp listing alert to active leads whose city and budget match
-    this newly listed property. Capped at _MAX_ALERT_RECIPIENTS to prevent spam.
+    Send a WhatsApp listing alert to the listing organization's own active leads whose city and
+    budget match (KI-147). Capped at _MAX_ALERT_RECIPIENTS to prevent spam.
     """
     try:
         from django.db.models import Q
@@ -134,12 +138,13 @@ def _notify_matching_leads(prop) -> int:
         from apps.notifications.delivery import enqueue_whatsapp_text
 
         city_lower = (prop.city or '').strip().lower()
-        if not city_lower:
+        if not city_lower or not prop.organization_id:
             return 0
 
         candidates = (
             Lead.objects
             .filter(
+                organization_id=prop.organization_id,
                 city_interest__icontains=city_lower,
                 city_interest__gt='',
                 status__in=_ALERT_STATUSES,
@@ -148,21 +153,23 @@ def _notify_matching_leads(prop) -> int:
             .select_related('user', 'organization')
         )
 
-        # Budget gate: only notify if lead's max budget covers this price (same currency)
-        if prop.price:
+        # Budget gate: only notify if lead's max budget covers this price (same currency).
+        # A price "on request" stays hidden, so it decides nothing (FBG-169).
+        if prop.price and not prop.price_on_request:
             candidates = candidates.filter(
                 Q(budget_max__isnull=True) |
                 Q(budget_max__gte=prop.price, budget_currency=prop.currency)
             )
 
         from apps.leads.privacy import withheld
+        from .listing_search import price_text
         sent = 0
         for lead in candidates[:_MAX_ALERT_RECIPIENTS]:
             if not lead.user or not lead.user.phone or withheld(lead):
                 continue
             try:
                 area_str  = prop.size_display()
-                price_str = f"{prop.currency} {prop.price:,}" if prop.price else 'Price on request'
+                price_str = price_text(prop) if prop.price else 'Price on request'
                 area_line = f"📐 {area_str}\n" if area_str else ''
                 msg = (
                     f"🏠 *New Listing in {prop.city}!*\n\n"

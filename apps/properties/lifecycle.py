@@ -223,6 +223,7 @@ def transition(prop: Property, to: str, *, actor=None, reason: str = '',
         prop.status, prop.is_active = locked.status, locked.is_active
         prop._status_loaded = (locked.status, locked.is_active)
         frm = prop.status
+        first = to == S.PUBLISHED and locked.published_at is None
         _check(prop, to, actor, system=system)
         if to in (S.PUBLISHED, S.PENDING_REVIEW) and (problems := publish_problems(prop)):
             raise PublishBlocked('The listing is not complete enough to publish.', fields=problems)
@@ -238,8 +239,25 @@ def transition(prop: Property, to: str, *, actor=None, reason: str = '',
         prop._transition_ctx = {'actor': actor if getattr(actor, 'pk', None) else None,
                                 'reason': reason, 'source': source}
         prop.save(update_fields=fields)
+        if first and not system:
+            announce(prop)
     logger.info('listing.transition id=%s %s→%s source=%s', prop.pk, frm, to, source)
     return prop
+
+
+def announce(prop: Property) -> None:
+    """First publication: alert the organization's matching leads, after commit (KI-147)."""
+    if not prop.organization_id:
+        return
+    pk = str(prop.pk)
+
+    def run():
+        from .tasks import notify_new_listing
+        try:
+            notify_new_listing.delay(pk)
+        except Exception as exc:                 # a broker outage must not fail the publish
+            logger.warning('listing alert: could not queue %s: %s', pk, type(exc).__name__)
+    transaction.on_commit(run)
 
 
 def initial_status(requested: str | None, prop_like, actor) -> str:
@@ -260,6 +278,7 @@ def on_create(prop: Property, actor) -> None:
         prop.expires_at = prop.published_at + timedelta(days=days) if days else None
         Property.objects.filter(pk=prop.pk).update(published_at=prop.published_at,
                                                    expires_at=prop.expires_at)
+        announce(prop)
     if getattr(actor, 'pk', None):
         ListingTransition.objects.filter(property=prop, from_status='').update(actor=actor)
 

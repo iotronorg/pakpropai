@@ -1034,3 +1034,8 @@
 - **Fraud desk (FBG‑165):** `verification/services.py`, `views.py`, `openapi.py`; `ai/scoring.py`, `ai/prompts.py`.
 - **Knowledge (FBG‑166):** `ai/knowledge_files.py`, `knowledge_views.py`, `ai/openapi.py`.
 - **Billing (FBG‑167, 168):** new `billing/usage.py` (`plan_usage`); `billing/admin_views.py`, `views.py`, `openapi.py`.
+
+## 2026-12-11 — Session 55: frontend backend gap FBG‑169
+- `leads/messaging.py` (`listing_card`) and `properties/tasks.py` (`_notify_matching_leads`) use `listing_search.price_text`. A hidden price no longer takes part in the alert's budget check.
+- **KI‑147:** `properties/lifecycle.py` (`announce`, called by `transition` and `on_create` on the first publication, after commit) queues the new task `notify_new_listing`; scoring no longer alerts; `_notify_matching_leads` takes only the listing organization's leads.
+- **New file:** `tests/test_fbg_session55.py`.
