@@ -960,3 +960,12 @@
 ### Handoff → session 58
 1. `git status`: session 57 is uncommitted on top of `a040960`. **Do not commit** unless the owner asks. New: `tests/test_fbg170_billing_workspace.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. `payment-settings/` is still legacy‑role scoped (frontend FE‑ORG‑P3 will need it moved to `_billing_org`).
+
+## 2026-12-11 — Session 58: FBG‑171 campaigns for the workspace (ADR‑102; master FE‑CAMP‑001)
+- **Objective:** make the campaign endpoints usable by the `/w` campaign screens (master session 4), as FBG‑170 did for billing.
+- **Completed:** FBG‑171 (see IMPLEMENTATION_LOG). Schema corrected for the campaign actions (no response shape changed); frontend snapshot regenerated (frontend session 72).
+- **Tests:** new tests 10/10 pass (5 fail on the old code); campaign suites 75/75; full suite **3334 passed, 1 skipped, 0 failed** (484 subtests, 992 s); `spectacular --validate --fail-on-warn` clean. No migration. **Not committed.**
+
+### Handoff → session 59
+1. `git status`: session 58 is uncommitted on top of `bca94e7` ("session 106" = session 57). **Do not commit** unless the owner asks. New: `tests/test_fbg171_campaigns_workspace.py`.
+2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. `payment-settings/` is still legacy‑role scoped; check the API‑key, integration and compliance endpoints the same way before frontend FE‑ORG‑P3.

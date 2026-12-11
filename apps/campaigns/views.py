@@ -7,31 +7,48 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
 from apps.core.errors import ApiError
-from apps.core.permissions import get_user_org
+from apps.core.scope import selector_given
 
 from . import openapi as API
 from .models import Campaign
 from .serializers import CampaignSerializer
 
 
+def campaign_org(user):
+    """
+    FBG-171: the organization whose campaigns the caller manages (``campaigns.manage``: owner or org
+    admin by membership in the organization the request names, or a legacy developer's own);
+    everyone else gets a coded 403.
+    """
+    from apps.core.scope import ADMINS, org_role
+    org, role = org_role(user)
+    if org is None or role not in ADMINS:
+        raise ApiError('Only organization owners and admins can manage campaigns.', 'campaigns.forbidden', 403)
+    return org
+
+
+def _state_error(message: str, code: str):
+    """A refused change or bad schedule: 400 as before, now with a stable code (FBG-171)."""
+    return ApiError(message, code, 400)
+
+
 class CampaignViewSet(ModelViewSet):
     """
-    Org-scoped campaign management.
-    Only developer role (org admin) can access.
+    Org-scoped campaign management (SCR-ORG-096…098): owners and org admins of the
+    organization the request names.
     """
     serializer_class   = CampaignSerializer
     permission_classes = [IsAuthenticated]
     http_method_names  = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
+    @API.campaign_list
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):     # schema generation (T-1091)
             return Campaign.objects.none()
-        user = self.request.user
-        if user.role != 'developer':
-            return Campaign.objects.none()
-        org = get_user_org(user)
-        if not org:
-            return Campaign.objects.none()
+        org = campaign_org(self.request.user)
         qs = Campaign.objects.filter(organization=org).select_related('created_by')
         status_filter = self.request.query_params.get('status')
         if status_filter:
@@ -39,52 +56,38 @@ class CampaignViewSet(ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        user = self.request.user
-        if user.role != 'developer':
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("Only organization admins can create campaigns.")
-        org = get_user_org(user)
-        if not org:
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("No organization found for your account.")
-        serializer.save(organization=org, created_by=user, status=Campaign.Status.DRAFT)
+        org = campaign_org(self.request.user)
+        serializer.save(organization=org, created_by=self.request.user, status=Campaign.Status.DRAFT)
 
     def perform_update(self, serializer):
         campaign = self.get_object()
         if campaign.status not in (Campaign.Status.DRAFT, Campaign.Status.SCHEDULED):
-            from rest_framework.exceptions import ValidationError
-            raise ValidationError("Only draft or scheduled campaigns can be edited.")
+            raise _state_error('Only draft or scheduled campaigns can be edited.', 'campaigns.not_editable')
         serializer.save()
 
     def destroy(self, request, *args, **kwargs):
         campaign = self.get_object()
         if campaign.status not in (Campaign.Status.DRAFT, Campaign.Status.CANCELLED):
-            return Response(
-                {"detail": "Only draft or cancelled campaigns can be deleted."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise _state_error('Only draft or cancelled campaigns can be deleted.', 'campaigns.not_deletable')
         return super().destroy(request, *args, **kwargs)
 
+    @API.send
     @action(detail=True, methods=['post'], url_path='send')
     def send(self, request, pk=None):
         """POST /campaigns/{id}/send/ — queue the campaign for immediate delivery."""
         # select_for_update() prevents concurrent requests from both passing
         # the status check before either writes SENDING (TOCTOU double-send).
         # Celery dispatch is outside the transaction so the commit lands first.
+        org = campaign_org(request.user)
         with transaction.atomic():
-            org = get_user_org(request.user)
-            if not org:
-                return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
             try:
                 campaign = Campaign.objects.select_for_update().get(pk=pk, organization=org)
             except Campaign.DoesNotExist:
                 return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
             if campaign.status not in (Campaign.Status.DRAFT, Campaign.Status.SCHEDULED):
-                return Response(
-                    {"detail": f"Cannot send a campaign with status '{campaign.status}'."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                raise _state_error(f"Cannot send a campaign with status '{campaign.status}'.",
+                                   'campaigns.not_sendable')
             from apps.whatsapp.client import OrgWhatsAppNotConfigured, org_can_send
             if not org_can_send(org):       # own number only: never the platform's
                 raise ApiError(OrgWhatsAppNotConfigured.message, OrgWhatsAppNotConfigured.code, 409)
@@ -97,58 +100,44 @@ class CampaignViewSet(ModelViewSet):
 
         return Response({"detail": "Campaign queued for delivery.", "id": str(campaign.id)})
 
+    @API.cancel
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):
         """POST /campaigns/{id}/cancel/ — cancel a scheduled campaign."""
         campaign = self.get_object()
         if campaign.status != Campaign.Status.SCHEDULED:
-            return Response(
-                {"detail": "Only scheduled campaigns can be cancelled."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise _state_error('Only scheduled campaigns can be cancelled.', 'campaigns.not_cancellable')
         campaign.status = Campaign.Status.CANCELLED
         campaign.save(update_fields=['status'])
         return Response({"detail": "Campaign cancelled.", "id": str(campaign.id)})
 
+    @API.schedule
     @action(detail=True, methods=['post'], url_path='schedule')
     def schedule(self, request, pk=None):
         """POST /campaigns/{id}/schedule/ — set scheduled_at and mark as scheduled."""
         campaign = self.get_object()
         if campaign.status != Campaign.Status.DRAFT:
-            return Response(
-                {"detail": "Only draft campaigns can be scheduled."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise _state_error('Only draft campaigns can be scheduled.', 'campaigns.not_schedulable')
         scheduled_at = request.data.get('scheduled_at')
         if not scheduled_at:
-            return Response(
-                {"detail": "scheduled_at is required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise _state_error('scheduled_at is required.', 'campaigns.schedule_required')
         from apps.core.dates import parse_datetime
         from django.utils import timezone
         dt = parse_datetime(scheduled_at)
         if not dt:
-            return Response(
-                {"detail": "Invalid scheduled_at format. Use ISO 8601."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise _state_error('Invalid scheduled_at format. Use ISO 8601.', 'campaigns.schedule_invalid')
         if dt <= timezone.now():
-            return Response(
-                {"detail": "scheduled_at must be in the future."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise _state_error('scheduled_at must be in the future.', 'campaigns.schedule_past')
         campaign.scheduled_at = dt
         campaign.status = Campaign.Status.SCHEDULED
         campaign.save(update_fields=['scheduled_at', 'status'])
         return Response(CampaignSerializer(campaign).data)
 
+    @API.progress
     @action(detail=True, methods=['get'], url_path='progress')
     def progress(self, request, pk=None):
         """GET /campaigns/{id}/progress/ — live send progress."""
-        org = get_user_org(request.user)
-        if not org:
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        org = campaign_org(request.user)
         if not Campaign.objects.filter(pk=pk, organization=org).exists():
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         from .campaign_manager import CampaignOrchestrator
@@ -157,18 +146,14 @@ class CampaignViewSet(ModelViewSet):
 
 
 class CampaignTemplateListView(APIView):
-    """GET /campaigns/templates/ — list Meta-approved templates for this org."""
+    """GET /campaigns/templates/ — Meta-approved templates of the organization whose campaigns the caller manages."""
     permission_classes = [IsAuthenticated]
 
     @API.templates
     def get(self, request):
-        user = request.user
-        if user.role not in ('developer', 'admin'):
-            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
-
-        org = get_user_org(user)
-        if not org:
+        if request.user.role == 'admin' and not selector_given():   # platform admin outside an org: none
             return Response([], status=status.HTTP_200_OK)
+        org = campaign_org(request.user)
 
         from .campaign_manager import MetaTemplateFetcher
         fetcher   = MetaTemplateFetcher()

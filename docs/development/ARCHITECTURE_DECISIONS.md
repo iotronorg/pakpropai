@@ -1525,3 +1525,10 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Where Stripe returns:** `/w/{org.id}/billing/success?plan=` after checkout, `/w/{org.id}/billing` on cancel and from the portal. The legacy `/organization/billing/*` pages redirect there (frontend session 71).
 - **Invoices:** one list of plan payments: staff‑recorded `ManualInvoice` rows (PK) and Stripe invoices, newest first, amounts in minor units, `source` tells them apart. Not paged (at most 70 rows); the frontend pages it.
 - **Provider failures:** any Stripe exception in checkout, portal or the invoice list answers 502 `billing.provider_error`; the exception text is logged, never returned.
+
+### ADR‑102 — Campaigns for the workspace screens (session 58, FBG‑171)
+- **Who:** every `campaigns/` endpoint (list, detail, create, edit, delete, send, schedule, cancel, progress, templates) acts for the organization `campaign_org` resolves: owner or org admin of the organization the request names (`X-Organization-ID`), or a legacy developer's own organization (`core.scope.org_role`). This matches `campaigns.manage` in the role matrix. Everyone else gets 403 `campaigns.forbidden`; before, the list answered an empty page and only the legacy account role `developer` could create or send.
+- **Platform admins:** `templates/` still answers `[]` to a platform admin outside an organization; the rest refuse them (they have no campaigns of their own).
+- **Codes:** refused status changes and bad schedules keep status 400 and `detail`, and gain `campaigns.not_editable | not_deletable | not_sendable | not_cancellable | not_schedulable | schedule_required | schedule_invalid | schedule_past`. `send/` keeps 409 `whatsapp.not_configured`.
+- **Schema:** the actions are now described as they behave (no request body on `send/`/`cancel/`, `{scheduled_at}` on `schedule/`, `CampaignQueued` and `CampaignProgress` answers, `status` filter on the list). Response shapes are unchanged.
+- **Unchanged:** the audience rules (only `contactable` leads, STOP opt‑outs excluded at list time and again per send) and the own‑number rule.

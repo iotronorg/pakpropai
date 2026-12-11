@@ -1051,3 +1051,8 @@
 - `billing/openapi.py`: checkout/portal/invoices descriptions, codes and 403/502 responses; `BillingInvoice` gains the four fields (additive).
 - **New file:** `tests/test_fbg170_billing_workspace.py` (9 tests; 8 fail on the old code).
 - `payment-settings/` keeps the legacy `developer` check (not used by `/w`; FE‑ORG‑P3).
+
+## 2026-12-11 — Session 58: frontend backend gap FBG‑171 (ADR‑102; master task FE‑CAMP‑001)
+- `campaigns/views.py`: new `campaign_org` (owner/org admin via `core.scope.org_role`, else `ApiError` 403 `campaigns.forbidden`) and `_state_error` (400 with a `campaigns.*` code). `CampaignViewSet` (queryset, create, update, destroy, `send`, `cancel`, `schedule`, `progress`) and `CampaignTemplateListView` use them; `get_user_org` and the `role == 'developer'` checks are gone.
+- `campaigns/openapi.py`: `campaign_list` (`status` parameter), `send`, `cancel`, `schedule`, `progress` descriptions; new schema components `CampaignQueued`, `CampaignProgress`, `CampaignScheduleRequest`.
+- **New file:** `tests/test_fbg171_campaigns_workspace.py` (10 tests; 5 fail on the old code, the other 5 guard unchanged behaviour).
