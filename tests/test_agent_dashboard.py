@@ -142,7 +142,7 @@ class AgentStatsViewTests(TestCase):
     def test_developer_denied_other_org_agent(self):
         self.api.force_authenticate(user=self.dev_user)
         r = self.api.get(f'/api/v1/agents/{self.agent2.id}/stats/')
-        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.status_code, 404)          # FBG-160: another organization's agent is not found
 
     def test_admin_sees_any_agent(self):
         admin = make_client()

@@ -414,7 +414,8 @@ class LeadViewSet(viewsets.ModelViewSet):
         if (kind := request.query_params.get('action')) in LeadActivity.ActionType.values:
             qs = qs.filter(action=kind)
         if (before := request.query_params.get('before')):
-            when = parse_datetime(before)
+            from apps.core.dates import parse_datetime as safe_datetime
+            when = safe_datetime(before)
             if when is None:
                 from rest_framework.exceptions import ValidationError
                 raise ValidationError({'before': 'Use an ISO 8601 date-time.'})
@@ -594,7 +595,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         if not new_time:
             return Response({'detail': 'scheduled_at is required.'},
                             status=status.HTTP_400_BAD_REQUEST)
-        from django.utils.dateparse import parse_datetime
+        from apps.core.dates import parse_datetime
         dt = parse_datetime(new_time)
         if not dt:
             return Response({'detail': 'Invalid datetime format. Use ISO 8601.'},

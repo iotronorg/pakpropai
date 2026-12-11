@@ -335,6 +335,8 @@ class AgentOrgMembership(models.Model):
 
 
 class FreelanceAgentProfile(models.Model):
+    """Retired (FBG-158, owner 2026-12-11): nothing reads it; the licence is ``Agent.license_number``
+    (migration 0017 copied it). Kept for one release so the copy can be checked, then dropped."""
 
     class VerificationStatus(models.TextChoices):
         UNVERIFIED = 'unverified', 'Unverified'

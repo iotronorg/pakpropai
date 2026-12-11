@@ -125,7 +125,7 @@ class CampaignViewSet(ModelViewSet):
                 {"detail": "scheduled_at is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        from django.utils.dateparse import parse_datetime
+        from apps.core.dates import parse_datetime
         from django.utils import timezone
         dt = parse_datetime(scheduled_at)
         if not dt:

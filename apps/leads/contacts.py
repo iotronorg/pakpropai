@@ -81,7 +81,8 @@ def _uncursor(raw: str) -> tuple[datetime, str]:
         at, mid = base64.urlsafe_b64decode(raw.encode()).decode().split('|', 1)
     except (binascii.Error, UnicodeDecodeError, ValueError):
         raise ContactError('Not a cursor from this list.', 'before') from None
-    at = parse_datetime(at)
+    from apps.core.dates import parse_datetime as safe_datetime
+    at = safe_datetime(at)
     if at is None:
         raise ContactError('Not a cursor from this list.', 'before')
     return at, mid

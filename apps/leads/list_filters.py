@@ -45,13 +45,16 @@ def _when(params, name):
     raw = (params.get(name) or '').strip()
     if not raw:
         return None
-    dt = parse_datetime(raw)
-    if dt is None:
-        day = parse_date(raw)
-        if day is not None:
-            from datetime import datetime, time
-            from django.utils import timezone
-            dt = timezone.make_aware(datetime.combine(day, time.min))
+    try:                                    # FBG-159: a well-formed day the calendar lacks (2026-02-31)
+        dt = parse_datetime(raw)            # raises ValueError; treat it as malformed (400, not 500)
+        if dt is None:
+            day = parse_date(raw)
+            if day is not None:
+                from datetime import datetime, time
+                from django.utils import timezone
+                dt = timezone.make_aware(datetime.combine(day, time.min))
+    except ValueError:
+        dt = None
     if dt is None:
         raise ValidationError({name: 'Use an ISO 8601 date or date-time.'})
     if dt.tzinfo is None:

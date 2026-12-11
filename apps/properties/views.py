@@ -296,7 +296,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
         if (min_score := int_param(params, 'min_score', max_value=100, clamp=False)) is not None:
             qs = qs.filter(ai_score__gte=min_score)
         if (expires_before := params.get('expires_before', '').strip()):           # FBG-036
-            from django.utils.dateparse import parse_date, parse_datetime
+            from apps.core.dates import parse_date, parse_datetime
             from rest_framework.exceptions import ValidationError
             when = parse_datetime(expires_before)
             if when is None and (day := parse_date(expires_before)) is not None:

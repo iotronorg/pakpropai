@@ -684,3 +684,11 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
   - CSV exports with a bad filter are refused with 400 at the start.
   - Investment `total_return` now counts the loan repaid and the purchase costs, so figures change.
   - Hand‑off requests are recorded as lead activity from this deploy on; `handoffs_requested` before it is 0.
+
+## 89. Session-52 changes: frontend backend gaps FBG‑157…161 (ADR‑097)
+- [ ] Run migration `agents 0017_freelance_licence_to_agent` (data only). It copies freelance profile licences onto agents that have none.
+- [ ] After a release, check the copied licences, then drop `freelance_agent_profiles` (nothing reads it).
+- **Behaviour changes:**
+  - `agents/{id}/stats/` counts the active organization's leads only. Managers and viewers can now read it, and CRM operators get 403.
+  - Owners, org admins, team managers and CRM operators can list and merge their organization's duplicate leads.
+  - `agents/freelance-profile/` POST answers 200 with the agent's id.

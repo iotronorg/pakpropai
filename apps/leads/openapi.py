@@ -24,7 +24,9 @@ duplicates = extend_schema(responses={200: inline_serializer('DuplicateLeadGroup
             'organization_id': s.UUIDField(allow_null=True, help_text='null: no organization (FBG-134)')},
             many=True)}, many=True)}), 403: ERROR},
     description='Platform admins who may read organizations (super, ops, compliance, billing, support): '
-                'leads whose phone numbers normalize to the same value.')
+                'leads whose phone numbers normalize to the same value. FBG-161: owners, org admins, team '
+                'managers and CRM operators of the active organization (`X-Organization-ID`) get that '
+                'organization\'s leads only, without leads whose contact is withheld.')
 merge = extend_schema(
     request=inline_serializer('MergeLeadsRequest', {'primary_id': s.UUIDField(), 'secondary_id': s.UUIDField()}),
     responses={200: inline_serializer('MergeLeadsResult', {
@@ -32,4 +34,6 @@ merge = extend_schema(
         400: ERROR, 403: ERROR, 404: ERROR,
         409: OpenApiResponse(description='`lead.merge_other_org`: the leads belong to different organizations')},
     description='Super and ops admins (FBG-134). Both leads must belong to the same organization. Moves messages, '
-                'enquiries and appointments, then deletes the secondary; audited as `lead.merged`.')
+                'enquiries and appointments, then deletes the secondary; audited as `lead.merged`. FBG-161: '
+                'owners, org admins, team managers and CRM operators merge two leads of the active '
+                'organization (404 for any other lead).')

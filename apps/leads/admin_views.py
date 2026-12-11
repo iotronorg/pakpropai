@@ -23,6 +23,29 @@ def _normalize_phone(phone: str) -> str:
     return digits
 
 
+# FBG-161: an organization's owners, org admins, team managers and CRM operators find and merge its
+# duplicates (role matrix leads.merge); platform admins keep the cross-organization tools (FBG-134).
+MERGE_ROLES = ('owner', 'org_admin', 'team_manager', 'crm_operator')
+
+
+def _merge_org(user):
+    from apps.core.scope import org_for_roles
+    return org_for_roles(user, MERGE_ROLES)
+
+
+def _platform_or_org(platform_cls):
+    class _Perm(platform_cls):
+        def has_permission(self, request, view):
+            user = request.user
+            if not (user and user.is_authenticated):
+                return False
+            if user.role == 'admin':
+                return super().has_permission(request, view)
+            return _merge_org(user) is not None
+    _Perm.__name__ = f'{platform_cls.__name__}OrOrgMerge'
+    return _Perm
+
+
 class DuplicateLeadView(APIView):
     """
     GET /leads/duplicates/
@@ -31,17 +54,23 @@ class DuplicateLeadView(APIView):
 
     FBG-134: platform admins who may read organizations (``admin.orgs.read``); each lead carries its
     ``organization_id`` so a merge can be limited to one organization.
+    FBG-161: an organization's merge roles (``MERGE_ROLES``) see only the active organization's leads,
+    leaving out leads whose contact is withheld (consent withdrawn).
     """
     from apps.core.permissions import PlatformOrgsRead
-    permission_classes = [PlatformOrgsRead]
+    permission_classes = [_platform_or_org(PlatformOrgsRead)]
 
     @API.duplicates
     def get(self, request):
 
         from django.db.models import Count
 
+        from .privacy import contactable
+        base = Lead.objects.all()
+        if request.user.role != 'admin':
+            base = contactable(base.filter(organization=_merge_org(request.user)))
         dup_phones = (
-            Lead.objects
+            base
             .values('user__phone')
             .annotate(cnt=Count('id'))
             .filter(cnt__gt=1)
@@ -49,7 +78,7 @@ class DuplicateLeadView(APIView):
         )
 
         dup_leads = (
-            Lead.objects
+            base
             .filter(user__phone__in=dup_phones)
             .select_related('user')
             .only('id', 'user__phone', 'status', 'intent', 'created_at', 'organization_id')
@@ -87,9 +116,11 @@ class MergeLeadsView(APIView):
     organization (or both to none) — otherwise 409 ``lead.merge_other_org``, so one organization's
     conversation never moves into another's lead. The merge and its audit event (``lead.merged``)
     are one transaction: no audit, no merge.
+    FBG-161: an organization's merge roles merge two leads of the active organization; any other lead
+    answers 404 as if it did not exist.
     """
     from apps.core.permissions import PlatformOrgsWrite
-    permission_classes = [PlatformOrgsWrite]
+    permission_classes = [_platform_or_org(PlatformOrgsWrite)]
 
     @API.merge
     def post(self, request):
@@ -105,9 +136,12 @@ class MergeLeadsView(APIView):
         if str(primary_id) == str(secondary_id):
             return Response({'detail': 'primary_id and secondary_id must differ.'}, status=400)
 
+        leads = Lead.objects.select_related('user')
+        if request.user.role != 'admin':
+            leads = leads.filter(organization=_merge_org(request.user))
         try:
-            primary   = Lead.objects.select_related('user').get(pk=primary_id)
-            secondary = Lead.objects.select_related('user').get(pk=secondary_id)
+            primary   = leads.get(pk=primary_id)
+            secondary = leads.get(pk=secondary_id)
         except (Lead.DoesNotExist, ValueError, DjangoValidationError):
             return Response({'detail': 'One or both leads not found.'}, status=404)
 

@@ -4,11 +4,15 @@ from django.db.models.functions import TruncWeek, TruncMonth
 from django.utils import timezone
 
 
-def compute_agent_stats(agent, period=None):
-    """Return full KPI dict for one agent. Two batched queries — no N+1."""
+def compute_agent_stats(agent, period=None, organization=None):
+    """Return full KPI dict for one agent. Two batched queries — no N+1.
+
+    FBG-160: with ``organization``, only that organization's leads count (a freelancer works for several)."""
     from apps.leads.models import Lead
 
     leads_qs = Lead.objects.filter(assigned_agent=agent)
+    if organization is not None:
+        leads_qs = leads_qs.filter(organization=organization)
     lead_ids  = list(leads_qs.values_list('id', flat=True))
 
     total_leads  = len(lead_ids)
@@ -27,6 +31,7 @@ def compute_agent_stats(agent, period=None):
 
     result = {
         'agent_id':               agent.id,
+        'organization_id':        str(organization.pk) if organization is not None else None,
         'name':                   agent.name,
         'availability_status':    agent.availability_status,
         'total_leads':            total_leads,
@@ -42,7 +47,7 @@ def compute_agent_stats(agent, period=None):
 
     if period in ('weekly', 'monthly'):
         from apps.markets.services import org_timezone
-        result['trend'] = _get_trend(leads_qs, period, org_timezone(agent.organization))
+        result['trend'] = _get_trend(leads_qs, period, org_timezone(organization or agent.organization))
 
     return result
 
@@ -151,6 +156,7 @@ def compute_leaderboard(agents_qs, *, organization=None, start=None, end=None):
         ag     = gaps_by_agent.get(agent.id, [])
         rows.append({
             'agent_id':               agent.id,
+        'organization_id':        str(organization.pk) if organization is not None else None,
             'name':                   agent.name,
             'total_leads':            total,
             'conversion_rate':        round(closed / total * 100, 1) if total else 0.0,

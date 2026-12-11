@@ -48,7 +48,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('organizations', '0032_fbg_session47_data'),
-        ('agents', '0016_encrypt_more_fields'),
+        ('agents', '0017_freelance_licence_to_agent'),
     ]
 
     operations = [

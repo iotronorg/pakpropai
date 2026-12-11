@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS agent_organization_memberships (
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('agents', '0016_encrypt_more_fields'),
+        ('agents', '0017_freelance_licence_to_agent'),
     ]
 
     operations = [

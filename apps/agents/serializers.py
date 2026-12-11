@@ -8,6 +8,15 @@ from apps.core.images import SanitizedImageField
 from apps.organizations.models import Organization
 
 
+# FBG-157: names agents and managers have typed (``Agent.languages`` held names before) → ISO 639 codes.
+LANGUAGE_CODES = {
+    'english': 'en', 'urdu': 'ur', 'roman urdu': 'ur', 'arabic': 'ar', 'punjabi': 'pa', 'pashto': 'ps',
+    'sindhi': 'sd', 'balochi': 'bal', 'saraiki': 'skr', 'hindi': 'hi', 'persian': 'fa', 'farsi': 'fa',
+    'french': 'fr', 'spanish': 'es', 'chinese': 'zh', 'mandarin': 'zh', 'russian': 'ru', 'tagalog': 'tl',
+    'malayalam': 'ml', 'bengali': 'bn', 'turkish': 'tr', 'german': 'de', 'italian': 'it', 'portuguese': 'pt',
+}
+
+
 class AgentSerializer(serializers.ModelSerializer):
     # T-1110: re-encoded (EXIF/GPS stripped), size-checked, renamed.
     profile_photo = SanitizedImageField(required=False, allow_null=True, max_side=1024)
@@ -16,6 +25,11 @@ class AgentSerializer(serializers.ModelSerializer):
     organization_name = serializers.CharField(
         source='organization.name', read_only=True, allow_null=True, default=None
     )
+    # FBG-157: language codes (ISO 639-1, e.g. en, ur, ar) and years in the trade.
+    languages = serializers.ListField(child=serializers.CharField(max_length=40), max_length=10, required=False,
+                                      help_text='ISO 639 codes, e.g. ["en", "ur", "ar"]; known names are saved as codes')
+    years_experience = serializers.IntegerField(min_value=0, max_value=70, required=False)
+
     class Meta:
         model = Agent
         fields = (
@@ -23,6 +37,7 @@ class AgentSerializer(serializers.ModelSerializer):
             'company_name', 'designation', 'bio',
             'specializations', 'cities', 'areas', 'primary_city',
             'national_id_number', 'tax_id_number', 'license_number',
+            'languages', 'years_experience',                                    # FBG-157
             'is_verified', 'is_active', 'is_featured',
             'availability_status',
             'registration_status', 'rejection_reason',
@@ -39,6 +54,19 @@ class AgentSerializer(serializers.ModelSerializer):
             'joined_at', 'updated_at',
             'registration_status', 'rejection_reason',
         )
+
+    def validate_languages(self, value):
+        import re
+        out = []
+        for item in value:
+            text = ' '.join(str(item).split()).lower()
+            code = LANGUAGE_CODES.get(text, text)
+            if not re.fullmatch(r'[a-z]{2,3}', code):
+                raise serializers.ValidationError(f'"{item}" is not a language code (ISO 639, e.g. en, ur, ar).',
+                                                  code='invalid_language')
+            if code not in out:
+                out.append(code)
+        return out
 
     def validate_license_number(self, value):
         """FBG-078: the number the listing check reads (AE: BRN), in the format of the agent's market."""

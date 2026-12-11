@@ -47,21 +47,32 @@ register = extend_schema(request=AgentRegistrationSerializer, responses={201: in
     'detail': s.CharField(), 'agent_id': s.IntegerField(), 'otp_required': s.BooleanField(),
     'phone': s.CharField()}), 400: ERROR, 429: ERROR})
 stats = extend_schema(
-    parameters=[OpenApiParameter('period', str, enum=['weekly', 'monthly'], description='Adds `trend`')],
+    parameters=[OpenApiParameter('period', str, enum=['weekly', 'monthly'], description='Adds `trend`'),
+                OpenApiParameter('organization', str, description='Platform admins only: one organization')],
+    description='FBG-160: report readers of the active organization (any of its agents) or the agent '
+                'themself; only the active organization\'s leads count. `organization_id` names it '
+                '(null: every organization, for platform admins or an agent with no active organization).',
     responses={200: inline_serializer('AgentStats', {
-        'agent_id': s.IntegerField(), 'name': s.CharField(), 'availability_status': s.CharField(),
+        'agent_id': s.IntegerField(), 'organization_id': s.UUIDField(allow_null=True), 'name': s.CharField(), 'availability_status': s.CharField(),
         'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(), 'conversion_rate': s.FloatField(),
         'closed_deals': s.IntegerField(), 'avg_response_time_hours': s.FloatField(allow_null=True),
         'rating': s.FloatField(), 'is_verified': s.BooleanField(), 'by_status': counts(), 'by_source': counts(),
         'trend': inline_serializer('AgentStatsPeriod', {'period': s.CharField(), 'count': s.IntegerField()},
                                    many=True, required=False)}), 403: ERROR, 404: ERROR})
 FREELANCE = inline_serializer('FreelanceProfile', {
-    'id': s.IntegerField(), 'license_number': s.CharField(allow_blank=True), 'verification_status': s.CharField(),
+    'id': s.IntegerField(help_text='The agent id'), 'license_number': s.CharField(allow_blank=True),
+    'verification_status': s.ChoiceField(choices=['unverified', 'pending', 'verified', 'rejected']),
+    'registration_status': s.CharField(), 'verified_at': s.DateTimeField(allow_null=True),
     'global_rating': s.CharField(allow_null=True), 'created_at': s.DateTimeField()})
 freelance = extend_schema(
     request=inline_serializer('FreelanceProfileRequest', {'license_number': s.CharField(required=False)}),
-    responses={200: FREELANCE, 201: FREELANCE, 403: ERROR},
-    description='Creates (201) or updates (200) the caller\'s profile; agents only.')
+    responses={200: FREELANCE, 400: ERROR, 403: ERROR, 404: ERROR},
+    description='FBG-158: sets ``Agent.license_number`` (the licence the listing check reads; same format check '
+                'as ``agents/me/``) and answers the profile. Agents only. The status is the agent\'s approval: '
+                '``verified`` once verified, ``rejected`` if the application was refused, ``pending`` with a '
+                'licence, ``unverified`` without one.')
+freelance_get = extend_schema(responses={200: FREELANCE, 403: ERROR, 404: ERROR},
+                              description='FBG-158: the caller\'s licence and its status (agents only).')
 team = extend_schema(operation_id='agents_team_list', responses={200: AgentSerializer(many=True), 403: ERROR})
 team_add = extend_schema(request=inline_serializer('TeamAddRequest', {'agent_id': s.IntegerField()}),
                          responses={200: AgentSerializer, 400: ERROR, 402: ERROR, 403: ERROR, 404: ERROR},

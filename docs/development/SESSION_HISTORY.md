@@ -893,3 +893,21 @@
    - The frontend adopts the session‑51 contracts and adds `reports` to its workspace notification paths.
    - Possible follow‑up: localized pending‑action texts (FBG‑152 partial).
 
+## 2026-12-11 — Session 52: frontend backend gaps (FBG‑157…161)
+- **Objective:** close the gaps that frontend sessions 64–65 added (ADR‑097).
+- **Owner decision 2026‑12‑11:** FBG‑158 retires the freelance profile; `Agent.license_number` is the one licence.
+- **Completed:** FBG‑157…161. Frontend docs updated: gap register 1.39, API map "Contracts shipped in backend session 52", KI‑FE‑157, KI‑FE‑170…173, changelog.
+- **Found:** five more endpoints answered 500 for a day the calendar lacks: lead list filters, activities `before`, reschedule, listing `expires_before`, campaign schedule. All were fixed with FBG‑159.
+- **Note:** KI‑FE‑173 asked for owner approval for FBG‑161. It was built to the frontend matrix's `leads.merge` roles (owner, org admin, team manager, CRM operator); the owner is to confirm.
+- **Tests:** new `tests/test_fbg_session52.py` (14). Rewritten: `test_freelance_profile`. Updated: `test_agent_dashboard`, `test_membership_phase_c`, and the staged contract migrations' dependencies. Full run **3256 passed, 1 skipped, 2 failed** (484 subtests, 856 s). The two failures were out‑of‑date expectations: `test_agent_dashboard` (another organization's agent is now 404, not 403) and `test_membership_phase_c` (the staged contract migrations must sit on `agents 0017`; their dependencies were repointed). Both files were re‑run (39 passed), which gives 3258 passed, 1 skipped. Migration `agents 0017` (data). **Not committed.**
+
+### Handoff → session 53
+1. `git status`: session 52 is uncommitted on top of `f07cff4` (session 51 committed). **Do not commit** unless the owner asks.
+   - New files: `apps/core/dates.py`, `apps/agents/migrations/0017_freelance_licence_to_agent.py`, `tests/test_fbg_session52.py`.
+2. Deploy: GO_LIVE §89.
+3. The staged T‑1032b‑2 files are still named `0016_…`/`0033_…`. Renumber them when they move (see the README).
+4. Dev:
+   - Only the Future gaps (003, 019, 029, 031–033) are left.
+   - The frontend adopts the session‑52 contracts.
+   - Drop `freelance_agent_profiles` after one release.
+

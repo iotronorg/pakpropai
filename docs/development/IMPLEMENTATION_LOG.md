@@ -1010,3 +1010,15 @@
   - `test_mvp_data_protection`: `LeadListing.lead` erased.
   - `test_public_listings`: `size_value`, `size_unit`.
 
+## 2026-12-11 — Session 52: frontend backend gaps FBG‑157…161 (ADR‑097)
+- **New files:** `core/dates.py`, migration `agents/0017_freelance_licence_to_agent.py`, `tests/test_fbg_session52.py`.
+- **Agents:**
+  - `agents/serializers.py`: `languages` (codes, `LANGUAGE_CODES`) and `years_experience` (FBG‑157).
+  - `agents/views.py`: `FreelanceProfileView` GET/POST on `Agent.license_number` (FBG‑158); `AgentStatsView` by membership (FBG‑160).
+  - `agents/stats.py`: `organization` filter, `organization_id`.
+  - `agents/models.py`: `FreelanceAgentProfile` marked retired.
+  - `agents/openapi.py`.
+- **Dates (FBG‑159):** `leads/list_filters.py` (`_when`); `core.dates` used in `leads/views.py` (activities `before`, reschedule), `properties/views.py` (`expires_before`), `campaigns/views.py`, `leads/contacts.py` (cursor).
+- **Leads (FBG‑161):** `leads/admin_views.py` (`MERGE_ROLES`, `_platform_or_org`, organization‑scoped duplicates and merge), `leads/openapi.py`.
+- **Tests changed:** `test_freelance_profile` (rewritten for the retired profile).
+

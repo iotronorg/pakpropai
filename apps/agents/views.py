@@ -1,9 +1,10 @@
 import logging
+import uuid
 from django.db import transaction
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions, status
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.billing.ledger import UsageLedger
@@ -436,39 +437,53 @@ class AgentAvailabilityView(APIView):
 
 
 class AgentStatsView(APIView):
-    """GET /agents/{id}/stats/?period=weekly|monthly"""
+    """
+    GET /agents/{id}/stats/?period=weekly|monthly[&organization=<uuid>]
+
+    FBG-160: scoped by membership, like ``reports/agent-performance/``. The organization's report readers
+    (owner, org admin, team or sales manager, viewer) see any of its agents; an agent sees their own.
+    Only leads of the active organization count, so a freelancer's other organizations stay out. Platform
+    admins see every organization's leads, or one with ``organization``. Without an active organization an
+    agent reads their own figures over every organization (personal use, labelled by ``organization_id: null``).
+    """
     permission_classes = [permissions.IsAuthenticated]
 
     @API.stats
     def get(self, request, pk):
+        from apps.core.scope import membership_context, report_org
+        from apps.organizations.models import Organization
+        from apps.reports.performance import agents_of
+
         from .stats import compute_agent_stats
 
-        try:
-            agent = Agent.objects.select_related('user', 'organization').get(pk=pk)
-        except Agent.DoesNotExist:
+        agent = Agent.objects.select_related('user', 'organization').filter(pk=pk).first()
+        if agent is None:
             raise NotFound("Agent not found.")
-
-        role = request.user.role
-
-        if role == 'agent':
-            try:
-                own = request.user.agent_profile
-            except Agent.DoesNotExist:
-                raise NotFound("No agent profile linked to this account.")
-            if own.id != agent.id:
-                raise PermissionDenied("Agents can only view their own stats.")
-        elif role == 'developer':
-            org = _get_developer_org(request.user)
-            if agent.organization_id != org.id:
-                raise PermissionDenied("You can only view stats for agents in your organisation.")
-        elif role != 'admin':
-            raise PermissionDenied("Access denied.")
+        user = request.user
+        if user.role == 'admin':
+            raw = request.query_params.get('organization')
+            org = None
+            if raw:
+                try:
+                    org = Organization.objects.filter(pk=uuid.UUID(str(raw))).first()
+                except ValueError:
+                    org = None
+                if org is None:
+                    raise ValidationError({'organization': 'Not an organization.'})
+        else:
+            org = membership_context(user)[0]
+            own = agent.user_id == user.pk
+            reader = report_org(user)
+            if reader is not None and not own:
+                if not agents_of(reader).filter(pk=agent.pk).exists():
+                    raise NotFound("Agent not found.")
+            elif not own:
+                raise PermissionDenied("Only the organization's managers, or the agent, see these figures.")
 
         period = request.query_params.get('period')
         if period not in ('weekly', 'monthly'):
             period = None
-
-        return Response(compute_agent_stats(agent, period=period))
+        return Response(compute_agent_stats(agent, period=period, organization=org))
 
 
 class AgentLeaderboardView(APIView):
@@ -598,38 +613,55 @@ class TeamMemberView(APIView):
 
 class FreelanceProfileView(APIView):
     """
-    POST /agents/freelance-profile/ — create or update the caller's FreelanceAgentProfile.
-    Only agents with role='agent' may call this.
+    ``agents/freelance-profile/`` — the caller's licence and whether it is verified (agents only).
+
+    FBG-158 (owner 2026-12-11): ``FreelanceAgentProfile`` is retired. ``Agent.license_number`` is the one
+    licence (the number the listing check reads); the status is the agent's existing approval. Kept so
+    older clients work: GET reads it, POST sets the licence (same format check as ``agents/me/``).
     """
     permission_classes = [permissions.IsAuthenticated]
 
+    def _agent(self, request):
+        if request.user.role != 'agent':
+            raise PermissionDenied("Only agents have a licence profile.")
+        agent = Agent.objects.filter(user=request.user).first()
+        if agent is None:
+            raise NotFound('No agent profile for this account.')
+        return agent
+
+    @staticmethod
+    def status_of(agent) -> str:
+        if agent.registration_status == Agent.RegistrationStatus.REJECTED:
+            return 'rejected'
+        if agent.is_verified:
+            return 'verified'
+        return 'pending' if agent.license_number else 'unverified'
+
+    def _answer(self, agent):
+        return Response({
+            'id': agent.pk,
+            'license_number': agent.license_number,
+            'verification_status': self.status_of(agent),
+            'registration_status': agent.registration_status,
+            'verified_at': agent.verified_at.isoformat() if agent.verified_at else None,
+            'global_rating': str(agent.rating) if agent.rating else None,
+            'created_at': agent.joined_at.isoformat(),
+        })
+
+    @API.freelance_get
+    def get(self, request):
+        return self._answer(self._agent(request))
+
     @API.freelance
     def post(self, request):
-        if request.user.role != 'agent':
-            raise PermissionDenied("Only agents can create a freelance profile.")
-
-        from .models import FreelanceAgentProfile
-        license_number = request.data.get('license_number', '').strip()
-
-        profile, created = FreelanceAgentProfile.objects.get_or_create(
-            user=request.user,
-            defaults={
-                'license_number': license_number,
-                'verification_status': FreelanceAgentProfile.VerificationStatus.PENDING if license_number else FreelanceAgentProfile.VerificationStatus.UNVERIFIED,
-            },
-        )
-        if not created and license_number:
-            profile.license_number = license_number
-            profile.verification_status = FreelanceAgentProfile.VerificationStatus.PENDING
-            profile.save(update_fields=['license_number', 'verification_status'])
-
-        return Response({
-            'id': profile.id,
-            'license_number': profile.license_number,
-            'verification_status': profile.verification_status,
-            'global_rating': str(profile.global_rating) if profile.global_rating else None,
-            'created_at': profile.created_at.isoformat(),
-        }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+        from .serializers import AgentSelfSerializer
+        agent = self._agent(request)
+        if 'license_number' in request.data:
+            ser = AgentSelfSerializer(agent, data={'license_number': request.data.get('license_number') or ''},
+                                      partial=True, context={'request': request})
+            ser.is_valid(raise_exception=True)
+            ser.save()
+        return self._answer(agent)
 
 
 class AgentCompaniesHouseVerifyView(APIView):
