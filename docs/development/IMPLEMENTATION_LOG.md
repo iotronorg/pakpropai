@@ -1101,3 +1101,10 @@
 - `apps/core/slo.py` (KI‑155): `OutboxBacklogCollector._at` starts as `None` (read on the first scrape whatever the boot time).
 - **New test file:** `tests/test_ki019_redelivery_guard.py` (11). `tests/test_slo.py` +1.
 - No API, schema or migration change.
+
+## 2026-12-12 — Session 66: KI‑152 (voice context history), KI‑056 erasure path (master session 12)
+- `apps/voice/ai_processor.py` (KI‑152): `build_voice_context` reads `leads.contacts.lead_messages(lead)` (the one message log, ADR‑064; the lead's own organization only, ADR‑100) instead of the removed `whatsapp.SessionMessage`; latest `_HISTORY_LIMIT` (20) as `{role, content}`, oldest first; failures logged as a warning instead of swallowed. Voice stays frozen (ADR‑006).
+- `apps/compliance/erasure.py` (KI‑056): `_private_listings` bulk‑creates a `ListingTransition` (`system`, no actor, reason "Owner account erased") for each listing it archives, before the bulk update that skips `Property.save()`.
+- **New test file:** `tests/test_ki152_voice_context.py` (4). `tests/test_mvp_data_protection.py`: erasure asserts the take‑down transition.
+- Docs: GO_LIVE §5 marked superseded by §54 (release plan check, workspace PROD‑REL‑001).
+- No API, schema or migration change.

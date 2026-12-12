@@ -36,6 +36,8 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] `/health/` returns 200 with the deployed `version`. The deploy script (`scripts/deploy/remote_deploy.sh`) waits for it and rolls back otherwise.
 
 ## 5. CI secrets used by the deploy jobs
+> **Superseded by §54** (session 30, ADR‑053): deploys go over SSH to Docker servers; the AWS/ECS secrets below are no longer read. Use the secrets listed in `docs/runbooks/deploy.md`. Kept for history.
+
 `AWS_GITHUB_ACTIONS_ROLE_ARN`, `AWS_REGION`, `ECR_API_REPO`, `ECR_WORKER_REPO`, `ECS_CLUSTER_NAME`, `ECS_PRIVATE_SUBNET_IDS`, `ECS_TASKS_SG_ID`, `BASE_URL`, `FRONTEND_URL`, `STAGING_URL`, `STAGING_DEPLOY_HOOK`, `STAGING_WA_VERIFY_TOKEN`.
 - `ECR_FRONTEND_REPO` and `NEXT_PUBLIC_API_URL` are no longer used here: the frontend builds in its own repo.
 

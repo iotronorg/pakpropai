@@ -329,6 +329,12 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
 
+## Session 66 (2026-12-12) — KI‑152, KI‑056 (erasure path)
+- New `test_ki152_voice_context` **4/4**; with the committed `ai_processor.py` put back, **4 fail**.
+- `test_mvp_data_protection` erasure test asserts the take‑down transition: with the committed `erasure.py` put back it **fails** (`('published', 'create', None) != ('archived', 'system', None)`); with the fix it passes. `test_voice_pipeline` 18/18.
+- Full suite: **3424 passed, 1 skipped, 0 failed** (512 subtests, 860 s).
+- Not run: `makemigrations --check`, `spectacular` (no model, serializer or view change).
+
 ## Session 65 (2026-12-12) — ADR‑109 (KI‑019 residual), KI‑155
 - New `test_ki019_redelivery_guard` **11/11**; with the committed `tasks.py`, `inbound_resilience.py` put back, **8 fail** (the 3 that pass check unchanged behaviour: no reply yet, other messages, cache down).
 - First targeted run (`test_ki019_redelivery_guard`, `test_whatsapp_inbound_resilience`, `test_slo`): **1 failed**, 56 passed — `test_slo::test_backlog_is_cached_and_survives_db_errors`, the first run after Docker's VM started; passed in 4 reruns. Cause KI‑155 (collector compared `monotonic()` with 0.0). Fixed; new `test_first_scrape_reads_even_just_after_boot` fails on the old `slo.py`.

@@ -1042,3 +1042,15 @@
 2. On staging: QA‑REL‑001 chaos re‑run — kill a worker mid‑reply and check one reply per message (`result="duplicate"` metric counts the skips).
 3. No other backend task is free of owner inputs.
 
+
+## 2026-12-12 — Session 66: release plan inputs (master session 12, PROD‑REL‑001)
+- **Starting state:** clean; the owner had committed session 65 (`67a7f5c` "session 112").
+- **Objective:** support the workspace release plan (PROD‑REL‑001), drafted now that hosting is decided (Docker, owner deploys).
+- **Completed:** read `deploy.md`, `backups.md`, `deploy.yml`, `ci.yml`, compose files and the commands the plan cites (`check_release --market`, `seed_staging`, `backfill_contact_messages --check`, `reconcile_memberships --fail-on-drift`) to confirm the plan matches the code. GO_LIVE §5 (AWS/ECS secrets) marked superseded by §54: the only factual drift found.
+- **Owner answers on the plan (MAD‑015):** staging = pre‑production; all five markets at launch; fresh production database; meanwhile low‑priority fixes free of inputs.
+- **Then completed:** KI‑152 resolved (voice context reads the one message log, own organization only); KI‑056 partly resolved (the only bulk listing status write, account erasure, now writes transitions).
+- **Tests:** TESTING_STATUS session 66 — full suite **3424 passed, 1 skipped, 0 failed**. No API, schema or migration change. **Not committed.**
+
+### Handoff → session 67
+1. `git status`: session 66 uncommitted on `67a7f5c` (`apps/voice/ai_processor.py`, `apps/compliance/erasure.py`, tests, docs). **Do not commit** unless the owner asks.
+2. No backend task is free of owner inputs; the release plan lists them (workspace `docs/production/PRODUCTION_RELEASE_PLAN.md`, "Owner inputs").

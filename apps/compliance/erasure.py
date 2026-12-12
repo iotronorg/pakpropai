@@ -325,6 +325,12 @@ def _private_listings(user):
             if f:
                 transaction.on_commit(lambda f=f: f.storage.delete(f.name), robust=True)
         image.delete()
+    # KI-056: a bulk update skips Property.save(), so write the audit rows it would have written.
+    from apps.properties.models import ListingTransition
+    ListingTransition.objects.bulk_create([
+        ListingTransition(property_id=pk, from_status=status, to_status=Property.Status.ARCHIVED,
+                          source=ListingTransition.Source.SYSTEM, reason='Owner account erased')
+        for pk, status in mine.exclude(status=Property.Status.ARCHIVED).values_list('pk', 'status')])
     return mine.update(status=Property.Status.ARCHIVED, is_active=False, title=_DELETED, description='',
                        location='', raw_docs={}, ai_analysis={}, latitude=None, longitude=None, geo_lat=None,
                        geo_lng=None)

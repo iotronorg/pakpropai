@@ -10,6 +10,7 @@ _BUFFER_KEY  = 'voice_buf:{call_sid}'
 _BUFFER_MAX  = 200   # max chunks stored (LTRIM)
 _BUFFER_TTL  = 300   # seconds — expired buffers are a no-op
 _FLUSH_EVERY = 50    # chunks before flushing to Celery
+_HISTORY_LIMIT = 20  # latest chat messages given to a call (KI-152)
 
 
 def _get_redis():
@@ -80,7 +81,7 @@ class AIVoiceProcessor:
     @staticmethod
     def build_voice_context(session) -> dict:
         """
-        Build AI context from the lead's WhatsApp history + CRM state + property recs.
+        Build AI context from the lead's messages with its organization + CRM state + property recs.
         Fail-open — returns empty dict on any error.
         """
         try:
@@ -93,15 +94,17 @@ class AIVoiceProcessor:
             ctx['lead_score']  = lead.score
 
             try:
-                from apps.whatsapp.models import SessionMessage
-                messages = list(
-                    SessionMessage.objects
-                    .filter(session__lead=lead)
-                    .order_by('-created_at')
-                    .values('role', 'content')[:20]
-                )
-                ctx['wa_history'] = messages
+                # KI-152: the one message log (ADR-064), limited to the lead's own organization:
+                # its CRM thread and the person's chat with that organization's number (ADR-100).
+                from apps.leads.contacts import lead_messages
+                rows = list(lead_messages(lead).order_by('-created_at', '-id')
+                            .values('direction', 'body')[:_HISTORY_LIMIT])
+                ctx['wa_history'] = [
+                    {'role': 'user' if r['direction'] == 'inbound' else 'assistant', 'content': r['body']}
+                    for r in reversed(rows)                    # oldest first, like a chat
+                ]
             except Exception:
+                logger.warning("AIVoiceProcessor.build_voice_context: chat history unavailable", exc_info=True)
                 ctx['wa_history'] = []
 
             try:
