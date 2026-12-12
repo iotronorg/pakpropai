@@ -1094,3 +1094,10 @@
 - `tests/factories.py`: `make_user(role='admin')` defaults `platform_role='super_admin'`. Tests that built admins by hand set the role (`test_document_review`, `test_form_masking`, `test_observability`); `test_lead_merge`: a role‑less admin is now refused.
 - **New:** `scripts/ops/upload_cloudinary.sh`; `.github/workflows/deploy.yml` copies it; `docs/runbooks/backups.md` step 4b; GO_LIVE_CHECKLIST backup step.
 - **New test files:** `tests/test_sec_adm_001_role_less_admins.py` (5), `tests/test_backup_upload_cloudinary.py` (8, 3 subtests).
+
+## 2026-12-12 — Session 65: re‑delivery guard for inbound WhatsApp (ADR‑109, KI‑019 residual; master task QA‑REL‑002); KI‑155
+- `apps/whatsapp/inbound_resilience.py`: `ANSWERED_KEY`/`ANSWERED_TTL`; `track_side_effects(msg_id)`; the first `mark_side_effect()` calls `remember_answered`; `already_answered`. Both fail open on cache errors.
+- `apps/whatsapp/tasks.py`: `_process_incoming` returns `duplicate` when the message was already answered; marker written before the capacity reply and before the audio/image/document hand‑off; router tracking carries the message id.
+- `apps/core/slo.py` (KI‑155): `OutboxBacklogCollector._at` starts as `None` (read on the first scrape whatever the boot time).
+- **New test file:** `tests/test_ki019_redelivery_guard.py` (11). `tests/test_slo.py` +1.
+- No API, schema or migration change.

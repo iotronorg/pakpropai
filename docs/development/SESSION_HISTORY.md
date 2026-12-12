@@ -1030,3 +1030,15 @@
 1. `git status`: sessions 63–64 uncommitted on `301e141`. **Do not commit** unless the owner asks.
 2. KI‑127 closes when a production record says `uploaded` (owner: Cloudinary backups key; check the plan's raw file size limit against the dump).
 3. No other backend task is free of owner inputs.
+
+## 2026-12-12 — Session 65: re‑delivered WhatsApp messages answered once (ADR‑109, KI‑019 residual); KI‑155 (master session 11)
+- **Starting state:** clean; the owner had committed sessions 63–64 (`3420327` "session 111").
+- **Objective:** the one reliability item free of owner inputs (UG‑018): with `acks_late`, a worker that died after replying caused the reply to be sent again on re‑delivery.
+- **Completed:** answered marker per inbound message id (ADR‑109). **Found and fixed:** KI‑155 (backlog gauge read nothing on a freshly booted host; made a `test_slo` test flaky).
+- **Tests:** TESTING_STATUS session 65. No API, schema or migration change. **Not committed.**
+
+### Handoff → session 66
+1. `git status`: session 65 uncommitted on `3420327`. **Do not commit** unless the owner asks. New: `tests/test_ki019_redelivery_guard.py`.
+2. On staging: QA‑REL‑001 chaos re‑run — kill a worker mid‑reply and check one reply per message (`result="duplicate"` metric counts the skips).
+3. No other backend task is free of owner inputs.
+

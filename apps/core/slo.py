@@ -56,7 +56,7 @@ class OutboxBacklogCollector:
     def __init__(self, ttl: float = 15.0):
         self.ttl = ttl
         self._lock = threading.Lock()
-        self._at = 0.0
+        self._at: float | None = None   # monotonic() counts from boot: 0.0 could look fresh
         self._rows: list[tuple[str, int, float]] = []
 
     def describe(self):
@@ -74,13 +74,13 @@ class OutboxBacklogCollector:
         from prometheus_client.core import GaugeMetricFamily
         import logging
         with self._lock:
-            if time.monotonic() - self._at > self.ttl:
+            if self._at is None or time.monotonic() - self._at > self.ttl:
                 try:
                     self._rows = self._read()
                     self._at = time.monotonic()
                 except Exception:
                     logging.getLogger(__name__).warning('slo.outbox_backlog_failed', exc_info=True)
-                    self._rows, self._at = [], 0.0
+                    self._rows, self._at = [], None
             rows = list(self._rows)
         count = GaugeMetricFamily('realtron_outbox_undelivered',
                                   'Outbox messages not yet delivered (pending or sending)', labels=['kind'])

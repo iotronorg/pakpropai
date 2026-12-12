@@ -9,6 +9,11 @@ worker logged the exception and returned. This module gives the worker:
 * ``track_side_effects()`` — counts user-visible side effects (outbound sends,
   agent-room broadcasts) during one processing attempt. A retry is only safe
   when nothing has been sent yet; otherwise the user would get a duplicate reply.
+* An "answered" marker per inbound message id (KI-019 residual), written on
+  the first user-visible side effect. ``acks_late`` re-delivers a message whose
+  worker died; if that worker had already replied, the re-delivery is skipped
+  instead of answering twice (ADR-012: a duplicate reply is worse than one lost
+  turn).
 * A Redis dead-letter list for messages whose retries are exhausted, plus
   ``replay_dead_letters()`` (management command ``replay_whatsapp_dead_letters``).
 
@@ -33,10 +38,14 @@ TRANSIENT_DB_ERRORS = (OperationalError, InterfaceError)
 DEAD_LETTER_KEY = 'wa:inbound:deadletter'
 DEAD_LETTER_MAX = 10_000
 
+ANSWERED_KEY = 'wa:inbound:answered:{}'
+ANSWERED_TTL = 48 * 3600  # as long as the webhook's idempotency key
+
 
 @dataclass
 class SideEffects:
     count: int = 0
+    msg_id: str = ''
 
 
 _current: contextvars.ContextVar[SideEffects | None] = contextvars.ContextVar(
@@ -45,8 +54,9 @@ _current: contextvars.ContextVar[SideEffects | None] = contextvars.ContextVar(
 
 
 @contextlib.contextmanager
-def track_side_effects():
-    state = SideEffects()
+def track_side_effects(msg_id: str = ''):
+    """Count side effects; with ``msg_id``, the first one also marks the message answered."""
+    state = SideEffects(msg_id=msg_id)
     token = _current.set(state)
     try:
         yield state
@@ -59,6 +69,36 @@ def mark_side_effect() -> None:
     state = _current.get()
     if state is not None:
         state.count += 1
+        if state.count == 1 and state.msg_id:
+            remember_answered(state.msg_id)
+
+
+def remember_answered(msg_id: str) -> None:
+    """
+    Record that this inbound message got a user-visible response. Written before
+    the send: a crash between the two loses that reply rather than repeating it.
+    If the cache is down the guard is simply absent (re-delivery may duplicate,
+    as before).
+    """
+    if not msg_id:
+        return
+    from django.core.cache import cache
+    try:
+        cache.set(ANSWERED_KEY.format(msg_id), 1, ANSWERED_TTL)
+    except Exception:
+        logger.warning('WA inbound: could not record answered marker msg_id=%s', msg_id, exc_info=True)
+
+
+def already_answered(msg_id: str) -> bool:
+    """True if an earlier delivery of this message already responded (cache errors → False)."""
+    if not msg_id:
+        return False
+    from django.core.cache import cache
+    try:
+        return bool(cache.get(ANSWERED_KEY.format(msg_id)))
+    except Exception:
+        logger.warning('WA inbound: could not read answered marker msg_id=%s', msg_id, exc_info=True)
+        return False
 
 
 def retry_countdown(retries: int) -> int:

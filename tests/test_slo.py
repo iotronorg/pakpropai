@@ -355,6 +355,12 @@ class MetricsEndpointTest(TestCase):
             families = list(c.collect())
         self.assertEqual([len(f.samples) for f in families], [len(outbox.HANDLERS)] * 2)   # zeros, no crash
 
+    def test_first_scrape_reads_even_just_after_boot(self):
+        """monotonic() counts from boot: on a fresh host it is below the ttl (flaky before)."""
+        c = slo.OutboxBacklogCollector(ttl=60)
+        with patch('apps.core.slo.time.monotonic', return_value=5.0), self.assertNumQueries(1):
+            list(c.collect())
+
     def test_default_registry_without_extras(self):
         self.assertIs(metrics_registry(), REGISTRY)
 

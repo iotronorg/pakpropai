@@ -329,6 +329,13 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
 
+## Session 65 (2026-12-12) — ADR‑109 (KI‑019 residual), KI‑155
+- New `test_ki019_redelivery_guard` **11/11**; with the committed `tasks.py`, `inbound_resilience.py` put back, **8 fail** (the 3 that pass check unchanged behaviour: no reply yet, other messages, cache down).
+- First targeted run (`test_ki019_redelivery_guard`, `test_whatsapp_inbound_resilience`, `test_slo`): **1 failed**, 56 passed — `test_slo::test_backlog_is_cached_and_survives_db_errors`, the first run after Docker's VM started; passed in 4 reruns. Cause KI‑155 (collector compared `monotonic()` with 0.0). Fixed; new `test_first_scrape_reads_even_just_after_boot` fails on the old `slo.py`.
+- Full suite: **3420 passed, 1 skipped, 0 failed** (512 subtests, 895 s).
+- `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean.
+- Not run: chaos re‑run with real worker kills (needs staging, QA‑REL‑001).
+
 ## Session 64 (2026-12-12) — SEC‑ADM‑001, Cloudinary backups
 - First full run with the fallback removed: **68 failed**, 3328 passed: tests that made role‑less admins (factory `make_user(role='admin')` and four hand‑made ones). After the factory default and those four: the 26 files **357 passed**.
 - New `test_sec_adm_001_role_less_admins` **5/5**; with the old `permissions.py`/`notifications/services.py` put back, the 3 behaviour tests **fail** (the 2 migration tests pass either way).

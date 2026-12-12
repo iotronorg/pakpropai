@@ -73,6 +73,9 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
     Media messages (audio / image / document) are handed off to dedicated
     workers with separate resource profiles; text goes straight to the router.
 
+    Re-deliveries (KI-019): the first user-visible response marks the message
+    answered; a re-delivery after a worker crash then returns ``duplicate``.
+
     Retries (T-1020 / KI-019): transient DB errors (connection starvation) are
     retried with exponential backoff while the message sits in the Redis broker,
     but only if nothing user-visible was sent during the failed attempt. After
@@ -82,7 +85,9 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
     retries.
     """
     from apps.observability.celery_tracing import CeleryTaskTracer
-    from apps.whatsapp.inbound_resilience import TRANSIENT_DB_ERRORS, track_side_effects
+    from apps.whatsapp.inbound_resilience import (
+        TRANSIENT_DB_ERRORS, already_answered, remember_answered, track_side_effects,
+    )
     from opentelemetry import context as otel_ctx_module
 
     msg_id   = message.get('id', '')
@@ -94,6 +99,14 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
             "process_incoming_whatsapp_task: missing id or from — %r", message
         )
         return
+
+    # KI-019: a worker that died after replying leaves the message unacked; the
+    # broker re-delivers it. Answering again would duplicate the reply.
+    if already_answered(msg_id):
+        logger.warning(
+            "WA inbound msg_id=%s already answered by an earlier delivery — skipped", msg_id,
+        )
+        return 'duplicate'
 
     # Resolve org early so all downstream calls use org-specific credentials.
     from apps.whatsapp.client import get_wa_client
@@ -130,6 +143,7 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                 "WA inbound audio phone=%s msg_id=%s media_id=%s — dispatching STT worker",
                 phone, msg_id, media_id,
             )
+            remember_answered(msg_id)  # the media worker replies
             transcribe_audio_task.delay(media_id, mime, phone, phone_number_id, message)
             return
 
@@ -142,6 +156,7 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                 "WA inbound image phone=%s msg_id=%s media_id=%s — dispatching Vision worker",
                 phone, msg_id, media_id,
             )
+            remember_answered(msg_id)  # the media worker replies
             process_image_task.delay(
                 media_id, mime, phone, phone_number_id, image.get('caption', ''), message
             )
@@ -156,6 +171,7 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                 "WA inbound document phone=%s msg_id=%s media_id=%s — dispatching OCR worker",
                 phone, msg_id, media_id,
             )
+            remember_answered(msg_id)  # the media worker replies
             process_document_task.delay(
                 media_id, mime, phone, phone_number_id, doc.get('filename', ''), doc.get('caption', ''), message
             )
@@ -172,6 +188,7 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                     'WA token limit exhausted org=%s plan=%s — sending canned reply',
                     org.id, plan,
                 )
+                remember_answered(msg_id)
                 get_wa_client(org).send_text(
                     phone,
                     'Our AI assistant is at capacity. One of our agents will follow up with you shortly.',
@@ -186,7 +203,7 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
     crashed = False
     try:
         from apps.whatsapp.router import MessageRouter
-        with track_side_effects() as effects:
+        with track_side_effects(msg_id) as effects:
             try:
                 MessageRouter.route(message, phone, phone_number_id)
             except TRANSIENT_DB_ERRORS as exc:
