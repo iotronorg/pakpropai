@@ -401,6 +401,29 @@ groups:
           description: "{{ $value | humanize }} invalid-signature webhook events/sec. Possible attack or misconfigured secret."
           runbook: "docs/runbooks/data-incident.md"
 
+      # ── Payment callbacks (KI-110, KI-157) ────────────────────────────────────
+      # Both results follow a valid signature: a real payment whose plan or deal was not started.
+      - alert: PaymentWebhookFailed
+        expr: |
+          sum by (gateway) (increase(realtron_webhook_events_total{gateway=~"stripe|safepay|bsecure", result=~"error|unmatched"}[1h])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A {{ $labels.gateway }} payment callback was not applied"
+          description: "Someone may have paid without getting their plan or deal lock. Callbacks in the last hour: {{ $value | humanize }}."
+          runbook: "docs/runbooks/README.md#paymentwebhookfailed"
+
+      # A wrong secret rejects every callback, far below the rate WebhookSignatureFailures watches.
+      - alert: PaymentWebhookRejected
+        expr: |
+          sum by (gateway) (increase(realtron_webhook_events_total{gateway=~"stripe|safepay|bsecure", result=~"invalid_sig|unconfigured|bad_payload"}[1h])) > 4
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.gateway }} payment callbacks are being refused"
+          description: "Wrong or missing webhook secret, or forged calls. Refused in the last hour: {{ $value | humanize }}."
+          runbook: "docs/runbooks/README.md#paymentwebhookrejected"
+
       # ── WhatsApp message volume ────────────────────────────────────────────────
       - alert: WhatsAppMessageVolumeSpike
         expr: |
@@ -474,6 +497,46 @@ groups:
           summary: "Backup status is not being reported"
           description: "The API's /metrics/ has no backup samples: it cannot read backup_runs, or the build predates T-6010."
           runbook: "docs/runbooks/backups.md#backupstatusabsent"
+
+  # ── Audit trail (T-3070, ADR-060, KI-156) ───────────────────────────────────
+  # The daily check (beat verify-audit-chain) stamps one of two times; 0 means "not since this worker
+  # started". The windows remember the last check across worker restarts and deploys.
+  - name: realtron_audit
+    interval: 60s
+    rules:
+      - alert: AuditChainBroken
+        expr: |
+          max(max_over_time(realtron_audit_chain_last_broken_timestamp_seconds[3d]))
+          > max(max_over_time(realtron_audit_chain_last_ok_timestamp_seconds[3d]))
+        labels:
+          severity: critical
+        annotations:
+          summary: "The audit trail's hash chain is broken"
+          description: "The latest check found a row of audit_events that was changed, removed or inserted outside the application."
+          runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+      # `for` covers a new installation, which has had no check until the first night.
+      - alert: AuditChainUnchecked
+        expr: |
+          time() - max(max_over_time(realtron_audit_chain_last_ok_timestamp_seconds[3d])) > 25 * 3600
+          and
+          time() - max(max_over_time(realtron_audit_chain_last_broken_timestamp_seconds[3d])) > 25 * 3600
+        for: 25h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The audit trail has not been checked for two days"
+          description: "The daily verify-audit-chain task is not running or not finishing, so tampering would go unnoticed."
+          runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+      - alert: AuditWriteFailures
+        expr: sum(increase(realtron_audit_write_failures_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Actions are missing from the audit trail"
+          description: "Audit events that could not be written in the last 15 minutes: {{ $value | humanize }}."
+          runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
 
   # ── Runbook alerts (MVP criterion 15) ───────────────────────────────────────
   - name: realtron_runbook_alerts

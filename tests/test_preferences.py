@@ -180,6 +180,51 @@ class AlertTest(Base):
         self.due()
         self.assertEqual(self.told(), {'Was expensive'})
 
+    def reprice(self, title, before, after, **terms):
+        """A listing older than the search, whose price changes after it."""
+        p = self.make(title, price=before)
+        long_ago = timezone.now() - timedelta(days=9)
+        Property.objects.filter(pk=p.pk).update(published_at=long_ago)
+        p.price_history.update(changed_at=long_ago)
+        p.refresh_from_db()
+        for k, v in {'price': after, **terms}.items():
+            setattr(p, k, v)
+        p.save()
+        return p
+
+    def test_a_price_increase_is_not_news(self):                        # KI-079
+        self.reprice('Dearer', 10_000_000, 12_000_000)
+        self.reprice('Cheaper', 12_000_000, 10_000_000)
+        self.due()
+        self.assertEqual(self.told(), {'Cheaper'})
+
+    def test_a_price_increase_into_the_range_is_news(self):
+        self.s.delete()
+        A.create(self.user, {**CRIT, 'price': {'min': 8_000_000, 'max': 20_000_000}}, frequency='daily')
+        self.reprice('Was below', 5_000_000, 9_000_000)
+        self.reprice('Already in', 9_000_000, 10_000_000)
+        self.due()
+        self.assertEqual(self.told(), {'Was below'})
+
+    def test_price_changes_without_a_price_filter(self):
+        self.s.delete()
+        A.create(self.user, {k: v for k, v in CRIT.items() if k != 'price'}, frequency='daily')
+        self.reprice('Dearer', 10_000_000, 12_000_000)
+        self.reprice('Cheaper', 12_000_000, 10_000_000)
+        self.reprice('Now hidden', 12_000_000, 10_000_000, price_on_request=True)
+        shown = self.reprice('Now shown', 10_000_000, 12_000_000)
+        shown.price_history.filter(price=10_000_000).update(price_on_request=True)
+        self.due()
+        self.assertEqual(self.told(), {'Cheaper', 'Now shown'})
+
+    def test_a_listing_taken_down_and_published_again_is_news(self):    # KI-079
+        from apps.properties import lifecycle
+        lifecycle.transition(self.old, 'archived', system=True)
+        self.assertEqual(self.due(), 0)
+        lifecycle.transition(self.old, 'published', system=True)
+        self.due()
+        self.assertEqual(self.told(), {'Old house'})
+
     def test_saved_dismissed_and_own_listings_are_left_out(self):
         S.keep(self.user, self.make('Saved'))
         S.keep(self.user, self.make('No thanks'), kind='dismissed')

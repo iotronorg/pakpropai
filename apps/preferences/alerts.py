@@ -7,7 +7,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from apps.properties import criteria as C
@@ -109,17 +109,17 @@ def stop(token: str) -> bool:
 
 def new_matches(search: SavedSearch, crit: C.SearchCriteria):
     """
-    Public matches listed, or repriced, since the search started; never announced
-    before, not dismissed or already saved, not the person's own. With duplicate
+    Public matches listed since the search started, or that a price change since then
+    made a match or cheaper (KI-079); never announced before, not dismissed or already
+    saved, not the person's own. With duplicate
     collapsing on (ADR-070, KI-126), a copy of a property already announced to this
     search, or saved or dismissed by the person, is not new either.
     """
     from django.db.models.functions import Coalesce
-    repriced = PriceHistory.objects.filter(property=OuterRef('pk'), changed_at__gt=search.since)
     mine = Favourite.objects.filter(user=search.user, listing=OuterRef('pk'))
     told = AlertDelivery.objects.filter(saved_search=search, listing=OuterRef('pk'))
     qs = (S.filtered(crit).annotate(_since=Coalesce('published_at', 'created_at'))
-          .filter(Q(_since__gt=search.since) | Exists(repriced))
+          .filter(Q(_since__gt=search.since) | _better_price(search, crit))
           .exclude(Exists(mine)).exclude(Exists(told)).exclude(owner=search.user)
           .exclude(listed_by_agent__user=search.user))
     if S.collapse_default():
@@ -128,6 +128,23 @@ def new_matches(search: SavedSearch, crit: C.SearchCriteria):
         qs = (qs.exclude(Exists(AlertDelivery.objects.filter(saved_search=search, listing__duplicate_cluster_id=same)))
               .exclude(Exists(Favourite.objects.filter(user=search.user, listing__duplicate_cluster_id=same))))
     return qs.order_by('-_since', 'pk')
+
+
+def _better_price(search: SavedSearch, crit: C.SearchCriteria) -> Q:
+    """
+    Repriced since the search started, unless the terms before that already matched and were no dearer
+    (KI-079: a price increase is not news). Terms in another currency or period, or a price that was
+    hidden, can't be compared and count as news; so does a listing without earlier terms.
+    """
+    before = (PriceHistory.objects.filter(property=OuterRef(OuterRef('pk')), changed_at__lte=search.since)
+              .order_by('-changed_at', '-id').values('pk')[:1])
+    as_good = PriceHistory.objects.filter(
+        pk=Subquery(before), price_on_request=False, currency=OuterRef('currency'),
+        price_type=OuterRef('price_type'), price__lte=OuterRef('price'))
+    if crit.price.min is not None or crit.price.max is not None:
+        as_good = as_good.filter(S._price_q(crit.price))
+    repriced = PriceHistory.objects.filter(property=OuterRef('pk'), changed_at__gt=search.since)
+    return Q(Exists(repriced)) & Q(price_on_request=False) & ~Q(Exists(as_good))
 
 
 def one_per_property(rows: list) -> list:

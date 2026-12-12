@@ -329,6 +329,21 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
 
+## Session 68 (2026-12-12) — KI‑110, KI‑157
+- New `test_ki157_payment_webhooks` **7/7**. The plan tests against an export of the committed code (counting assertions removed) **fail** for a failed activation (both gateways), a missing cache entry and unmatched orders.
+- Related suites (billing, payments, deal lock, SEPA, verification, voice, SLO, runbooks): all pass (152 with the new file).
+- `promtool test rules`: SUCCESS. `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean; schema identical to the frontend snapshot.
+- Full suite: **3436 passed, 1 skipped, 0 failed** (529 subtests, 876 s).
+- Not run: real gateway callbacks (no credentials).
+
+## Session 67 (2026-12-12) — KI‑156, KI‑079
+- `test_audit_trail` +1 (runs separate processes in Prometheus multiprocess mode), `test_preferences` +4. Against an export of the committed code **4 of the 5 fail**; the fifth (a listing published again) passes there too: that half of KI‑079 already worked.
+- First run of the new alert query: 21 failed (a nested `OuterRef` pointed at the wrong table); fixed, then all pass.
+- `promtool test rules` and `check config` (v3.16.0): SUCCESS, 67 rules.
+- `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean; schema paths and components identical to the frontend snapshot.
+- Full suite: **3429 passed, 1 skipped, 0 failed** (518 subtests, 894 s).
+- Not run: Prometheus scraping a running stack (staging).
+
 ## Session 66 (2026-12-12) — KI‑152, KI‑056 (erasure path)
 - New `test_ki152_voice_context` **4/4**; with the committed `ai_processor.py` put back, **4 fail**.
 - `test_mvp_data_protection` erasure test asserts the take‑down transition: with the committed `erasure.py` put back it **fails** (`('published', 'create', None) != ('archived', 'system', None)`); with the fix it passes. `test_voice_pipeline` 18/18.

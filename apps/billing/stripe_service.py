@@ -11,6 +11,10 @@ def _stripe_key() -> str:
 logger = logging.getLogger(__name__)
 
 
+class WebhookNotConfigured(ValueError):
+    """No signing secret, so no event can be trusted."""
+
+
 class BillingUnavailableError(Exception):
     pass
 
@@ -91,7 +95,7 @@ class StripeService:
         from apps.config.services import SystemConfigService
         webhook_secret = SystemConfigService.get('stripe_webhook_secret', '')
         if not webhook_secret:                # an unsigned event could hand out a paid plan
-            raise ValueError('stripe_webhook_secret is not configured')
+            raise WebhookNotConfigured('stripe_webhook_secret is not configured')
         return stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
 
     @classmethod

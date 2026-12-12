@@ -298,3 +298,101 @@ tests:
               description: "The API's /metrics/ has no backup samples: it cannot read backup_runs, or the build predates T-6010."
               runbook: "docs/runbooks/backups.md#backupstatusabsent"
 
+  # Audit trail (KI-156). Worker A passes the check at 1 h and 25 h, then worker B finds a break at 49 h;
+  # B restarts (its values go back to 0) and the alert stays.
+  - interval: 1h
+    input_series:
+      - series: 'realtron_audit_chain_last_ok_timestamp_seconds{instance="a:9808"}'
+        values: '0 3600x23 90000x50'
+      - series: 'realtron_audit_chain_last_broken_timestamp_seconds{instance="a:9808"}'
+        values: '0x74'
+      - series: 'realtron_audit_chain_last_ok_timestamp_seconds{instance="b:9808"}'
+        values: '0x74'
+      - series: 'realtron_audit_chain_last_broken_timestamp_seconds{instance="b:9808"}'
+        values: '0x48 176400x3 0x21'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AuditChainBroken
+        exp_alerts: []
+      - eval_time: 48h
+        alertname: AuditChainBroken
+        exp_alerts: []
+      - eval_time: 48h
+        alertname: AuditChainUnchecked
+        exp_alerts: []
+      - eval_time: 60h
+        alertname: AuditChainBroken
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The audit trail's hash chain is broken"
+              description: "The latest check found a row of audit_events that was changed, removed or inserted outside the application."
+              runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+  # Checked once at 1 h, never again: reported after two days. One failed audit write is reported.
+  - interval: 1h
+    input_series:
+      - series: 'realtron_audit_chain_last_ok_timestamp_seconds{instance="a:9808"}'
+        values: '0 3600x99'
+      - series: 'realtron_audit_chain_last_broken_timestamp_seconds{instance="a:9808"}'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 50h
+        alertname: AuditChainUnchecked
+        exp_alerts: []
+      - eval_time: 53h
+        alertname: AuditChainUnchecked
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "The audit trail has not been checked for two days"
+              description: "The daily verify-audit-chain task is not running or not finishing, so tampering would go unnoticed."
+              runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+  - interval: 1m
+    input_series:
+      - series: 'realtron_audit_write_failures_total{instance="a:9808"}'
+        values: '0x5 1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AuditWriteFailures
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: AuditWriteFailures
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Actions are missing from the audit trail"
+              description: "Audit events that could not be written in the last 15 minutes: 1."
+              runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+  # Payment callbacks: one unapplied Safepay payment pages; Stripe refused 6 times warns; WhatsApp and
+  # one bad bSecure call do not.
+  - interval: 1m
+    input_series:
+      - series: 'realtron_webhook_events_total{gateway="safepay", result="unmatched"}'
+        values: '0x5 1x55'
+      - series: 'realtron_webhook_events_total{gateway="stripe", result="invalid_sig"}'
+        values: '0x5 6x55'
+      - series: 'realtron_webhook_events_total{gateway="stripe", result="ok"}'
+        values: '0+1x60'
+      - series: 'realtron_webhook_events_total{gateway="bsecure", result="bad_payload"}'
+        values: '0x5 1x55'
+      - series: 'realtron_webhook_events_total{gateway="whatsapp", result="invalid_sig"}'
+        values: '0x5 9x55'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PaymentWebhookFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, gateway: safepay}
+            exp_annotations:
+              summary: "A safepay payment callback was not applied"
+              description: "Someone may have paid without getting their plan or deal lock. Callbacks in the last hour: 1."
+              runbook: "docs/runbooks/README.md#paymentwebhookfailed"
+      - eval_time: 60m
+        alertname: PaymentWebhookRejected
+        exp_alerts:
+          - exp_labels: {severity: warning, gateway: stripe}
+            exp_annotations:
+              summary: "stripe payment callbacks are being refused"
+              description: "Wrong or missing webhook secret, or forged calls. Refused in the last hour: 6."
+              runbook: "docs/runbooks/README.md#paymentwebhookrejected"

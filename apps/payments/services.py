@@ -503,11 +503,21 @@ class PaymentService:
 
         return result
 
+    @staticmethod
+    def closed_deal_result(deal, gateway: str) -> str:
+        """A paid callback for a deal that is not waiting for payment: seen before, or money without a deal."""
+        from .models import Payment
+        from apps.escrow.models import EscrowDeal
+        paid = deal.status == EscrowDeal.Status.LOCKED or Payment.objects.filter(
+            escrow_deal=deal, gateway=gateway, status=Payment.Status.COMPLETED).exists()
+        return 'duplicate' if paid else 'unmatched'
+
     @classmethod
-    def handle_webhook(cls, gateway: str, payload: dict, raw_bytes: bytes, signature: str) -> bool:
+    def handle_webhook(cls, gateway: str, payload: dict, raw_bytes: bytes, signature: str,
+                       report=lambda result: None) -> bool:
         """
         Process an inbound webhook from a payment gateway.
-        Returns True if a deal was successfully activated.
+        Returns True if a deal was successfully activated; ``report`` is told why not (``core.webhooks``).
         """
         from .models import Payment
         from apps.escrow.models import EscrowDeal
@@ -520,6 +530,7 @@ class PaymentService:
 
         if not gw_class.verify_webhook(raw_bytes, signature):
             logger.warning(f"{gateway} webhook signature mismatch")
+            report('invalid_sig')
             return False
 
         parsed = gw_class.parse_webhook(payload)
@@ -538,10 +549,12 @@ class PaymentService:
             deal = EscrowDeal.objects.get(id=parsed['order_id'])
         except (EscrowDeal.DoesNotExist, Exception) as exc:
             logger.error(f"Webhook: deal not found for order_id={parsed['order_id']}: {exc}")
+            report('unmatched')
             return False
 
         if deal.status != EscrowDeal.Status.INITIATED:
             logger.info(f"Webhook: deal {deal.id} already in status={deal.status}, skipping")
+            report(cls.closed_deal_result(deal, gateway))
             return False
 
         # Update payment record

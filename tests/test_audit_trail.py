@@ -1,9 +1,15 @@
 """T-3070 — the unified audit trail: one append-only, hash-chained log (GAP-104, ADR-060)."""
 import io
+import os
+import re
+import subprocess
+import sys
+import tempfile
 import threading
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.conf import settings
 from django.core.cache import cache
 from django.core.management import CommandError, call_command
 from django.db import DatabaseError, connection, transaction
@@ -94,6 +100,32 @@ class ChainTest(TestCase):
             call_command('verify_audit_chain', stdout=io.StringIO())
         with self.assertLogs('apps.core.audit', 'ERROR'):
             self.assertFalse(verify_audit_chain()['ok'])
+
+    def test_the_daily_task_reports_its_result_across_processes(self):        # KI-156
+        """As in production: one worker process ran the check, others only imported the metrics."""
+        from apps.core.tasks import verify_audit_chain
+        A.record('admin.update')
+        with patch('apps.core.metrics.audit_chain_last_ok_timestamp') as ok, \
+                patch('apps.core.metrics.audit_chain_last_broken_timestamp') as broken:
+            verify_audit_chain()
+            self.assertEqual((ok.set_to_current_time.call_count, broken.set_to_current_time.call_count), (1, 0))
+            with patch('apps.core.audit.verify', return_value=A.Verdict(False, 0, None, A.GENESIS, 1, 'row changed')):
+                verify_audit_chain()
+            self.assertEqual((ok.set_to_current_time.call_count, broken.set_to_current_time.call_count), (1, 1))
+
+        idle = 'import apps.core.metrics'
+        checked = 'from apps.core import metrics as m; m.audit_chain_last_ok_timestamp.set_to_current_time()'
+        export = ('from apps.core.metrics import metrics_registry; from prometheus_client import generate_latest; '
+                  'print(generate_latest(metrics_registry()).decode())')
+        with tempfile.TemporaryDirectory() as d:
+            env = {**os.environ, 'PROMETHEUS_MULTIPROC_DIR': d}
+            out = [subprocess.run([sys.executable, '-c', code], env=env, cwd=settings.BASE_DIR, check=True,
+                                  capture_output=True, text=True).stdout for code in (idle, checked, idle, export)][-1]
+        value = {k: float(v) for k, v in re.findall(r'^(realtron_\S+) (\S+)$', out, re.M)}
+        self.assertGreater(value['realtron_audit_chain_last_ok_timestamp_seconds'], 0)
+        self.assertEqual(value['realtron_audit_chain_last_broken_timestamp_seconds'], 0)
+        # The alerted token series exists from the start, so its first refusal is an increase.
+        self.assertEqual(value['realtron_whatsapp_token_checks_total{result="invalid_token",scope="org"}'], 0)
 
     @override_settings(AUDIT_CHAIN_KEY='another key')
     def test_the_key_signs_the_chain(self):

@@ -71,10 +71,15 @@ leads_created_total = Counter(
 webhook_events_total = Counter(
     'realtron_webhook_events_total',
     'Inbound webhook events at the HTTP edge',
-    # gateway: stripe|safepay|bsecure|whatsapp
-    # result: ok|invalid_sig|duplicate|rate_limited|bad_payload|enqueue_error
+    # gateway: stripe|safepay|bsecure|whatsapp|onfido|stripe_identity|twilio
+    # result: ok|invalid_sig|unconfigured|duplicate|rate_limited|bad_payload|enqueue_error|
+    #         unmatched (a payment we could not tie to an open order)|error
     ['gateway', 'result'],
 )
+# Alerted with increase(), so they start at 0 (KI-156).
+for _gateway in ('stripe', 'safepay', 'bsecure'):
+    for _result in ('error', 'unmatched', 'invalid_sig', 'unconfigured', 'bad_payload'):
+        webhook_events_total.labels(gateway=_gateway, result=_result)
 
 webhook_processed_total = Counter(
     'realtron_webhook_processed_total',
@@ -101,6 +106,10 @@ whatsapp_token_checks_total = Counter(
     'Scheduled WhatsApp token checks by result',
     ['scope', 'result'],  # scope: global|org; result: ok|invalid_token|error|unconfigured
 )
+# KI-156: start the alerted series at 0. A series that first appears at 1 shows no increase(), so the
+# first refused check after a start would alert only at the next check, 6 hours later.
+for _scope in ('global', 'org'):
+    whatsapp_token_checks_total.labels(scope=_scope, result='invalid_token')
 
 
 def whatsapp_api_error(status_code=None) -> None:
@@ -168,10 +177,19 @@ audit_write_failures_total = Counter(
     'Audit events that could not be written to the unified trail',
 )
 
-audit_chain_ok = Gauge(
-    'realtron_audit_chain_ok',
-    '1 when the last check of the audit hash chain passed, 0 when it found a break',
-    multiprocess_mode='min',
+# Two times instead of one ok/broken value (KI-156): every process exports an initial 0 for a gauge it
+# never set, so a 0/1 value merged across processes always read "broken". Here 0 means "not seen",
+# and the later of the two is the state, whichever worker ran the last check.
+audit_chain_last_ok_timestamp = Gauge(
+    'realtron_audit_chain_last_ok_timestamp_seconds',
+    'When a check of the audit hash chain last passed (0: not since this process group started)',
+    multiprocess_mode='max',
+)
+
+audit_chain_last_broken_timestamp = Gauge(
+    'realtron_audit_chain_last_broken_timestamp_seconds',
+    'When a check of the audit hash chain last found a break (0: not since this process group started)',
+    multiprocess_mode='max',
 )
 
 

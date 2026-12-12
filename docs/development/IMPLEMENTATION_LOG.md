@@ -1108,3 +1108,17 @@
 - **New test file:** `tests/test_ki152_voice_context.py` (4). `tests/test_mvp_data_protection.py`: erasure asserts the take‑down transition.
 - Docs: GO_LIVE §5 marked superseded by §54 (release plan check, workspace PROD‑REL‑001).
 - No API, schema or migration change.
+
+## 2026-12-12 — Session 67: KI‑156 (audit chain alerts, ADR‑110), KI‑079 (saved‑search price changes) (master session 13)
+- `apps/core/metrics.py`, `apps/core/tasks.py` (KI‑156): `audit_chain_ok` replaced by two timestamps; `invalid_token` token‑check series created at import.
+- `ops/prometheus-alerts.yaml`: group `realtron_audit` (3 alerts); `ops/tests/slo-rules.test.yaml` +3 cases. `docs/runbooks/{README,data-incident}.md`: alert steps, and a warning that rotating `SECRET_KEY` breaks the chain while `AUDIT_CHAIN_KEY` is empty.
+- `apps/preferences/alerts.py` (KI‑079): `_better_price`.
+- Tests: `tests/test_audit_trail.py` +1, `tests/test_preferences.py` +4.
+- No API, schema or migration change.
+
+## 2026-12-12 — Session 68: KI‑110 (webhook outcomes), KI‑157 (paid plan lost) (ADR‑111, master session 13 continued)
+- New `apps/core/webhooks.py`; used in `apps/{payments,billing,verification,voice}/views.py`. `PaymentService.handle_webhook` gains `report`; `closed_deal_result`.
+- `apps/billing/views.py` `_activate_paid_order`; `apps/billing/gateway.py` `_order_terms`, `activate_from_order` returns False when nothing matches; `WebhookNotConfigured` in `stripe_service.py`.
+- `ops/prometheus-alerts.yaml`: `PaymentWebhookFailed`, `PaymentWebhookRejected`; promtool case; runbook README sections.
+- **New test file:** `tests/test_ki157_payment_webhooks.py` (7).
+- No API, schema or migration change.

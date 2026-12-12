@@ -12,7 +12,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.escrow.models import EscrowDeal
-from apps.core.metrics import deal_locks_total, webhook_events_total
+from apps.core.metrics import deal_locks_total
+from apps.core.webhooks import counted, mark
 from . import openapi as API
 from .models import Payment
 from .services import masked_payload, PaymentService
@@ -158,6 +159,7 @@ class SafepayWebhookView(APIView):
     authentication_classes = []
 
     @API.webhook
+    @counted('safepay')
     def post(self, request):
         raw   = request.body
         sig   = request.headers.get('X-Safepay-Signature', '')
@@ -166,7 +168,8 @@ class SafepayWebhookView(APIView):
         except json.JSONDecodeError:
             return Response({'detail': 'Bad JSON'}, status=status.HTTP_400_BAD_REQUEST)
 
-        activated = PaymentService.handle_webhook('safepay', payload, raw, sig)
+        activated = PaymentService.handle_webhook('safepay', payload, raw, sig,
+                                                  report=lambda result: mark(request, result))
         return Response({'received': True, 'activated': activated})
 
 
@@ -177,6 +180,7 @@ class bSecureWebhookView(APIView):
     authentication_classes = []
 
     @API.webhook
+    @counted('bsecure')
     def post(self, request):
         raw = request.body
         sig = request.headers.get('X-bSecure-Signature', '')
@@ -185,7 +189,8 @@ class bSecureWebhookView(APIView):
         except json.JSONDecodeError:
             return Response({'detail': 'Bad JSON'}, status=status.HTTP_400_BAD_REQUEST)
 
-        activated = PaymentService.handle_webhook('bsecure', payload, raw, sig)
+        activated = PaymentService.handle_webhook('bsecure', payload, raw, sig,
+                                                  report=lambda result: mark(request, result))
         return Response({'received': True, 'activated': activated})
 
 
@@ -219,6 +224,7 @@ class SafepayDealLockWebhookView(APIView):
     authentication_classes = []
 
     @API.webhook
+    @counted('safepay')
     def post(self, request):
         raw = request.body
         sig = request.headers.get('X-Safepay-Signature', '')
@@ -244,6 +250,7 @@ class SafepayDealLockWebhookView(APIView):
 
         if not _verify_org_hmac(raw, sig, 'safepay', org):
             logger.warning('Safepay deal-lock webhook: invalid signature order_id=%s', order_id)
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if parsed['status'] != 'paid':
@@ -255,16 +262,19 @@ class SafepayDealLockWebhookView(APIView):
 
         if deal is None:
             logger.error('Safepay deal-lock webhook: deal not found order_id=%s', order_id)
+            mark(request, 'unmatched')
             return Response({'detail': 'Deal not found.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Idempotent re-delivery
         if deal.status == EscrowDeal.Status.LOCKED:
+            mark(request, 'duplicate')
             return Response({'received': True, 'activated': False, 'detail': 'Already locked.'})
 
         if deal.status != EscrowDeal.Status.INITIATED:
             logger.warning(
                 'Safepay deal-lock webhook: deal %s already in status=%s', deal.id, deal.status
             )
+            mark(request, PaymentService.closed_deal_result(deal, 'safepay'))
             return Response({'received': True, 'activated': False})
 
         Payment.objects.filter(escrow_deal=deal, gateway='safepay').update(
@@ -276,7 +286,6 @@ class SafepayDealLockWebhookView(APIView):
         deal.save(update_fields=['payment_ref', 'updated_at'])
         deal.activate_lock()
         deal_locks_total.labels(status='locked').inc()
-        webhook_events_total.labels(gateway='safepay', result='ok').inc()
 
         from apps.escrow.views import _notify_buyer_lock_active, _notify_seller_deal_locked
         _notify_buyer_lock_active(deal)
@@ -293,6 +302,7 @@ class bSecureDealLockWebhookView(APIView):
     authentication_classes = []
 
     @API.webhook
+    @counted('bsecure')
     def post(self, request):
         raw = request.body
         sig = request.headers.get('X-bSecure-Signature', '')
@@ -317,6 +327,7 @@ class bSecureDealLockWebhookView(APIView):
 
         if not _verify_org_hmac(raw, sig, 'bsecure', org):
             logger.warning('bSecure deal-lock webhook: invalid signature order_id=%s', order_id)
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if parsed['status'] != 'paid':
@@ -328,15 +339,18 @@ class bSecureDealLockWebhookView(APIView):
 
         if deal is None:
             logger.error('bSecure deal-lock webhook: deal not found order_id=%s', order_id)
+            mark(request, 'unmatched')
             return Response({'detail': 'Deal not found.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if deal.status == EscrowDeal.Status.LOCKED:
+            mark(request, 'duplicate')
             return Response({'received': True, 'activated': False, 'detail': 'Already locked.'})
 
         if deal.status != EscrowDeal.Status.INITIATED:
             logger.warning(
                 'bSecure deal-lock webhook: deal %s already in status=%s', deal.id, deal.status
             )
+            mark(request, PaymentService.closed_deal_result(deal, 'bsecure'))
             return Response({'received': True, 'activated': False})
 
         Payment.objects.filter(escrow_deal=deal, gateway='bsecure').update(
@@ -348,7 +362,6 @@ class bSecureDealLockWebhookView(APIView):
         deal.save(update_fields=['payment_ref', 'updated_at'])
         deal.activate_lock()
         deal_locks_total.labels(status='locked').inc()
-        webhook_events_total.labels(gateway='bsecure', result='ok').inc()
 
         from apps.escrow.views import _notify_buyer_lock_active, _notify_seller_deal_locked
         _notify_buyer_lock_active(deal)
@@ -365,6 +378,7 @@ class StripeDealLockWebhookView(APIView):
     authentication_classes = []
 
     @API.webhook
+    @counted('stripe')
     def post(self, request):
         import stripe
         raw = request.body
@@ -373,6 +387,7 @@ class StripeDealLockWebhookView(APIView):
 
         if not secret:
             logger.error('STRIPE_DEAL_LOCK_WEBHOOK_SECRET not configured')
+            mark(request, 'unconfigured')
             return Response({'detail': 'Webhook not configured.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -380,6 +395,7 @@ class StripeDealLockWebhookView(APIView):
             event = stripe.Webhook.construct_event(raw, sig, secret)
         except stripe.error.SignatureVerificationError:
             logger.warning('Stripe deal-lock webhook: invalid signature')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
             logger.error('Stripe deal-lock webhook: parse error: %s', exc)
@@ -403,6 +419,7 @@ class StripeDealLockWebhookView(APIView):
             ).get(id=order_id)
         except Exception:
             logger.error('Stripe deal-lock webhook: deal not found order_id=%s', order_id)
+            mark(request, 'unmatched')
             return Response({'detail': 'Deal not found.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if parsed['status'] != 'paid':
@@ -413,12 +430,14 @@ class StripeDealLockWebhookView(APIView):
 
         # Idempotent re-delivery
         if deal.status == EscrowDeal.Status.LOCKED:
+            mark(request, 'duplicate')
             return Response({'received': True, 'activated': False, 'detail': 'Already locked.'})
 
         if deal.status != EscrowDeal.Status.INITIATED:
             logger.warning(
                 'Stripe deal-lock webhook: deal %s already in status=%s', deal.id, deal.status
             )
+            mark(request, PaymentService.closed_deal_result(deal, 'stripe'))
             return Response({'received': True, 'activated': False})
 
         Payment.objects.filter(escrow_deal=deal, gateway='stripe').update(
@@ -430,7 +449,6 @@ class StripeDealLockWebhookView(APIView):
         deal.save(update_fields=['payment_ref', 'updated_at'])
         deal.activate_lock()
         deal_locks_total.labels(status='locked').inc()
-        webhook_events_total.labels(gateway='stripe', result='ok').inc()
 
         from apps.escrow.views import _notify_buyer_lock_active, _notify_seller_deal_locked
         _notify_buyer_lock_active(deal)

@@ -10,6 +10,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.webhooks import counted, mark
 from apps.core.permissions import FeatureEnabled, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org
 from . import openapi as API
 from .models import VoiceCallSession, OrgVoiceConfig
@@ -31,6 +32,7 @@ class VoiceInboundWebhookView(APIView):
     permission_classes     = [AllowAny]
     authentication_classes = []
 
+    @counted('twilio')
     def post(self, request):
         call_sid   = request.data.get('CallSid', '')
         from_phone = request.data.get('From', '')
@@ -38,6 +40,7 @@ class VoiceInboundWebhookView(APIView):
 
         if not self._validate_signature(request):
             logger.warning("VoiceInbound: invalid signature call_sid=%s", call_sid)
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=403)
 
         # Frozen for MVP: answer politely and hang up; no AI call session.

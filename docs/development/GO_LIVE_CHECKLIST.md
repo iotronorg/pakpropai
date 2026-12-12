@@ -464,6 +464,8 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - **Set a fixed `AUDIT_CHAIN_KEY`** (default `SECRET_KEY`): if the key changes, every older row fails verification.
 - **Beat job `verify-audit-chain`** (daily 02:30 UTC): restart celery beat. Its log line `audit.chain.ok … head_hash=…` should reach the log store outside the database; an `audit.chain.broken` line is an incident ([data incident runbook](../runbooks/data-incident.md)).
 - **Run once after deploy:** `python manage.py verify_audit_chain`.
+- **Alerts (session 67, ADR‑110):** `AuditChainBroken`, `AuditChainUnchecked`, `AuditWriteFailures`. Deploy the `ops/` rules together with the app: the old metric `realtron_audit_chain_ok` is gone. On staging, check that both `realtron_audit_chain_last_*` series are scraped from a worker after the 02:30 UTC check.
+- **Payment callbacks (session 68, ADR‑111):** on staging, send one sandbox payment per configured gateway and check `realtron_webhook_events_total{result="ok"}` rises; send one with a wrong signature and check `invalid_sig`.
 - **New endpoint for the frontend:** `GET /api/v1/audit-events/` (organization owners and admins see their organization's trail).
 
 ## 59. Session-33 change: AI ops console (ADR‑061)

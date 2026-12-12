@@ -6,7 +6,7 @@ MVP criterion 15. Every alert in `ops/prometheus-alerts.yaml` has a `runbook` an
 |---|---|---|
 | No AI provider answers, or replies are slow | [llm-outage.md](llm-outage.md) | `LLMUnavailable`, `LLMProviderFailing`, `AIHighLatency`, `AIRequestsDrop` |
 | WhatsApp token expired or revoked | [whatsapp-token-expiry.md](whatsapp-token-expiry.md) | `WhatsAppTokenInvalid`, `WhatsAppAuthErrors`, `EnquiryNotificationBacklog` |
-| Personal data exposed, lost or changed | [data-incident.md](data-incident.md) | `WebhookSignatureFailures`; usually reported by a person |
+| Personal data exposed, lost or changed | [data-incident.md](data-incident.md) | `WebhookSignatureFailures`, `AuditChainBroken`, `AuditChainUnchecked`, `AuditWriteFailures`; usually reported by a person |
 | The assistant said something harmful or false | [harmful-ai-output.md](harmful-ai-output.md) | `AIGuardrailBlocksSpike`; usually reported by a person |
 | Setting up, approving or rolling back a deploy | [deploy.md](deploy.md) | A failed CI deploy job |
 | Backups, restore drills, restoring production | [backups.md](backups.md) | `BackupMissing`, `BackupFailed`, `RestoreDrillOverdue`, `BackupStatusAbsent` |
@@ -44,6 +44,14 @@ Platform health. Check `GET /health/`, the database and Redis containers, and th
 
 ### highdeallockcancellationrate
 Deal lock is frozen in the MVP (`feature_deal_lock` off). If this fires, someone enabled it: check the `system_config` table.
+
+### paymentwebhookfailed
+A correctly signed payment callback was not applied, so someone may have paid without getting the plan or deal lock. Search the web logs for `webhook` and the gateway's name.
+- **`error`:** our handler failed. Fix the cause; the gateway delivers again and the next delivery is applied. If it has stopped retrying, resend the event from its dashboard.
+- **`unmatched`:** the payment is for an order, deal or organization we cannot find, or a deal that is no longer open. Find the payment in the gateway's dashboard, then start the plan by hand (admin, manual invoice) or refund it. The gateway does not send it again by itself.
+
+### paymentwebhookrejected
+Five or more callbacks in an hour were refused before processing. If payments are not being applied at all, the webhook secret is wrong or missing: compare it with the gateway's dashboard (*Admin → Setup* for plan payments; `STRIPE_DEAL_LOCK_WEBHOOK_SECRET` and the organization's payment settings for deal locks), then resend the refused events from there. If payments work, someone is sending forged calls: see [data-incident.md](data-incident.md).
 
 ### whatsappmessagevolumespike
 More than 100 inbound messages per second. Usually a campaign reply wave or abuse. The webhook drops floods per phone (`WA_RATE_LIMIT_PER_MINUTE`). If it is abuse, stop the assistant for the affected organization (see [harmful-ai-output.md](harmful-ai-output.md), step 1) to protect the AI budget.

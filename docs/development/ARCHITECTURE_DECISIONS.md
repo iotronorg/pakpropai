@@ -1579,3 +1579,16 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Cache down:** reading or writing the marker fails open (logged); behaviour is then what it was before.
 - **Rejected:** a DB table (the DB is what fails in the scenario ADR‑012 covers); Celery's `redelivered` flag (not reliable on the Redis transport); idempotency keys on every outbound send (needs a key per reply part, and Meta's API has none for messages).
 - **Not covered:** the chaos re‑run (QA‑REL‑001) still needs staging; the media workers ack early (a crash there loses the reply, as before).
+
+### ADR‑110 — Audit chain state as two timestamps, with alerts (session 67, KI‑156, KI‑123)
+- **Problem:** web and worker containers run several processes and export merged samples (ADR‑050). An unlabelled gauge exports 0 from every process that never set it, so a 1/0 "ok" value has no correct merge: `min` always reads broken, `max` hides a break, and `mostrecent` still can't tell "broken" from "not checked".
+- **Decision:** `realtron_audit_chain_ok` is replaced (nothing read it) by `realtron_audit_chain_last_ok_timestamp_seconds` and `realtron_audit_chain_last_broken_timestamp_seconds`, merged with `max`; 0 means "not seen". The later one is the state, whichever worker ran the check: the pattern the backup metrics already use (ADR‑071).
+- **Alerts:** `AuditChainBroken` (critical); `AuditChainUnchecked` (warning, no check for about two days; a new installation has a day to run its first); `AuditWriteFailures` (warning). Three‑day windows keep the state across worker restarts, which clear the samples. Runbook: `data-incident.md`, "Audit trail alerts".
+- **Rule for new metrics:** never export a state as a bare 0/1 gauge from app processes, and create labelled series that an `increase() > 0` alert watches at import, so they start at 0.
+
+### ADR‑111 — Provider callbacks: every outcome counted; paid plans applied atomically (session 68, KI‑110, KI‑157)
+- **Counting:** `apps/core/webhooks.py`. `@counted(gateway)` on a webhook's `post` adds exactly one `realtron_webhook_events_total` per request; the view names the outcome with `mark(request, …)` where the status code does not tell it (the older `webhook/safepay/` and `webhook/bsecure/` answer 200 even when they refuse). New results: `unconfigured`, `unmatched`, `error`. Covers the 8 payment and billing webhooks, Onfido, Stripe Identity and Twilio. Not Jumio (its callback is unsigned, and "not ready" answers 503 by design); WhatsApp counts per message, as before.
+- **Meaning change:** `ok` for payments was "deal activated"; it is now "accepted" (a declined payment is also `ok`).
+- **Alerts:** `PaymentWebhookFailed` (critical: `error` or `unmatched`, both only after a valid signature, so strangers can't trigger it); `PaymentWebhookRejected` (warning: five refusals in an hour; a wrong secret never reaches the rate `WebhookSignatureFailures` watches).
+- **Plans (KI‑157):** the idempotency row and the activation share a transaction. Provisioning is queued inside it on purpose: if the broker is down everything rolls back and the gateway's retry repeats it. An unmatched order keeps no row, so a resent event can still match.
+- **No API change:** URLs, status codes and bodies are as before.

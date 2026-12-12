@@ -8,6 +8,7 @@ billing_gateway (SystemConfig):
   manual   → returns None; admin upgrades plan manually via Django admin
 """
 import logging
+import re
 import uuid
 
 from apps.markets.pk import CURRENCY as PK_CURRENCY
@@ -204,14 +205,35 @@ def _store_pending(org, plan: str, order_id: str, gateway: str) -> None:
     cache.set(f'billing:pending:{order_id}', {'org_id': str(org.id), 'plan': plan, 'gateway': gateway}, 3600 * 24)
 
 
-def activate_from_order(order_id: str) -> bool:
-    """Called by Safepay/bSecure billing webhooks on successful payment."""
-    from django.core.cache import cache
-    from apps.billing.stripe_service import StripeService
+_ORDER_ID = re.compile(r'billing-([0-9a-f-]{36})-(basic|professional|enterprise)-[0-9a-f]{8}')
 
-    data = cache.get(f'billing:pending:{order_id}')
-    if not data:
-        logger.warning('activate_from_order: no pending data for order %s', order_id)
+
+def _order_terms(order_id: str) -> dict | None:
+    """
+    What the order pays for. The cached row lasts a day and can be evicted; the id itself, which we made
+    and the gateway returns in a signed callback, names the organization and the plan (KI-157).
+    """
+    from django.core.cache import cache
+    if data := cache.get(f'billing:pending:{order_id}'):
+        return data
+    if m := _ORDER_ID.fullmatch(order_id):
+        logger.warning('activate_from_order: no pending data for order %s, using its id', order_id)
+        return {'org_id': m[1], 'plan': m[2], 'gateway': 'order id'}
+    return None
+
+
+def activate_from_order(order_id: str) -> bool:
+    """Called by Safepay/bSecure billing webhooks on successful payment. False: nothing to activate."""
+    from django.core.cache import cache
+    from django.core.exceptions import ValidationError
+    from apps.billing.stripe_service import StripeService
+    from apps.organizations.models import Organization
+
+    data = _order_terms(order_id)
+    try:
+        if not data or not Organization.objects.filter(pk=data['org_id']).exists():
+            return False
+    except (ValidationError, ValueError):               # not a UUID
         return False
 
     StripeService._activate_plan(

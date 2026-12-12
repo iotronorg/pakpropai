@@ -1054,3 +1054,23 @@
 ### Handoff → session 67
 1. `git status`: session 66 uncommitted on `67a7f5c` (`apps/voice/ai_processor.py`, `apps/compliance/erasure.py`, tests, docs). **Do not commit** unless the owner asks.
 2. No backend task is free of owner inputs; the release plan lists them (workspace `docs/production/PRODUCTION_RELEASE_PLAN.md`, "Owner inputs").
+
+
+## 2026-12-12 — Session 67: KI‑156, KI‑079 (master session 13)
+- **Starting state:** clean; the owner had committed session 66 (`fdf484e` "session 113").
+- **Objective:** low‑priority fixes free of owner inputs (MAD‑015).
+- **Completed:** KI‑156 (found while picking up KI‑123's missing alert: the metric itself always read "broken" in production; ADR‑110); the late `WhatsAppTokenInvalid` alert; KI‑079.
+- **Tests:** TESTING_STATUS session 67. Full suite: **3429 passed, 1 skipped, 0 failed** (518 subtests, 894 s). No API, schema or migration change. **Not committed.**
+
+### Handoff → session 68
+1. `git status`: session 67 uncommitted on `fdf484e` (`apps/core/{metrics,tasks}.py`, `apps/preferences/alerts.py`, `ops/`, tests, docs). **Do not commit** unless the owner asks.
+2. Remaining low items free of inputs: KI‑123 contract phase (old audit readers → `audit-events/`; needs the frontend too), KI‑126 rest (other copies on the listing page; needs the frontend card). KI‑110's uncounted webhook failures (Safepay, bSecure, Stripe).
+
+## 2026-12-12 — Session 68: KI‑110, KI‑157 (master session 13 continued)
+- **Starting state:** session 67 uncommitted on `fdf484e`.
+- **Completed:** KI‑110's webhook part; KI‑157 (High, found while reading the billing webhooks).
+- **Tests:** TESTING_STATUS session 68. Full suite: **3436 passed, 1 skipped, 0 failed** (529 subtests, 876 s). No API, schema or migration change. **Not committed.**
+
+### Handoff → session 69
+1. `git status`: sessions 67–68 uncommitted on `fdf484e`; new files `apps/core/webhooks.py`, `tests/test_ki157_payment_webhooks.py`. **Do not commit** unless the owner asks.
+2. Remaining low items free of inputs: KI‑126 rest (other copies on the listing page) and KI‑123 contract phase (old audit readers); both need the frontend too.

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.errors import ApiError
+from apps.core.webhooks import counted, mark
 
 from . import openapi as API
 
@@ -190,15 +191,17 @@ class StripeWebhookView(APIView):
     authentication_classes = []
     permission_classes      = []
 
+    @counted('stripe')
     def post(self, request):
         payload    = request.body
         sig_header = request.META.get('HTTP_STRIPE_SIGNATURE', '')
 
         try:
-            from .stripe_service import StripeService
+            from .stripe_service import StripeService, WebhookNotConfigured
             event = StripeService.construct_webhook_event(payload, sig_header)
         except Exception as exc:
             logger.warning('Stripe webhook signature verification failed: %s', exc)
+            mark(request, 'unconfigured' if isinstance(exc, WebhookNotConfigured) else 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=400)
 
         # Idempotency guard: skip already-processed events
@@ -208,6 +211,7 @@ class StripeWebhookView(APIView):
                 WebhookEvent.objects.create(gateway='stripe', event_id=event.id)
         except IntegrityError:
             logger.info('Stripe webhook: duplicate event %s — skipping', event.id)
+            mark(request, 'duplicate')
             return Response({'received': True})
 
         event_type = event.type
@@ -307,6 +311,25 @@ class OrgPaymentSettingsView(APIView):
         return Response({'saved': True})
 
 
+def _activate_paid_order(request, gateway: str, order_id: str) -> None:
+    """
+    Start the plan of a paid Safepay / bSecure order, once. KI-157: the "processed" row and the plan are
+    saved together, so when activation fails the gateway's next delivery runs it again (before, the row
+    stayed and the retry was skipped: paid, no plan).
+    """
+    from .gateway import activate_from_order
+    from .models import WebhookEvent
+    with transaction.atomic():
+        _, created = WebhookEvent.objects.get_or_create(gateway=gateway, event_id=order_id)
+        if not created:
+            logger.info('%s billing webhook: duplicate order %s — skipping', gateway, order_id)
+            mark(request, 'duplicate')
+        elif not activate_from_order(order_id):
+            logger.error('%s billing webhook: paid order %s matches no organization or plan', gateway, order_id)
+            mark(request, 'unmatched')
+            transaction.set_rollback(True)              # a later delivery may match
+
+
 @method_decorator(csrf_exempt, name='dispatch')
 @API.webhook
 class SafepayBillingWebhookView(APIView):
@@ -314,6 +337,7 @@ class SafepayBillingWebhookView(APIView):
     authentication_classes = []
     permission_classes      = []
 
+    @counted('safepay')
     def post(self, request):
         import hmac, hashlib
         from apps.config.services import SystemConfigService
@@ -325,13 +349,16 @@ class SafepayBillingWebhookView(APIView):
         sig = request.META.get('HTTP_X_SFPY_SIGNATURE', '')
         if not secret_key:
             logger.warning('Safepay billing webhook: safepay_secret_key not configured; rejecting')
+            mark(request, 'unconfigured')
             return Response({'detail': 'Webhook not configured.'}, status=400)
         if not sig:
             logger.warning('Safepay billing webhook: missing X-SFPY-SIGNATURE header')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Missing signature.'}, status=400)
         expected = hmac.new(secret_key.encode(), payload, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, sig):
             logger.warning('Safepay billing webhook: invalid signature')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=400)
 
         try:
@@ -343,14 +370,7 @@ class SafepayBillingWebhookView(APIView):
             return Response({'detail': 'Bad payload.'}, status=400)
 
         if event == 'payment.success' and order_id and order_id.startswith('billing-'):
-            from .models import WebhookEvent
-            try:
-                WebhookEvent.objects.create(gateway='safepay', event_id=order_id)
-            except IntegrityError:
-                logger.info('Safepay billing webhook: duplicate order %s — skipping', order_id)
-                return Response({'received': True})
-            from .gateway import activate_from_order
-            activate_from_order(order_id)
+            _activate_paid_order(request, 'safepay', order_id)
 
         return Response({'received': True})
 
@@ -362,6 +382,7 @@ class BSecureBillingWebhookView(APIView):
     authentication_classes = []
     permission_classes      = []
 
+    @counted('bsecure')
     def post(self, request):
         import hmac, hashlib
         from apps.config.services import SystemConfigService
@@ -372,13 +393,16 @@ class BSecureBillingWebhookView(APIView):
 
         if not secret_key:
             logger.warning('bSecure billing webhook: bsecure_client_secret not configured; rejecting')
+            mark(request, 'unconfigured')
             return Response({'detail': 'Webhook not configured.'}, status=400)
         if not sig:
             logger.warning('bSecure billing webhook: missing X-bSecure-Signature header')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Missing signature.'}, status=400)
         expected = hmac.new(secret_key.encode(), payload, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, sig):
             logger.warning('bSecure billing webhook: invalid signature')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=400)
 
         try:
@@ -390,14 +414,7 @@ class BSecureBillingWebhookView(APIView):
             return Response({'detail': 'Bad payload.'}, status=400)
 
         if status in ('completed', 'COMPLETED') and order_id and order_id.startswith('billing-'):
-            from .models import WebhookEvent
-            try:
-                WebhookEvent.objects.create(gateway='bsecure', event_id=order_id)
-            except IntegrityError:
-                logger.info('bSecure billing webhook: duplicate order %s — skipping', order_id)
-                return Response({'received': True})
-            from .gateway import activate_from_order
-            activate_from_order(order_id)
+            _activate_paid_order(request, 'bsecure', order_id)
 
         return Response({'received': True})
 

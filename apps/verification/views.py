@@ -18,6 +18,7 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from .serializers import REVIEWABLE_FIELDS, DocumentReviewSerializer, DocumentScanSerializer, VerificationSerializer
 from .services import FraudCheckService, VerificationSignalService
 from .tasks import notify_verification_status_change
+from apps.core.webhooks import counted, mark
 from apps.core.errors import ApiError
 from apps.core.throttles import FraudCheckThrottle, BulkOperationThrottle
 
@@ -870,6 +871,7 @@ class OnfidoWebhookView(APIView):
     authentication_classes = []
 
     @API.provider_callback
+    @counted('onfido')
     def post(self, request):
         raw = request.body
         sig = request.headers.get('X-SHA2-Signature', '')
@@ -884,6 +886,7 @@ class OnfidoWebhookView(APIView):
 
         if not provider.verify_webhook_signature(raw, sig):
             logger.warning('OnfidoWebhookView: invalid signature')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=status.HTTP_400_BAD_REQUEST)
 
         session_id, result = provider.parse_webhook(payload)
@@ -899,6 +902,7 @@ class StripeIdentityWebhookView(APIView):
     authentication_classes = []
 
     @API.provider_callback
+    @counted('stripe_identity')
     def post(self, request):
         import stripe
         from django.conf import settings
@@ -912,6 +916,7 @@ class StripeIdentityWebhookView(APIView):
             event  = stripe.Webhook.construct_event(raw, sig, secret)
         except stripe.error.SignatureVerificationError:
             logger.warning('StripeIdentityWebhookView: invalid signature')
+            mark(request, 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as exc:
             logger.error('StripeIdentityWebhookView: parse error: %s', exc)

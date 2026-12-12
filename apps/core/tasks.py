@@ -33,10 +33,10 @@ def verify_audit_chain() -> dict:
     import logging
 
     from apps.core import audit
-    from apps.core.metrics import audit_chain_ok
+    from apps.core.metrics import audit_chain_last_broken_timestamp, audit_chain_last_ok_timestamp
     log = logging.getLogger('apps.core.audit')
     v = audit.verify()
-    audit_chain_ok.set(1 if v.ok else 0)
+    (audit_chain_last_ok_timestamp if v.ok else audit_chain_last_broken_timestamp).set_to_current_time()
     if v.ok:
         log.info('audit.chain.ok checked=%d head_seq=%s head_hash=%s', v.checked, v.head_seq, v.head_hash)
     else:

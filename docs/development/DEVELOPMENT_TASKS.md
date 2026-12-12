@@ -193,3 +193,7 @@ Priority: P0 (blocker) → P3.
 | KI‑134 | [x] | P2 | Newest first for an empty search | Session 40, ADR‑077, owner decision. `listing_search.narrows()`, `models.listed_at_key()`, index `prop_newest_idx` (0052, concurrent), `sort` in both search responses. 370 → 42 ms. `tests/test_search_empty.py` (8) |
 | KI‑019 | [x] | P2 | Re‑delivered inbound WhatsApp message must not be answered twice (residual of T‑1020) | Session 65, ADR‑109. Answered marker per message id; `apps/whatsapp/inbound_resilience.py`, `tasks.py`; `tests/test_ki019_redelivery_guard.py` (11). Chaos re‑run still needs staging (QA‑REL‑001) |
 | KI‑155 | [x] | P3 | Outbox backlog gauge empty on a freshly booted host | Session 65. `apps/core/slo.py`; `tests/test_slo.py` +1 |
+| KI‑156 | [x] | P2 | Audit chain metric always read "broken"; no alert on it | Session 67, ADR‑110. `apps/core/{metrics,tasks}.py`, `ops/prometheus-alerts.yaml`, runbook; `tests/test_audit_trail.py` +1, 3 promtool cases |
+| KI‑157 | [x] | P1 | Paid Safepay / bSecure plan lost when activation failed or the cached order was gone | Session 68, ADR‑111. `apps/billing/{views,gateway}.py`; `tests/test_ki157_payment_webhooks.py` (7) |
+| KI‑110 | [~] | P3 | Count every provider callback outcome, with alerts | Session 68, ADR‑111. `apps/core/webhooks.py`. Left: web chat time to first token, WhatsApp media processing |
+| KI‑079 | [x] | P3 | Saved‑search alerts announced price increases as new matches | Session 67. `apps/preferences/alerts.py`; `tests/test_preferences.py` +4 |
