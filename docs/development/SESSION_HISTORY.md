@@ -978,3 +978,12 @@
 ### Handoff → session 60
 1. `git status`: session 59 is uncommitted on top of `6652817` ("session 107" = session 58). **Do not commit** unless the owner asks. New: `apps/inventory/openapi.py`, `tests/test_fbg172_org_settings_scope.py`.
 2. Dev: only the Future gaps (003, 019, 029, 031–033) are left. Next master task is frontend FE‑LEG‑002, then UG‑022 (notifications per organization — needs a backend organization filter on `notifications/`).
+
+## 2026-12-11 — Session 60: UG‑022 / FBG‑174, KI‑150, KI‑151 (ADR‑104; master session 6)
+- **Objective:** the organization filter on notifications (frontend session 74).
+- **Completed:** FBG‑174; KI‑150 (failed‑payment webhook always 500) and KI‑151 (Property Analysis reports always failed), both found this session by tracing callers and a static scan of imports. KI‑152 (frozen voice) recorded.
+- **Tests:** new `test_fbg_session60` 13/13 (9 fail on the old code); full suite **3365 passed, 1 skipped, 0 failed** (484 subtests, 963 s); `spectacular --validate --fail-on-warn`, `manage.py check`, `makemigrations --check` clean. No migration. **Not committed.**
+
+### Handoff → session 61
+1. `git status`: session 60 is uncommitted on top of `7914eb9` ("session 108" = session 59). **Do not commit** unless the owner asks. New: `tests/test_fbg_session60.py`.
+2. Owner: GO_LIVE §93. Dev: only the Future gaps (003, 019, 029, 031–033) are left; KI‑149 waits for partner keys.

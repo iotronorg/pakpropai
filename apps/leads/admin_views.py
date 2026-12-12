@@ -260,7 +260,8 @@ class BulkAssignLeadsView(APIView):
             try:
                 from apps.notifications.services import notify_user
                 notify_user(agent.user, title='New Leads Assigned',
-                            message=f'You have been assigned {count} new lead(s). Check your dashboard for details.')
+                            message=f'You have been assigned {count} new lead(s). Check your dashboard for details.',
+                            organization=agent.organization)
             except Exception:
                 logger.warning('bulk-assign notification failed for agent %s', agent.pk)
         return Response({'assigned': count, 'agent_id': agent_id})

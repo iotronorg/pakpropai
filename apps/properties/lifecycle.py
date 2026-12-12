@@ -311,7 +311,7 @@ def remind_expiring(now=None, limit: int = 2000) -> int:
     horizon = now + timedelta(days=settings.LISTING_EXPIRY_REMINDER_DAYS)
     qs = (Property.objects.filter(status=S.PUBLISHED, expires_at__gt=now, expires_at__lte=horizon,
                                   expiry_reminded_at__isnull=True, owner__isnull=False)
-          .select_related('owner').order_by('expires_at')[:limit])
+          .select_related('owner', 'organization').order_by('expires_at')[:limit])
     sent = 0
     for prop in qs:
         # Claim first so a re-run (or a second worker) never reminds twice.
@@ -321,6 +321,6 @@ def remind_expiring(now=None, limit: int = 2000) -> int:
         notify_user(prop.owner, 'Listing expiring soon',
                     f'Your listing {prop.ref_no} "{prop.title[:60]}" expires on '
                     f'{prop.expires_at:%Y-%m-%d}. Renew it to keep it visible.',
-                    event_type='lead_updates')
+                    event_type='lead_updates', organization=prop.organization)
         sent += 1
     return sent

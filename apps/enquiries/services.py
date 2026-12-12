@@ -263,7 +263,9 @@ def _announce(e: Enquiry, to: str, first: bool) -> None:
         whatsapp = to == RESPONDER or e.preferred_channel == Enquiry.Channel.WHATSAPP
         email = to == RESPONDER or e.preferred_channel == Enquiry.Channel.EMAIL
         notify_user(person, title=title, message=f'{title}: {e.subject}. Open RealTron to read and answer.',
-                    send_whatsapp=whatsapp, send_email=email, path=f'/threads/{e.pk}', event=event)
+                    send_whatsapp=whatsapp, send_email=email, path=f'/threads/{e.pk}', event=event,
+                    # UG-022: the consumer reads the answer as themselves, not in a workspace
+                    organization=e.organization if to == RESPONDER else None)
 
 
 def mark_read(e: Enquiry, side: str) -> None:

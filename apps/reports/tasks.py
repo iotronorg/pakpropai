@@ -279,12 +279,30 @@ def _build_content(report) -> dict:
 
 
 def _content_property_analysis(report) -> dict:
-    from apps.audit.services import PropertyAuditEngine
+    """KI-151: the property audit (``AuditEngine``) of the listing. The owner's name is left out: the report
+    may be about a public listing of somebody else."""
+    from apps.audit.services import AuditEngine
     prop = report.property
     if not prop:
         return {'error': 'No property linked to this report.'}
-    engine = PropertyAuditEngine(prop)
-    return engine.run()
+    if prop.purpose != prop.Purpose.SALE:              # the audit reads the price as the property's value
+        return {'error': 'The property analysis covers listings for sale.'}
+    return AuditEngine.run(
+        city=prop.city or '', location=prop.location or '', property_type=prop.property_type,
+        estimated_value=int(prop.price or 0), value_currency=prop.currency,
+        area_sqm=float(prop.size_m2) if prop.size_m2 else None,
+        description=prop.description or '', country=prop.country or '',
+    )
+
+
+def _audit_pdf(report, content: dict) -> bytes:
+    """The property audit's own PDF (its disclaimer and sources included), under the organization's name."""
+    from apps.audit.pdf import OrgBrandContext, generate_audit_pdf_bytes
+    from apps.audit.tasks import _read_logo
+    org = report.organization
+    brand = OrgBrandContext(org_name=org.name, brand_color=org.brand_color or '#1B4F72',
+                            logo_bytes=_read_logo(org), measurement_system=org.measurement_system) if org else None
+    return generate_audit_pdf_bytes(content, brand_context=brand)
 
 
 def _resolve_org_country(report) -> str:
@@ -485,6 +503,8 @@ def _fraud_risk_summary(prop, verification, blacklisted: bool, detail: bool = Tr
 
 def _build_pdf(report, content: dict) -> bytes:
     """Build a simple but professional PDF for any report type."""
+    if report.report_type == 'property_analysis' and 'error' not in content:
+        return _audit_pdf(report, content)
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     from reportlab.lib.units import inch

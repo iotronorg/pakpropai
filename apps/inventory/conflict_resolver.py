@@ -75,7 +75,7 @@ class InventorySyncConflictResolver:
             if not admin:
                 return
             Notification.objects.create(
-                user=admin,
+                user=admin, organization=connection.org,
                 title='Inventory Sync Conflict',
                 message=f'Sync conflict ({resolution_type}): external update blocked by active deal lock on "{prop.title}"',
             )

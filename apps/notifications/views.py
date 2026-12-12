@@ -1,3 +1,5 @@
+import uuid
+
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
@@ -26,17 +28,32 @@ def _serialize(n: Notification) -> dict:
     }
 
 
+def _in_workspace(qs, user, raw):
+    """UG-022: with an organization id, leave out what belongs to the person's *other* workspaces. Rows of no
+    organization, or of one the person isn't an active member of (an enquiry they sent as a buyer, an agency
+    they left), belong to no workspace of theirs and stay in every one, so nothing becomes unreachable."""
+    if raw in (None, ''):
+        return qs
+    try:
+        org_id = uuid.UUID(str(raw))
+    except ValueError:
+        raise serializers.ValidationError({'organization': 'An organization id.'})
+    from apps.organizations.models import OrganizationMembership
+    others = (OrganizationMembership.objects.filter(user=user, is_active=True)
+              .exclude(organization_id=org_id).values_list('organization_id', flat=True))
+    return qs.exclude(organization_id__in=list(others))
+
+
 class NotificationListView(APIView):
-    """GET /notifications/ — authenticated user's own notification inbox."""
+    """GET /notifications/ — authenticated user's own notification inbox. ``?organization=`` leaves out the
+    person's other workspaces (UG-022); the counts follow."""
     permission_classes = [IsAuthenticated]
 
     @API.inbox
     def get(self, request):
-        qs = (
-            Notification.objects
-            .filter(user=request.user)
-            .order_by('-created_at')
-        )
+        mine = _in_workspace(Notification.objects.filter(user=request.user), request.user,
+                             request.query_params.get('organization'))
+        qs = mine.order_by('-created_at')
 
         unread_only = request.query_params.get('unread') == 'true'
         if unread_only:
@@ -49,21 +66,23 @@ class NotificationListView(APIView):
 
         return Response({
             'count':        total,
-            'unread_count': Notification.objects.filter(user=request.user, is_read=False).count(),
+            'unread_count': mine.filter(is_read=False).count(),
             'results':      [_serialize(n) for n in items],
         })
 
 
 class MarkReadView(APIView):
     """POST /notifications/mark-read/ — mark notifications as read.
-    Body: { "ids": ["uuid1", "uuid2"] } or {} to mark all as read.
+    Body: { "ids": ["uuid1", "uuid2"] } or {} to mark all as read; with "organization", all that
+    GET lists for it (UG-022).
     """
     permission_classes = [IsAuthenticated]
 
     @API.mark_read
     def post(self, request):
         ids = request.data.get('ids')
-        qs = Notification.objects.filter(user=request.user, is_read=False)
+        qs = _in_workspace(Notification.objects.filter(user=request.user, is_read=False), request.user,
+                           request.data.get('organization'))
         if ids:
             qs = qs.filter(id__in=ids)
         updated = qs.update(is_read=True)

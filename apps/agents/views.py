@@ -229,6 +229,7 @@ class AgentRegisterView(APIView):
                         f"as a {agent.get_agent_type_display()}. "
                         f"Please review their application in your dashboard."
                     ),
+                    organization=agent.organization,
                 )
 
             admins = User.objects.filter(role=User.Role.ADMIN, is_active=True)

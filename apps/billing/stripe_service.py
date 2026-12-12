@@ -141,15 +141,16 @@ class StripeService:
             # Notify org admin via WhatsApp
             admin = sub.organization.owner
             if admin and getattr(admin, 'phone', ''):
-                from apps.notifications.utils import notify_user
+                from apps.notifications.services import notify_user        # KI-150: never raises
                 notify_user(
                     admin,
                     title='Payment failed',
-                    body=(
+                    message=(
                         f"⚠️ Your RealTron AI subscription payment failed. "
                         f"Please update your payment method to keep your {sub.plan.title()} plan active."
                     ),
-                    event='billing_payment_failed',
+                    event='billing.payment_failed', path=f'/w/{sub.organization_id}/billing',
+                    organization=sub.organization,
                 )
         except OrgSubscription.DoesNotExist:
             pass

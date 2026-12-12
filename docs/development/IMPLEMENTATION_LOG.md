@@ -1063,3 +1063,9 @@
 - `inventory/views.py` + **new** `inventory/openapi.py`: schema for `test/`, `sync/`, `logs/` (unpaginated), `resolve/`; `test/` adds `listings` and no longer returns the exception text; `resolve/` raises 400 `inventory.invalid_resolution`.
 - `compliance/erasure.py`: the own‑customer check applies to every requester except platform admins (KI‑148).
 - **New file:** `tests/test_fbg172_org_settings_scope.py` (18 tests; 11 fail on the old code).
+
+## 2026-12-11 — Session 60: UG‑022 / FBG‑174, KI‑150, KI‑151 (ADR‑104; master tasks FE‑NOT‑ORG, BE‑FIX‑060)
+- `notifications/views.py`: `_in_workspace`; `?organization=` on the list, `organization` on mark‑read. `notifications/openapi.py`: both, plus the row fields the schema left out (`event`, `path`, `entity`, `organization_id`).
+- `organization=` added to staff‑side notifications: `leads/{follow_ups,admin_views}.py`, `agents/views.py`, `verification/tasks.py`, `properties/lifecycle.py`, `enquiries/services.py`, `inventory/conflict_resolver.py`.
+- `billing/stripe_service.py`: KI‑150. `reports/tasks.py`: KI‑151 (`_content_property_analysis`, new `_audit_pdf`).
+- **New file:** `tests/test_fbg_session60.py` (13 tests; 9 fail on the old code).

@@ -170,7 +170,7 @@ def send_reminders(now=None) -> int:
                     continue
                 notify_user(task.assignee.user, title='Task due', message=f'Task due: {label(task)}.',
                             event_type='lead_updates', send_email=True, path=f'/leads/{task.lead_id}/tasks',
-                            event='lead_task.due')
+                            event='lead_task.due', organization=task.organization)
                 sent += 1
         except Exception as exc:
             logger.warning('lead_task.reminder_failed id=%s: %s', task.pk, exc)

@@ -709,3 +709,7 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
   - `agents/available/` answers an empty list to consumers and to freelancers without an organization.
   - Organization staff and agents no longer see a person's WhatsApp chats with other organizations' numbers in the inbox or the session endpoints.
 
+## 93. Session-60 changes: UG‑022, KI‑150, KI‑151 (ADR‑104)
+- No migration and no setting.
+- [ ] Stripe dashboard (test mode): send `invoice.payment_failed` and check the webhook answers 200 and the owner is notified. Check the endpoint was not disabled by earlier failures.
+- **Behaviour change:** Property Analysis reports now complete (they always failed before).

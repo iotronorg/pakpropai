@@ -328,3 +328,8 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - CI workflow changes were validated as YAML and the health script locally; the workflow has not been run on GitHub Actions.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
+
+## Session 60 (2026-12-11)
+- Full suite: **3365 passed, 1 skipped, 0 failed** (484 subtests, 963 s). New `test_fbg_session60` (13; 9 fail on the old code).
+- `spectacular --validate --fail-on-warn`, `manage.py check`, `makemigrations --check`: clean.
+- The report tests run the real task and PDF and replace only the Cloudinary upload; the Stripe test replaces only signature verification. No live provider was used.

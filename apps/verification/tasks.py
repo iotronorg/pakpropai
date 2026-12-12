@@ -57,7 +57,8 @@ def notify_verification_status_change(verification_id: str):
 
     for user in recipients:
         try:
-            notify_user(user, title=title, message=message, event_type='report_ready')
+            notify_user(user, title=title, message=message, event_type='report_ready',
+                        organization=prop.organization)
         except Exception as exc:
             logger.warning(
                 f"notify_verification_status_change: failed to notify user {user.pk}: {exc}"
