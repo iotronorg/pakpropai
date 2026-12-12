@@ -105,7 +105,7 @@ jobs:
             docker/docker-compose.prod.yml "$SSH_USER@$SSH_HOST:$DEPLOY_DIR/docker/"
           # T-6010: backups and restore drills run on the server from a timer (docs/runbooks/backups.md).
           scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            scripts/ops/common.sh scripts/ops/backup.sh scripts/ops/restore_drill.sh scripts/ops/upload_s3.sh \
+            scripts/ops/common.sh scripts/ops/backup.sh scripts/ops/restore_drill.sh scripts/ops/upload_s3.sh scripts/ops/upload_cloudinary.sh \
             ops/s3-lifecycle.json "$SSH_USER@$SSH_HOST:$DEPLOY_DIR/ops/"
           $SSH "$SSH_USER@$SSH_HOST" "mkdir -p '$DEPLOY_DIR/ops/systemd'"
           scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \

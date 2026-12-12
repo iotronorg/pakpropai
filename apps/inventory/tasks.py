@@ -9,9 +9,19 @@ logger = logging.getLogger(__name__)
 
 _RETRY_DELAYS = [60, 120, 240, 480, 960]
 
+# Shown to the organization in `error_detail`; the exception text can hold a URL with the key in it.
+_UNEXPECTED_SYNC_ERROR = 'The sync failed unexpectedly. Try again later.'
+
+
+def _mark_sync_error(connection, detail: str) -> None:
+    connection.sync_status = 'error'
+    connection.error_detail = detail[:500]
+    connection.save(update_fields=['sync_status', 'error_detail'])
+
 
 @shared_task(bind=True, autoretry_for=(Exception,), max_retries=5, default_retry_delay=60)
 def sync_external_platform(self, connection_id: str):
+    from apps.inventory.adapters.base import PortalError
     from apps.inventory.models import ExternalPlatformConnection
     from apps.inventory.sync_engine import InventorySyncOrchestrator
 
@@ -34,13 +44,19 @@ def sync_external_platform(self, connection_id: str):
             'sync_external_platform: %s synced=%d skipped=%d failed=%d',
             connection.platform, result.synced, result.skipped, result.failed,
         )
+    except PortalError as exc:
+        # A refused key or a wrong address fails the same way every time: say so now (KI-149).
+        if not exc.retryable or self.request.retries >= self.max_retries:
+            _mark_sync_error(connection, str(exc))
+            logger.warning('sync_external_platform: %s for %s', exc.code, connection_id)
+            return
+        countdown = _RETRY_DELAYS[min(self.request.retries, len(_RETRY_DELAYS) - 1)]
+        raise self.retry(exc=exc, countdown=countdown)
     except Exception as exc:
         countdown = _RETRY_DELAYS[min(self.request.retries, len(_RETRY_DELAYS) - 1)]
         if self.request.retries >= self.max_retries:
-            connection.sync_status = 'error'
-            connection.error_detail = str(exc)[:500]
-            connection.save(update_fields=['sync_status', 'error_detail'])
-            logger.error('sync_external_platform: final failure for %s: %s', connection_id, exc)
+            _mark_sync_error(connection, _UNEXPECTED_SYNC_ERROR)
+            logger.error('sync_external_platform: final failure for %s: %s', connection_id, type(exc).__name__)
             return
         raise self.retry(exc=exc, countdown=countdown)
 

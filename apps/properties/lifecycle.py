@@ -77,8 +77,7 @@ class PublishBlocked(TransitionError):
 
 def is_staff(user) -> bool:
     """
-    Platform staff for listings: super and ops admins (FBG-109, matrix §5.2), and admin accounts with
-    no platform role yet (legacy full admins, KI-144). Billing, AI, support and compliance admins are
+    Platform staff for listings: super and ops admins (FBG-109, matrix §5.2). Billing, AI, support and compliance admins are
     not listing staff; compliance admins moderate through the moderation queue (``can_moderate``).
     """
     if not (user and getattr(user, 'is_authenticated', False)):

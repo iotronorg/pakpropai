@@ -35,7 +35,7 @@ class ParseTest(TestCase):
 class ReviewTest(TestCase):
     def setUp(self):
         self.staff = make_client()
-        self.staff.role = 'admin'
+        self.staff.role, self.staff.platform_role = 'admin', 'super_admin'
         self.staff.save()
         self.api = APIClient()
         self.api.force_authenticate(self.staff)

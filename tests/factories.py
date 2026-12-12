@@ -41,6 +41,10 @@ def enable_feature(key: str, value: str = 'true'):
 def make_user(phone=None, role='client', **kwargs):
     if phone is None:
         phone = f'+9230099{_seq():05d}'
+    if role == 'admin':
+        # Every admin account has a platform role since SEC-ADM-001 (migration users 0018); a test that
+        # needs a role-less one passes platform_role=None.
+        kwargs.setdefault('platform_role', 'super_admin')
     return User.objects.create_user(phone=phone, password='pw', role=role, **kwargs)
 
 

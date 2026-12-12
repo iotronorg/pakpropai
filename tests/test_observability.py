@@ -34,7 +34,7 @@ def _uniq_phone():
 
 
 def _make_admin():
-    return User.objects.create_user(phone=_uniq_phone(), password="pass", role="admin")
+    return User.objects.create_user(phone=_uniq_phone(), password="pass", role="admin", platform_role="super_admin")
 
 
 def _make_non_admin():

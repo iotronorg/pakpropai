@@ -1080,3 +1080,17 @@
 - `apps/agents/views.py`: console approve/reject call it (permissions, responses unchanged; rejection now also closes the membership).
 - `apps/organizations/views.py`: `OrgApplicationListView`, `OrgApplicationApproveView`, `OrgApplicationRejectView` (row lock, coded errors); members list excludes `unapproved_q`. `urls.py`: three routes. `apps/agents/serializers.py`: `OrgApplication*` serializers.
 - **New test file:** `tests/test_fbg175_agent_applications.py` (11).
+
+## 2026-12-12 — Session 63: KI‑149 portal errors (ADR‑106, FBG‑176; master task INV‑ERR‑001)
+- `apps/inventory/adapters/base.py`: `PortalError` (reason, code, retryable), `fetch_json`, `listings_in`; the base docstring no longer asks adapters to fail open.
+- `adapters/{zameen,bayut,rightmove,generic_rest}.py`: `poll_listings` through `fetch_json` + `listings_in`; no try/except.
+- `sync_engine.py`: poll failures propagate. `tasks.py`: `PortalError` → `error` at once unless retryable; unexpected failures store a fixed sentence; logs carry the exception type only.
+- `views.py`: `test/` answers `code` with `error`; `openapi.py`: optional `code` enum, descriptions.
+- **New test file:** `tests/test_ki149_portal_errors.py` (19, 25 subtests).
+
+## 2026-12-12 — Session 64: SEC‑ADM‑001 (ADR‑107), Cloudinary backups (ADR‑108)
+- **New:** `apps/users/migrations/0018_role_less_admins_super_admin.py` (data; audit rows).
+- `apps/core/permissions.py`: fallback removed from `platform_roles`, `is_platform_role`. `apps/notifications/services.py`: `platform_admins` without role‑less accounts. Docstrings in `properties/lifecycle.py`, `users/views.py`.
+- `tests/factories.py`: `make_user(role='admin')` defaults `platform_role='super_admin'`. Tests that built admins by hand set the role (`test_document_review`, `test_form_masking`, `test_observability`); `test_lead_merge`: a role‑less admin is now refused.
+- **New:** `scripts/ops/upload_cloudinary.sh`; `.github/workflows/deploy.yml` copies it; `docs/runbooks/backups.md` step 4b; GO_LIVE_CHECKLIST backup step.
+- **New test files:** `tests/test_sec_adm_001_role_less_admins.py` (5), `tests/test_backup_upload_cloudinary.py` (8, 3 subtests).

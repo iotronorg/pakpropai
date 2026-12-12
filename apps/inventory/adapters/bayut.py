@@ -2,7 +2,7 @@ import logging
 
 import requests
 
-from apps.inventory.adapters.base import ExternalPlatformAdapter
+from apps.inventory.adapters.base import ExternalPlatformAdapter, fetch_json, listings_in
 
 logger = logging.getLogger(__name__)
 
@@ -20,19 +20,13 @@ _BASE_URL = 'https://api.bayut.com/v2'
 class BayutAdapter(ExternalPlatformAdapter):
 
     def poll_listings(self, limit: int = 100) -> list:
-        try:
-            base = self.config.base_url or _BASE_URL
-            resp = requests.get(
-                f'{base}/listings',
-                headers={'Authorization': f'Bearer {self.config.api_key}'},
-                params={'pageSize': limit},
-                timeout=15,
-            )
-            resp.raise_for_status()
-            return resp.json().get('data', [])
-        except Exception as exc:
-            logger.warning('BayutAdapter.poll_listings failed: %s', exc)
-            return []
+        base = self.config.base_url or _BASE_URL
+        data = fetch_json(
+            f'{base}/listings', platform='bayut',
+            headers={'Authorization': f'Bearer {self.config.api_key}'},
+            params={'pageSize': limit},
+        )
+        return listings_in(data, 'data')
 
     def map_listing(self, raw: dict) -> dict:
         defaults = _DEFAULT_FIELD_MAP

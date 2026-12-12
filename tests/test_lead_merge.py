@@ -46,10 +46,11 @@ class LeadMergeTest(LeadMergeBase):
         e = AuditEvent.objects.get(action='lead.merged')
         self.assertEqual((e.target_id, e.organization_id, e.meta['secondary_id']), (str(self.keep.pk), str(self.org.pk), str(self.dup.pk)))
 
-    def test_super_and_legacy_admins_may_merge(self):
-        self.assertEqual(self.merge(admin('super_admin'), self.keep, self.dup).status_code, 200)
+    def test_super_admins_may_merge_role_less_admins_may_not(self):
+        # SEC-ADM-001: an admin account with no platform role is no longer a legacy full admin.
         other = make_lead(self.person, self.org)
-        self.assertEqual(self.merge(admin(None), self.keep, other).status_code, 200)
+        self.assertEqual(self.merge(admin(None), self.keep, other).status_code, 403)
+        self.assertEqual(self.merge(admin('super_admin'), self.keep, self.dup).status_code, 200)
 
     def test_other_platform_roles_are_refused(self):
         for role in ('support_admin', 'billing_admin', 'compliance_admin', 'ai_admin'):

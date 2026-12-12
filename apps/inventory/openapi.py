@@ -13,15 +13,22 @@ test = extend_schema(
     responses={200: inline_serializer('ConnectionTestResult', {
         'status': s.ChoiceField(choices=['connected', 'error']),
         'detail': s.CharField(help_text='English summary'),
+        'code': s.ChoiceField(
+            required=False,
+            choices=['inventory.portal_auth', 'inventory.portal_not_found', 'inventory.portal_rejected',
+                     'inventory.portal_unreachable', 'inventory.portal_bad_response'],
+            help_text='With `error` only: why the platform could not be read (KI-149)'),
         'listings': s.IntegerField(required=False, help_text='Listings the platform returned (at most 1)')}),
         404: ERROR},
-    description='Asks the platform for one listing with the stored credentials. A platform that refuses or '
-                'cannot be reached usually answers `connected` with `listings` 0.')
+    description='Asks the platform for one listing with the stored credentials. `connected` with `listings` 0 '
+                'means the platform accepted the key and has no listings; a refused key, a wrong address, '
+                'an unreachable platform or a body that is not a feed answer `error` with a `code`.')
 sync = extend_schema(
     request=None,
     responses={202: inline_serializer('ConnectionSyncQueued', {'detail': s.CharField()}), 404: ERROR},
     description='Queues a sync; `sync_status` becomes `syncing` until it finishes (`idle`) or fails (`error`, '
-                'with `error_detail`).')
+                'with `error_detail`: a fixed English sentence). A refused key or wrong address fails at once; '
+                'an unreachable platform is retried for about 30 minutes first.')
 
 
 def logs(view_method):

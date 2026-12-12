@@ -27,10 +27,14 @@ No plaintext dump is written to disk at any point. The files contain personal da
    BACKUP_PASSPHRASE_FILE=/etc/realtron/backup-passphrase
    BACKUP_DIR=/var/backups/realtron
    BACKUP_KEEP_DAYS=14
-   # Off-host copy (owner decision 2026-11-30: an S3-compatible bucket; KI-127). See step 4a.
-   BACKUP_UPLOAD_CMD='"/srv/realtron/ops/upload_s3.sh" "$1"'
-   BACKUP_S3_BUCKET=<bucket>
-   BACKUP_S3_CREDENTIALS_FILE=/srv/realtron/backup-s3.credentials
+   # Off-host copy (KI-127). Owner decision 2026-12-12: Cloudinary (step 4b). The S3 option (step 4a) stays.
+   BACKUP_UPLOAD_CMD='"/srv/realtron/ops/upload_cloudinary.sh" "$1"'
+   BACKUP_CLOUDINARY_CREDENTIALS_FILE=/srv/realtron/backup-cloudinary.credentials
+   # BACKUP_CLOUDINARY_PREFIX=production              # default: the host name
+   # --- or, for an S3-compatible bucket (step 4a):
+   # BACKUP_UPLOAD_CMD='"/srv/realtron/ops/upload_s3.sh" "$1"'
+   # BACKUP_S3_BUCKET=<bucket>
+   # BACKUP_S3_CREDENTIALS_FILE=/srv/realtron/backup-s3.credentials
    # BACKUP_S3_ENDPOINT=https://<provider endpoint>   # B2, R2, Wasabi, MinIO; leave unset for AWS S3
    # BACKUP_S3_PREFIX=production                      # default: the host name
    ```
@@ -48,6 +52,20 @@ No plaintext dump is written to disk at any point. The files contain personal da
    4. Test it: `sudo systemctl start realtron-backup.service`, then check that the record says `uploaded` and that `daily/<prefix>/` holds the dump and its `.sha256`.
 
    `ops/upload_s3.sh` runs the aws CLI from the pinned image `amazon/aws-cli:2.22.35` (nothing is installed on the host). After each copy it checks the object's size, and it never deletes anything. Verified on 2026‑11‑30 against an S3 API (s3mock): the daily and monthly copies were byte-identical and the lifecycle rules were accepted.
+4b. **Cloudinary (owner decision 2026‑12‑12):**
+   1. **Check the plan's file size limit first.** Cloudinary caps the size of one raw file by plan (the free plan's cap is small; paid plans allow more; the console's "Account" page shows yours). Run one backup and compare the `.dump.gpg` size with the cap, and leave room for growth: a dump above the cap is refused (`Cloudinary refused …: File size too large`) and the run fails, so `BackupFailed` fires.
+   2. Prefer a Cloudinary account (or product environment) used for backups only, not the one that serves listing photos: the backup key then can't touch media, and the media key can't read backups. Create an API key for it (Settings → API Keys). Write the credentials file on each server, mode 600:
+      ```sh
+      install -m 600 /dev/null /srv/realtron/backup-cloudinary.credentials
+      printf 'CLOUDINARY_URL=cloudinary://%s:%s@%s\n' '<api key>' '<api secret>' '<cloud name>' \
+        > /srv/realtron/backup-cloudinary.credentials
+      ```
+   3. What the script does: each file goes up as a **private ("authenticated") raw file**, `realtron-backups/daily/<prefix>/<file>`, plus `realtron-backups/monthly/<prefix>/<file>` on the 1st; in signed pieces (20 MB, `BACKUP_CLOUDINARY_CHUNK_MB`); then the size Cloudinary reports must equal the file's. The API secret is never on a command line or in the log. The files are gpg‑encrypted before they leave the server, so Cloudinary never holds readable data.
+   4. **Retention is by hand.** Cloudinary has no lifecycle rules and the script never deletes. Once a month, in the Media Library, delete `daily/` files older than 35 days and `monthly/` files older than 400 days (the same rule as the S3 option). Unremoved files count against the plan's storage.
+   5. **Getting a copy back** (server lost, or a drill elsewhere): `ops/upload_cloudinary.sh --download realtron-backups/daily/<prefix>/<file> /tmp/<file>` and the same for its `.sha256`, then `ops/restore_drill.sh /tmp/<file>`; the Media Library's download button works too.
+   6. Test it: `sudo systemctl start realtron-backup.service`; the record says `uploaded` and the log says `verified` twice (dump and `.sha256`).
+
+   `ops/upload_cloudinary.sh` needs only `curl` and `sha1sum` on the host. Tested on 2026‑12‑12 against a fake `curl` (pieces, signature, size check, monthly copy, download, refusals); **not yet run against a real Cloudinary account** (no credentials).
 5. **Timers:** the deploy copies the units to `<DEPLOY_DIR>/ops/systemd/`. Edit `User=` and the `/srv/realtron` paths if yours differ, then:
    ```sh
    sudo cp <DEPLOY_DIR>/ops/systemd/realtron-*.{service,timer} /etc/systemd/system/

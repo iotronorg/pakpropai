@@ -63,7 +63,7 @@ class FormTest(Base):
         self.assertNotIn(PHONE, str(r.data.get('description', '')))
 
     def test_admin_creates_an_organization_with_its_contact(self):
-        self.buyer.role = 'admin'
+        self.buyer.role, self.buyer.platform_role = 'admin', 'super_admin'
         self.buyer.save()
         for fmt in ('multipart', 'json'):
             r = self.api(self.buyer).post('/api/v1/organizations/', {'name': f'New {fmt}', 'phone': PHONE}, format=fmt)

@@ -1008,3 +1008,25 @@
 ### Handoff → session 63
 1. `git status`: sessions 61 and 62 uncommitted on `087a76a`. **Do not commit** unless the owner asks. New: `apps/agents/applications.py`, `tests/test_fbg175_agent_applications.py`.
 2. No backend task is free of owner inputs: Future gaps; KI‑149 (partner keys); SEC‑ADM‑001 (platform roles).
+
+## 2026-12-12 — Session 63: KI‑149 portal adapters report errors (ADR‑106, FBG‑176; master session 9)
+- **Starting state:** clean; the owner had committed sessions 61–62 (`301e141` "session 110").
+- **Objective:** the only open defect with a known fix that needs no owner input. KI‑149 had been parked as "needs partner keys": the fix can be built and tested against faked responses; only the live check needs keys.
+- **Completed:** adapters raise `PortalError`; `test/` reports a coded error; a sync with a bad key ends `error`. **Found and fixed while there:** the API key (in the URL for Zameen and Rightmove) reached logs and, after the last retry, `error_detail`.
+- **Tests:** TESTING_STATUS session 63. No migration. **Not committed.**
+
+### Handoff → session 64
+1. `git status`: session 63 uncommitted on `301e141`. **Do not commit** unless the owner asks. New: `tests/test_ki149_portal_errors.py`.
+2. When partner keys arrive (INT‑PRV‑001): test each portal live and check its real status codes and body keys against ADR‑106.
+3. No other backend task is free of owner inputs: Future gaps; SEC‑ADM‑001 (platform roles); KI‑152 (frozen voice, fix before unfreezing).
+
+## 2026-12-12 — Session 64: SEC‑ADM‑001; Cloudinary backups (ADR‑107, ADR‑108; master session 10)
+- **Owner answers (2026‑12‑12):** both apps in Docker, deployed by the owner; a migration gives role‑less admins `super_admin`, then the fallback goes; no provider credentials yet; off‑host backups to Cloudinary.
+- **Completed:** SEC‑ADM‑001 / KI‑144 (migration, fallback removed in all three places); Cloudinary upload script for KI‑127.
+- **Found by the suite:** 68 tests made role‑less admins and leaned on the fallback; fixed by the factory default (matches the data after the migration) and four hand‑made admins.
+- **Tests:** TESTING_STATUS session 64. **Not committed.**
+
+### Handoff → session 65
+1. `git status`: sessions 63–64 uncommitted on `301e141`. **Do not commit** unless the owner asks.
+2. KI‑127 closes when a production record says `uploaded` (owner: Cloudinary backups key; check the plan's raw file size limit against the dump).
+3. No other backend task is free of owner inputs.

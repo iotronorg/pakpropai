@@ -329,6 +329,21 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
 
+## Session 64 (2026-12-12) — SEC‑ADM‑001, Cloudinary backups
+- First full run with the fallback removed: **68 failed**, 3328 passed: tests that made role‑less admins (factory `make_user(role='admin')` and four hand‑made ones). After the factory default and those four: the 26 files **357 passed**.
+- New `test_sec_adm_001_role_less_admins` **5/5**; with the old `permissions.py`/`notifications/services.py` put back, the 3 behaviour tests **fail** (the 2 migration tests pass either way).
+- New `test_backup_upload_cloudinary` **8/8** (fake `curl`: signature checked against SHA‑1, pieces with one upload id, size check, monthly copy, refusals, settings, `--download`); with `test_backup_upload_s3` and `test_backups`: 33 passed. `shellcheck` (koalaman/shellcheck:stable): no findings.
+- Full suite: **3408 passed, 1 skipped, 0 failed** (512 subtests, 924 s).
+- `migrate`, `migrate users 0017` (0018 unapplied), `migrate users` (re‑applied): OK. `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean.
+- Not run: a real Cloudinary account (no credentials).
+
+## Session 63 (2026-12-12) — KI‑149 (FBG‑176)
+- New `test_ki149_portal_errors` **19/19** (25 subtests): status → reason mapping, network errors, non‑JSON and wrong shapes, each adapter raises on 401 and still returns listings, `test/` codes per reason, sync task (refused key → `error` at once; unreachable → retry, then `error`; unexpected error text not stored; good sync clears an old error), no key in any message or log line. On the committed code the file fails at import (`PortalError` does not exist).
+- Inventory suites with it (`test_inventory_sync`, `test_fbg172_org_settings_scope`, `test_webhook_pipeline`, `test_inventory_collision`): first run 1 failed (a test expected `RETRY` state; test settings re‑raise `Retry` — test corrected), then all passed.
+- Full suite: **3395 passed, 1 skipped, 0 failed** (509 subtests, 918 s).
+- `spectacular --validate --fail-on-warn` (additive: optional `code` on `ConnectionTestResult`; frontend snapshot updated to it), `manage.py check`, `makemigrations --check`: clean.
+- Not run: any real partner API (no keys).
+
 ## Session 62 (2026-12-12) — FBG‑175, KI‑154
 - New `test_fbg175_agent_applications` **11/11**; on the committed code **9 of the first 10 fail** (the 10th guards the console approval).
 - First full run: **6 failed**, 3369 passed. Three schema tests and the release check ran while a dotted‑path `extend_schema` annotation was still in place (fixed: real serializer classes). Two permission‑matrix tests were real: the first version treated every `pending` agent as an applicant and hid working agents (active accounts, left at the default status by seeds/factories) from the member list. Fixed (applicant = pending with a locked account) and pinned by a new test.

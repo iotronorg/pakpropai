@@ -2,7 +2,7 @@ import logging
 
 import requests
 
-from apps.inventory.adapters.base import ExternalPlatformAdapter
+from apps.inventory.adapters.base import ExternalPlatformAdapter, fetch_json, listings_in
 
 logger = logging.getLogger(__name__)
 
@@ -20,21 +20,15 @@ _BASE_URL = 'https://api.rightmove.co.uk/api'
 class RightmoveAdapter(ExternalPlatformAdapter):
 
     def poll_listings(self, limit: int = 100) -> list:
-        try:
-            base = self.config.base_url or _BASE_URL
-            resp = requests.get(
-                f'{base}/buy/search',
-                params={
-                    'apiApplication': self.config.api_key,
-                    'numberOfPropertiesRequested': limit,
-                },
-                timeout=15,
-            )
-            resp.raise_for_status()
-            return resp.json().get('properties', [])
-        except Exception as exc:
-            logger.warning('RightmoveAdapter.poll_listings failed: %s', exc)
-            return []
+        base = self.config.base_url or _BASE_URL
+        data = fetch_json(
+            f'{base}/buy/search', platform='rightmove',
+            params={
+                'apiApplication': self.config.api_key,
+                'numberOfPropertiesRequested': limit,
+            },
+        )
+        return listings_in(data, 'properties')
 
     def map_listing(self, raw: dict) -> dict:
         defaults = _DEFAULT_FIELD_MAP

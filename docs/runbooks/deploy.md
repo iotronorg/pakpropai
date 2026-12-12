@@ -33,6 +33,7 @@ On each server `remote_deploy.sh` pulls the images, starts the database and Redi
    }
    ```
    With Caddy: `handle /ws/* { reverse_proxy 127.0.0.1:8001 }` and `handle { reverse_proxy 127.0.0.1:8000 }` (Caddy passes the WebSocket upgrade and flushes streams by itself).
+   **The web app on the same server** (owner decision 2026‑12‑12: both apps in Docker, deployed by the owner): its container listens on 127.0.0.1:3000 for `app.<domain>`; see the web app's README, "Docker on your server", for its compose file and one Caddy file serving both hosts. Set `FRONTEND_URL=https://app.<domain>` and `AUTH_COOKIE_DOMAIN=.<domain>` here.
 2. A deploy user in the `docker` group, with an SSH key used for nothing else (`ssh-keygen -t ed25519 -f realtron-deploy`).
 3. A directory, e.g. `/srv/realtron`, holding the `.env` built from `.env.example` with production values. CI never copies `.env`. Include `localhost` in `ALLOWED_HOSTS`: the health probe inside the container uses it.
 4. Set a fixed `FIELD_HASH_KEY` (checklist §53).

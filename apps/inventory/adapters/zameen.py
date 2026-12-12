@@ -2,7 +2,7 @@ import logging
 
 import requests
 
-from apps.inventory.adapters.base import ExternalPlatformAdapter
+from apps.inventory.adapters.base import ExternalPlatformAdapter, fetch_json, listings_in
 
 logger = logging.getLogger(__name__)
 
@@ -20,18 +20,12 @@ _BASE_URL = 'https://api.zameen.com/v1'
 class ZameenAdapter(ExternalPlatformAdapter):
 
     def poll_listings(self, limit: int = 100) -> list:
-        try:
-            base = self.config.base_url or _BASE_URL
-            resp = requests.get(
-                f'{base}/properties',
-                params={'api_key': self.config.api_key, 'limit': limit},
-                timeout=15,
-            )
-            resp.raise_for_status()
-            return resp.json().get('results', [])
-        except Exception as exc:
-            logger.warning('ZameenAdapter.poll_listings failed: %s', exc)
-            return []
+        base = self.config.base_url or _BASE_URL
+        data = fetch_json(
+            f'{base}/properties', platform='zameen',
+            params={'api_key': self.config.api_key, 'limit': limit},
+        )
+        return listings_in(data, 'results')
 
     def map_listing(self, raw: dict) -> dict:
         defaults = _DEFAULT_FIELD_MAP

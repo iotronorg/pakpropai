@@ -2,7 +2,7 @@ import logging
 
 import requests
 
-from apps.inventory.adapters.base import ExternalPlatformAdapter
+from apps.inventory.adapters.base import ExternalPlatformAdapter, fetch_json, listings_in
 
 logger = logging.getLogger(__name__)
 
@@ -14,21 +14,12 @@ class GenericRestAdapter(ExternalPlatformAdapter):
     """
 
     def poll_listings(self, limit: int = 100) -> list:
-        try:
-            resp = requests.get(
-                f'{self.config.base_url}/listings',
-                headers={'Authorization': f'Bearer {self.config.api_key}'},
-                params={'limit': limit},
-                timeout=15,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            if isinstance(data, list):
-                return data
-            return data.get('results', data.get('data', data.get('items', [])))
-        except Exception as exc:
-            logger.warning('GenericRestAdapter.poll_listings failed: %s', exc)
-            return []
+        data = fetch_json(
+            f'{self.config.base_url}/listings', platform=self.config.platform or 'custom',
+            headers={'Authorization': f'Bearer {self.config.api_key}'},
+            params={'limit': limit},
+        )
+        return listings_in(data, 'results', 'data', 'items')
 
     def map_listing(self, raw: dict) -> dict:
         if not self.config.field_mappings:

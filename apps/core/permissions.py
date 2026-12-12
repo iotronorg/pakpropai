@@ -247,8 +247,9 @@ class IsSupportAdmin(BasePermission):
 def platform_roles(*roles: str, name: str = 'PlatformRoles'):
     """
     FBG-038 (role matrix §4.3): a platform admin whose ``platform_role`` is ``super_admin`` or one
-    of ``roles``. An admin account with **no** platform role is a legacy full admin and still
-    passes (assign roles to those accounts, then this fallback can go: owner follow-up).
+    of ``roles``. An admin account with no platform role passes nothing (SEC-ADM-001, KI-144: the
+    legacy full-admin fallback was removed after migration ``users 0018`` gave those accounts
+    ``super_admin``).
     """
     allowed = frozenset(('super_admin',) + roles)
 
@@ -257,8 +258,7 @@ def platform_roles(*roles: str, name: str = 'PlatformRoles'):
             user = request.user
             if not (user and user.is_authenticated and user.role == 'admin'):
                 return False
-            role = getattr(user, 'platform_role', None)
-            return role is None or role in allowed
+            return getattr(user, 'platform_role', None) in allowed
     _Roles.__name__ = _Roles.__qualname__ = name
     return _Roles
 
@@ -286,8 +286,7 @@ def is_platform_role(user, *roles: str) -> bool:
     """Same rule as :func:`platform_roles`, for checks inside a view or service."""
     if not (user and getattr(user, 'is_authenticated', False) and user.role == 'admin'):
         return False
-    role = getattr(user, 'platform_role', None)
-    return role is None or role in ('super_admin',) + roles
+    return getattr(user, 'platform_role', None) in ('super_admin',) + roles
 
 
 # ── Org-level membership permissions ─────────────────────────────────────────

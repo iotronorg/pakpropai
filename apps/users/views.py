@@ -375,7 +375,7 @@ class UserListView(APIView):
 
 def _is_super(user) -> bool:
     from apps.core.permissions import is_platform_role
-    return is_platform_role(user)                     # super admin (or a legacy admin with no platform role yet)
+    return is_platform_role(user)                     # super admin only (no role-less fallback: SEC-ADM-001)
 
 
 def _as_bool(value) -> bool:

@@ -115,13 +115,11 @@ ALERT_LIMIT = 25
 
 
 def platform_admins(*roles: str):
-    """Active platform admins whose ``platform_role`` is ``super_admin`` or one of ``roles``. An admin account
-    with no platform role is a legacy full admin and is included (as ``core.permissions.platform_roles``)."""
+    """Active platform admins whose ``platform_role`` is ``super_admin`` or one of ``roles`` (the
+    ``core.permissions.platform_roles`` rule; no role-less fallback since SEC-ADM-001)."""
     from django.contrib.auth import get_user_model
-    from django.db.models import Q
-    return (get_user_model().objects.filter(role='admin', is_active=True)
-            .filter(Q(platform_role__in=('super_admin',) + roles) | Q(platform_role__isnull=True)
-                    | Q(platform_role=''))
+    return (get_user_model().objects.filter(role='admin', is_active=True,
+                                            platform_role__in=('super_admin',) + roles)
             .order_by('pk'))
 
 

@@ -51,13 +51,9 @@ class InventorySyncOrchestrator:
         result = SyncResult(platform=connection.platform)
         adapter = _adapter_for(connection)
 
-        try:
-            raw_listings = adapter.poll_listings()
-        except Exception as exc:
-            logger.error('InventorySyncOrchestrator.run_sync: poll failed for %s: %s', connection.id, exc)
-            result.failed += 1
-            result.errors.append(str(exc))
-            return result
+        # A failed poll is not caught here: the task records it on the connection (KI-149). Before,
+        # it came back as an ordinary result and the connection ended `idle`.
+        raw_listings = adapter.poll_listings()
 
         for raw in raw_listings:
             try:

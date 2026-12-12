@@ -123,15 +123,21 @@ class ExternalPlatformConnectionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='test')
     def test_connection(self, request, pk=None):
         connection = self.get_object()
+        from apps.inventory.adapters.base import PortalError
         from apps.inventory.sync_engine import _adapter_for
         try:
             adapter = _adapter_for(connection)
             listings = adapter.poll_listings(limit=1)
             return Response({'status': 'connected', 'detail': f'Got {len(listings)} listing(s)',
                              'listings': len(listings)})
+        except PortalError as exc:
+            # KI-149: the reason, never the URL or exception text (some portals take the key in the URL).
+            return Response({'status': 'error', 'code': exc.code, 'detail': str(exc)},
+                            status=status.HTTP_200_OK)
         except Exception as exc:
-            logger.warning('inventory test failed for %s: %s', connection.pk, exc)
-            return Response({'status': 'error', 'detail': 'The platform could not be reached.'},
+            logger.warning('inventory test failed for %s: %s', connection.pk, type(exc).__name__)
+            return Response({'status': 'error', 'code': 'inventory.portal_unreachable',
+                             'detail': 'The platform could not be reached.'},
                             status=status.HTTP_200_OK)
 
     @API.sync
