@@ -8,6 +8,7 @@ from .views import (
     OrgMembershipDetailView,
     OrgOwnershipTransferView, AdminOrgMembersView,
     OrgInviteListView, OrgInviteRevokeView, MyInvitesView, InviteRespondView,
+    OrgApplicationListView, OrgApplicationApproveView, OrgApplicationRejectView,
 )
 from .theme_views import OrgThemeView
 
@@ -25,6 +26,9 @@ urlpatterns = [
     path('me/members/<int:membership_id>/', OrgMembershipDetailView.as_view(),      name='org-member-detail'),
     path('me/invites/',                   OrgInviteListView.as_view(),        name='org-invites'),
     path('me/invites/<int:invite_id>/',   OrgInviteRevokeView.as_view(),      name='org-invite-revoke'),
+    path('me/applications/',              OrgApplicationListView.as_view(),   name='org-applications'),
+    path('me/applications/<int:agent_id>/approve/', OrgApplicationApproveView.as_view(), name='org-application-approve'),
+    path('me/applications/<int:agent_id>/reject/',  OrgApplicationRejectView.as_view(),  name='org-application-reject'),
     path('invites/',                      MyInvitesView.as_view(),            name='my-invites'),
     path('invites/<int:invite_id>/accept/',  InviteRespondView.as_view(accept=True),  name='invite-accept'),
     path('invites/<int:invite_id>/decline/', InviteRespondView.as_view(accept=False), name='invite-decline'),

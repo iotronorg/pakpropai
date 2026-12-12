@@ -11,6 +11,8 @@ Staging (after scripts/e2e/seed.py there):
     E2E_BASE_URL=https://staging.example  E2E_WEB_TOKEN=…  E2E_ASSISTANT_TOKEN=…  E2E_WA_TOKEN=…  E2E_AGENT_TOKEN=…
     E2E_WA_PHONE=+92…  E2E_WA_APP_SECRET=…  E2E_WA_PHONE_ID=…  python scripts/e2e/consumer_journey.py
 The tokens are access tokens of accounts you own; E2E_WA_TOKEN is for E2E_WA_PHONE.
+E2E_WA_PHONE_ID is the seeded organization's own number (seed.py E2E_ORG_WA_NUMBER_ID), not the
+platform's: the platform number's concierge never searches listings (owner decision 2026-12-09).
 Viewings made by the run are cancelled and its threads closed at the end.
 """
 import hashlib

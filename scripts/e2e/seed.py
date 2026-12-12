@@ -5,6 +5,10 @@ listings. Idempotent. ``--remove`` deletes it, with the enquiries and viewings m
 
 Refuses to run unless E2E_SEED_DATABASE names the connected database. The agent is
 a real WhatsApp recipient outside a local run: set E2E_AGENT_PHONE to a phone you own.
+
+E2E_ORG_WA_NUMBER_ID (+ E2E_ORG_WA_TOKEN) gives the organization its own confirmed WhatsApp
+number. The journey's WhatsApp leg must talk to such a number: the platform's own number is
+answered by a concierge that never searches listings (owner decision 2026-12-09).
 """
 import os
 import sys
@@ -49,6 +53,15 @@ def main():
             sys.exit('E2E_AGENT_PHONE belongs to another kind of account.')
         org, _ = Organization.objects.get_or_create(name=ORG, defaults={'country': 'PK', 'operational_mode': 'production'})
         OrganizationMembership.objects.get_or_create(user=user, organization=org, defaults={'role': 'agent'})
+        number = os.environ.get('E2E_ORG_WA_NUMBER_ID', '')
+        if number:
+            from apps.whatsapp.models import OrgWhatsAppConfig
+            cfg, _ = OrgWhatsAppConfig.objects.get_or_create(organization=org)
+            cfg.phone_number_id = number
+            cfg.access_token = os.environ.get('E2E_ORG_WA_TOKEN') or sys.exit('Set E2E_ORG_WA_TOKEN.')
+            cfg.is_active = True
+            cfg.save()
+            Organization.objects.filter(pk=org.pk).update(wa_phone_number_id=number)   # confirmed (FBG-070)
         agent, _ = Agent.objects.get_or_create(user=user, defaults={
             'organization': org, 'name': 'E2E Agent', 'phone': agent_phone, 'employment_type': 'internal'})
         if agent.organization_id != org.pk:

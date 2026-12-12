@@ -262,40 +262,8 @@ class AgentApproveView(APIView):
         if agent.registration_status == Agent.RegistrationStatus.APPROVED:
             return Response({'detail': 'Agent is already approved.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if (
-            request.user.role == 'developer'
-            and agent.organization is not None
-        ):
-            org  = agent.organization
-            plan = getattr(org, 'plan', 'trial')
-            if not UsageLedger.within_limit(str(org.id), plan, 'agents'):
-                from apps.billing.permissions import PlanLimitExceeded
-                raise PlanLimitExceeded('Agent seat limit reached. Upgrade your plan.')
-
-        agent.registration_status = Agent.RegistrationStatus.APPROVED
-        agent.is_verified = True
-        agent.is_active   = True
-        agent.verified_at = timezone.now()
-        agent.verified_by = request.user
-        agent.rejection_reason = ''
-        agent.save(update_fields=[
-            'registration_status', 'is_verified', 'is_active',
-            'verified_at', 'verified_by', 'rejection_reason', 'updated_at',
-        ])
-
-        if agent.organization:
-            UsageLedger.increment_agents(str(agent.organization_id))
-        from apps.core.models import AuditLog
-        _audit_agent(request, agent, AuditLog.Action.APPROVE, 'Agent application approved')   # FBG-108
-
-        if agent.user:
-            agent.user.is_active = True
-            agent.user.save(update_fields=['is_active'])
-            self._notify_agent(agent, approved=True)
-
-        from apps.organizations.personal import ensure_personal_org      # FBG-011
-        personal = ensure_personal_org(agent, by=request.user)
-
+        from .applications import approve                                              # FBG-175: one path
+        personal = approve(agent, request=request, check_seats=request.user.role == 'developer')
         return Response({'detail': 'Agent approved successfully.',
                          'personal_organization_id': str(personal.pk) if personal else None})
 
@@ -318,21 +286,6 @@ class AgentApproveView(APIView):
 
         raise PermissionDenied("Admin or developer access required.")
 
-    def _notify_agent(self, agent: Agent, approved: bool):
-        try:
-            from apps.notifications.services import notify_user
-            if approved:
-                notify_user(
-                    agent.user,
-                    title='Application Approved',
-                    message=(
-                        "Your agent registration has been approved! "
-                        "You can now log in to the RealTron AI dashboard."
-                    ),
-                )
-        except Exception as exc:
-            logger.warning(f"Failed to notify agent {agent.id} on approval: {exc}")
-
 
 class AgentRejectView(APIView):
     """POST /agents/{id}/reject/ — admin always; developer only for their org's applicants."""
@@ -349,21 +302,8 @@ class AgentRejectView(APIView):
         if agent.registration_status == Agent.RegistrationStatus.REJECTED:
             return Response({'detail': 'Agent application is already rejected.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        agent.registration_status = Agent.RegistrationStatus.REJECTED
-        agent.rejection_reason    = reason
-        agent.is_verified = False
-        agent.is_active   = False
-        agent.save(update_fields=[
-            'registration_status', 'rejection_reason',
-            'is_verified', 'is_active', 'updated_at',
-        ])
-
-        if agent.user:
-            agent.user.is_active = False
-            agent.user.save(update_fields=['is_active'])
-            self._notify_agent(agent, reason)
-        from apps.core.models import AuditLog
-        _audit_agent(request, agent, AuditLog.Action.REJECT, f'Agent application rejected: {reason[:300]}')
+        from .applications import reject                                               # FBG-175: one path
+        reject(agent, request=request, reason=reason)
 
         return Response({'detail': 'Agent application rejected.'})
 
@@ -385,21 +325,6 @@ class AgentRejectView(APIView):
             return agent
 
         raise PermissionDenied("Admin or developer access required.")
-
-    def _notify_agent(self, agent: Agent, reason: str):
-        try:
-            from apps.notifications.services import notify_user
-            notify_user(
-                agent.user,
-                title='Application Not Approved',
-                message=(
-                    f"Your agent registration was not approved. "
-                    f"Reason: {reason}. "
-                    f"Please contact support if you believe this is an error."
-                ),
-            )
-        except Exception as exc:
-            logger.warning(f"Failed to notify agent {agent.id} on rejection: {exc}")
 
 
 class AgentAvailabilityView(APIView):

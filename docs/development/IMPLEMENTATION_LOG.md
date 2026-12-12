@@ -1069,3 +1069,14 @@
 - `organization=` added to staff‑side notifications: `leads/{follow_ups,admin_views}.py`, `agents/views.py`, `verification/tasks.py`, `properties/lifecycle.py`, `enquiries/services.py`, `inventory/conflict_resolver.py`.
 - `billing/stripe_service.py`: KI‑150. `reports/tasks.py`: KI‑151 (`_content_property_analysis`, new `_audit_pdf`).
 - **New file:** `tests/test_fbg_session60.py` (13 tests; 9 fail on the old code).
+
+## 2026-12-12 — Session 61: KI‑153 (master session 7)
+- `scripts/e2e/seed.py`: with `E2E_ORG_WA_NUMBER_ID` and `E2E_ORG_WA_TOKEN`, an active `OrgWhatsAppConfig` and a confirmed `Organization.wa_phone_number_id` (FBG‑070); the app secret is left empty, so the global one signs the webhook.
+- `scripts/dev/e2e.sh`: sets both and points the journey's `E2E_WA_PHONE_ID` at `e2e-org-number` (was the platform's `e2e-number`).
+- `scripts/e2e/consumer_journey.py`: docstring says the WhatsApp leg needs an organization number.
+
+## 2026-12-12 — Session 62: FBG‑175, KI‑154 (ADR‑105; master task FE‑ORG‑APP)
+- **New:** `apps/agents/applications.py` — `applicants_of`, `unapproved_q`, `approve`, `reject` (seat check, membership on/off, audit, notify, personal organization).
+- `apps/agents/views.py`: console approve/reject call it (permissions, responses unchanged; rejection now also closes the membership).
+- `apps/organizations/views.py`: `OrgApplicationListView`, `OrgApplicationApproveView`, `OrgApplicationRejectView` (row lock, coded errors); members list excludes `unapproved_q`. `urls.py`: three routes. `apps/agents/serializers.py`: `OrgApplication*` serializers.
+- **New test file:** `tests/test_fbg175_agent_applications.py` (11).

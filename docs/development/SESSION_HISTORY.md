@@ -987,3 +987,24 @@
 ### Handoff → session 61
 1. `git status`: session 60 is uncommitted on top of `7914eb9` ("session 108" = session 59). **Do not commit** unless the owner asks. New: `tests/test_fbg_session60.py`.
 2. Owner: GO_LIVE §93. Dev: only the Future gaps (003, 019, 029, 031–033) are left; KI‑149 waits for partner keys.
+
+## 2026-12-12 — Session 61: KI‑153 (e2e journey on an organization number; master session 7)
+- **Objective:** support frontend KI‑FE‑096 (master task FE‑WS‑096) with a live check on the local stack.
+- **Starting state:** `development` @ `087a76a` ("session 109" = session 60), clean.
+- **Completed:** live protocol check of the socket cookie rules (9/9; TESTING_STATUS session 61). KI‑153 found and fixed: the e2e journey's WhatsApp leg now uses the seeded organization's own number.
+- **Files:** `scripts/dev/e2e.sh`, `scripts/e2e/seed.py`, `scripts/e2e/consumer_journey.py` (docstring). No application code, API, schema or migration changed.
+- **Tests:** journey 94 checks passed. **Not committed.** Containers removed after the run.
+
+### Handoff → session 62
+1. `git status`: session 61 (three script files) uncommitted on top of `087a76a`. **Do not commit** unless the owner asks.
+2. No backend task is free of owner inputs: Future gaps (003, 019, 029, 031–033); KI‑149 waits for partner keys; SEC‑ADM‑001 waits for platform roles.
+
+## 2026-12-12 — Session 62: FBG‑175 agent applications on the Team page; KI‑154 (ADR‑105; master session 8)
+- **Objective:** the owner's decision for KI‑FE‑085: agent applications on the `/w` Team page.
+- **Completed:** FBG‑175 — `organizations/me/applications/` + approve/reject by membership, coded refusals, one approval/rejection path with the console (`apps/agents/applications.py`). KI‑154 found and fixed: applicants had an active membership before approval and were listed as members; rejection never closed it.
+- **Problem found by the suite:** `pending` is the model default and seeded/older working agents carry it; the first version hid them. Applicant now = pending with a locked account.
+- **Tests:** TESTING_STATUS session 62. No migration. **Not committed.**
+
+### Handoff → session 63
+1. `git status`: sessions 61 and 62 uncommitted on `087a76a`. **Do not commit** unless the owner asks. New: `apps/agents/applications.py`, `tests/test_fbg175_agent_applications.py`.
+2. No backend task is free of owner inputs: Future gaps; KI‑149 (partner keys); SEC‑ADM‑001 (platform roles).

@@ -25,6 +25,9 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_sche
 from rest_framework import serializers as drf_serializers
 from . import openapi as API
 from .services import OrgConfigService
+from apps.agents.serializers import (  # FBG-175
+    OrgApplicationApproveResponseSerializer, OrgApplicationRejectSerializer, OrgApplicationSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -830,9 +833,10 @@ class OrgMembershipView(_OrgMembersBase):
     def get(self, request):
         from apps.core.scope import ADMINS, org_role
         org = self._get_org(request.user)
+        from apps.agents.applications import unapproved_q
         members = OrganizationMembership.objects.filter(
             organization=org, is_active=True
-        ).select_related('user', 'user__agent_profile').order_by('joined_at')
+        ).exclude(unapproved_q(org)).select_related('user', 'user__agent_profile').order_by('joined_at')  # FBG-175
         manager = request.user.role == 'admin' or org_role(request.user)[1] in ADMINS
         return Response([_member_payload(m, contact=manager) for m in members])
 
@@ -884,6 +888,93 @@ class OrgInviteRevokeView(_OrgMembersBase):
     def delete(self, request, invite_id):
         from .membership import revoke_invite
         revoke_invite(request.user, self._get_org(request.user), invite_id, request=request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _applications_org(user):
+    """
+    FBG-175: the organization whose agent applications the caller decides — owner or org admin by
+    membership in the organization the request names (or a legacy developer's own); others get a coded 403.
+    Platform staff decide from the console (``agents/{id}/approve|reject/``).
+    """
+    from apps.core.scope import ADMINS, org_role
+    org, role = org_role(user)
+    if org is None or role not in ADMINS:
+        raise ApiError('Only organization owners and admins can review agent applications.',
+                       'applications.forbidden', 403)
+    return org
+
+
+class OrgApplicationListView(APIView):
+    """GET /api/v1/organizations/me/applications/ — pending agent applications to the organization, oldest first."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: OrgApplicationSerializer(many=True),
+                              403: OpenApiResponse(description='403 `applications.forbidden`: not an owner or org admin')},
+                   description='FBG-175 (Team page): applications waiting for a decision. Identity numbers are never included.')
+    def get(self, request):
+        from apps.agents.applications import applicants_of
+        org = _applications_org(request.user)
+        qs = applicants_of(org).order_by('joined_at', 'pk')
+        return Response(OrgApplicationSerializer(qs, many=True).data)
+
+
+class _OrgApplicationDecision(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _pending(self, request, agent_id):
+        """The organization's pending application, locked for this decision (call inside a transaction)."""
+        from apps.agents.models import Agent
+        org = _applications_org(request.user)
+        from apps.agents.applications import applicants_of
+        agent = (Agent.objects.select_for_update(of=('self',)).select_related('user', 'organization')
+                 .filter(pk=agent_id, organization=org).first())
+        if agent is None:
+            raise ApiError('Application not found.', 'applications.not_found', 404)
+        if not applicants_of(org).filter(pk=agent.pk).exists():
+            raise ApiError('This application has already been decided.', 'applications.not_pending', 409)
+        return agent
+
+
+class OrgApplicationApproveView(_OrgApplicationDecision):
+    """POST /api/v1/organizations/me/applications/{id}/approve/ — the applicant joins as an agent."""
+
+    @extend_schema(request=None, responses={
+        200: OrgApplicationApproveResponseSerializer,
+        402: OpenApiResponse(description='402 `plan_limit_exceeded`: no free agent seat on the plan'),
+        403: OpenApiResponse(description='403 `applications.forbidden`'),
+        404: OpenApiResponse(description='404 `applications.not_found`: not an application to this organization'),
+        409: OpenApiResponse(description='409 `applications.not_pending`: already approved or rejected')})
+    def post(self, request, agent_id):
+        from django.db import transaction
+        from apps.agents.applications import approve
+        with transaction.atomic():
+            agent = self._pending(request, agent_id)
+            approve(agent, request=request, check_seats=True)
+        member = OrganizationMembership.objects.filter(user_id=agent.user_id, organization_id=agent.organization_id,
+                                                       is_active=True).values_list('pk', flat=True).first()
+        return Response({'detail': 'Agent approved.', 'member_id': str(member) if member else None})
+
+
+class OrgApplicationRejectView(_OrgApplicationDecision):
+    """POST /api/v1/organizations/me/applications/{id}/reject/ — {rejection_reason}; the applicant is told why."""
+
+    @extend_schema(request=OrgApplicationRejectSerializer, responses={
+        204: None,
+        400: OpenApiResponse(description='400 `applications.reason_required`'),
+        403: OpenApiResponse(description='403 `applications.forbidden`'),
+        404: OpenApiResponse(description='404 `applications.not_found`'),
+        409: OpenApiResponse(description='409 `applications.not_pending`')})
+    def post(self, request, agent_id):
+        from django.db import transaction
+        from apps.agents.applications import reject
+        reason = str(request.data.get('rejection_reason') or '').strip()
+        if not reason:
+            _applications_org(request.user)          # a refusal outranks a missing field
+            raise ApiError('Say why the application is not accepted.', 'applications.reason_required', 400)
+        with transaction.atomic():
+            agent = self._pending(request, agent_id)
+            reject(agent, request=request, reason=reason[:500])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

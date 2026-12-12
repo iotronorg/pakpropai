@@ -41,7 +41,8 @@ ENVS=(-e DATABASE_URL="postgres://e2e:e2e@$N-pg:5432/e2e" -e REDIS_URL="redis://
   -e REALTRON_PLATFORM_DOMAIN="$N-web" -e AI_BACKEND=local -e OLLAMA_BASE_URL="http://$N-stub:9000" -e LOCAL_MODEL=stub
   -e WA_API_URL="http://$N-stub:9000/wa" -e WA_APP_SECRET=e2e-secret -e WA_PHONE_NUMBER_ID=e2e-number
   -e WA_ACCESS_TOKEN=e2e-token -e WA_VERIFY_TOKEN=e2e-verify
-  -e E2E_SEED_DATABASE=e2e -e E2E_AGENT_PHONE=+923000009009)
+  -e E2E_SEED_DATABASE=e2e -e E2E_AGENT_PHONE=+923000009009
+  -e E2E_ORG_WA_NUMBER_ID=e2e-org-number -e E2E_ORG_WA_TOKEN=e2e-org-token)
 run() { docker run --network "$N" -v "$ROOT:/app" -w /app "${ENVS[@]}" "$@"; }
 
 run -d --name "$N-stub" "$IMAGE" python scripts/e2e/stub_server.py >/dev/null
@@ -58,4 +59,4 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 run --rm -e PYTHONUNBUFFERED=1 -e E2E_BASE_URL="http://$N-web:8000" -e E2E_STUB_URL="http://$N-stub:9000" \
-  -e E2E_WA_APP_SECRET=e2e-secret -e E2E_WA_PHONE_ID=e2e-number "$IMAGE" python scripts/e2e/consumer_journey.py
+  -e E2E_WA_APP_SECRET=e2e-secret -e E2E_WA_PHONE_ID=e2e-org-number "$IMAGE" python scripts/e2e/consumer_journey.py

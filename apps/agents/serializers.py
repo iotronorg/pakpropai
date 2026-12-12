@@ -192,3 +192,24 @@ class AgentRegistrationSerializer(serializers.Serializer):
         enqueue_otp(otp)  # outbox row commits with the agent; dispatched on commit
 
         return agent
+
+
+class OrgApplicationSerializer(serializers.ModelSerializer):
+    """FBG-175: an agent application as an organization's owner/org admin sees it (no identity numbers, KI-145)."""
+    applied_at = serializers.DateTimeField(source='joined_at', read_only=True)
+
+    class Meta:
+        model = Agent
+        fields = ('id', 'name', 'phone', 'email', 'agent_type', 'employment_type', 'license_number',
+                  'years_experience', 'primary_city', 'cities', 'areas', 'specializations', 'bio',
+                  'registration_status', 'applied_at')
+        read_only_fields = fields
+
+
+class OrgApplicationRejectSerializer(serializers.Serializer):
+    rejection_reason = serializers.CharField(max_length=500)
+
+
+class OrgApplicationApproveResponseSerializer(serializers.Serializer):
+    detail = serializers.CharField()
+    member_id = serializers.CharField(allow_null=True)

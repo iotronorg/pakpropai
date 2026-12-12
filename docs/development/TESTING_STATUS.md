@@ -329,6 +329,17 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
 
+## Session 62 (2026-12-12) — FBG‑175, KI‑154
+- New `test_fbg175_agent_applications` **11/11**; on the committed code **9 of the first 10 fail** (the 10th guards the console approval).
+- First full run: **6 failed**, 3369 passed. Three schema tests and the release check ran while a dotted‑path `extend_schema` annotation was still in place (fixed: real serializer classes). Two permission‑matrix tests were real: the first version treated every `pending` agent as an applicant and hid working agents (active accounts, left at the default status by seeds/factories) from the member list. Fixed (applicant = pending with a locked account) and pinned by a new test.
+- Second full run: **3376 passed, 1 skipped, 0 failed** (484 subtests, 876 s).
+- `spectacular --validate --fail-on-warn` (identical to the snapshot the frontend imported), `manage.py check`, `makemigrations --check`: clean.
+
+## Session 61 (2026-12-12) — scripts only (KI‑153); live socket check for frontend KI‑FE‑096
+- `scripts/dev/e2e.sh` (daphne, Celery workers, PostGIS, Redis; stub model and Meta): first run **failed** at "WhatsApp: same results as the search API" (KI‑153: the journey used the platform number, whose concierge never searches). After the fix: **PASSED: 94 checks**.
+- Live protocol check on the same stack (script in the session scratchpad, not kept): sign‑in sets both cookies; org room admitted with a fresh cookie; a new upgrade with an expired access token is **refused**; an already‑open socket keeps answering pings after the cookie expired (the cookie is read only on the upgrade); `auth/me/` 401 with the expired cookie; `auth/token/refresh/` 200 with a new cookie; the upgrade is admitted again — **9/9 passed**.
+- No application code changed, so the full pytest suite was not rerun (last: session 60, 3365 passed).
+
 ## Session 60 (2026-12-11)
 - Full suite: **3365 passed, 1 skipped, 0 failed** (484 subtests, 963 s). New `test_fbg_session60` (13; 9 fail on the old code).
 - `spectacular --validate --fail-on-warn`, `manage.py check`, `makemigrations --check`: clean.
