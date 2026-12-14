@@ -137,7 +137,9 @@ def contact(p: Property) -> dict | None:
 
 
 def detail(p: Property, request) -> dict:
+    from .listing_search import other_copies
     hidden = p.price_on_request
+    copies, copies_count = other_copies(p)                                                # KI-126
     return {
         **card(p, request),
         'description': public_text(p, p.description), 'status': p.status, 'country': p.country,
@@ -159,6 +161,7 @@ def detail(p: Property, request) -> dict:
         'location_path': p.location_ref.path if p.location_ref and p.location_ref.is_active else None,
         'lister': _lister(p), 'published_at': p.published_at or p.created_at, 'updated_at': p.updated_at,
         'nearby': _nearby(p), 'contact': _safe_contact(p),
+        'also_listed': copies, 'also_listed_count': copies_count,
     }
 
 

@@ -25,6 +25,7 @@ class RTBFOrchestrator:
         """Validate E.164, create DataDeletionRequest, write audit log, return request."""
         from apps.compliance.models import DataDeletionRequest, PrivacyAuditLog
         from apps.compliance.privacy_guard import JurisdictionComplianceGate
+        from apps.core.permissions import is_platform_role
         from apps.users.models import User
 
         if not _E164_RE.match(phone_e164):
@@ -36,9 +37,10 @@ class RTBFOrchestrator:
         # An organization may erase its own customer, not someone who also uses the platform
         # or other organizations. The answer is the same as for an unknown number. This holds for
         # every organization requester (owner, org admin by membership, legacy developer) — only a
-        # platform admin erases anyone (KI-148: the check used to cover `developer` accounts only).
-        requester_role = getattr(requested_by_user, 'role', None)
-        if requested_by_user is not None and requester_role != 'admin' and not only_customer_of(user, org):
+        # super or compliance admin erases anyone (KI-148: the check used to cover `developer`
+        # accounts only; KI-158: every other platform role passed as "admin").
+        if (requested_by_user is not None and not is_platform_role(requested_by_user, 'compliance_admin')
+                and not only_customer_of(user, org)):
             raise ValueError('No such customer.')
         if reason := blocked_reason(user):
             raise ValueError(reason)

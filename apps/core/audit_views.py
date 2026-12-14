@@ -4,7 +4,7 @@ Reading the unified audit trail (T-3070, ADR-060).
     GET /api/v1/audit-events/?category&action&actor&organization&target_type&target_id&from&to&limit&offset
     GET /api/v1/audit-events/verify/        (platform admins)
 
-Platform admins see every event. The owner and admins of an organization see
+Super, operations and compliance admins (admin.audit) see every event. The owner and admins of an organization see
 that organization's events, without security events and without addresses or
 browser strings.
 """
@@ -20,7 +20,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .audit import CATEGORIES
-from .permissions import IsAdminUser
 
 _ORG_ROLES = ('owner', 'org_admin')
 _HIDDEN_FOR_ORGS = ('ip', 'user_agent')
@@ -64,12 +63,14 @@ class AuditEventListView(APIView):
                    403: OpenApiResponse(description='Not an admin of the platform or the organization')})
     def get(self, request):
         from .models import AuditEvent
-        from .permissions import active_org_role, get_user_org
+        from .permissions import active_org_role, get_user_org, is_platform_role
         from .query_params import limit_offset
         user, q = request.user, request.query_params
         qs = AuditEvent.objects.all()
         platform = user.role == 'admin'
         if platform:
+            if not is_platform_role(user, 'ops_admin', 'compliance_admin'):          # KI-158: as PlatformAudit
+                raise exceptions.PermissionDenied('Your platform role does not include the audit trail.')
             if q.get('organization'):
                 qs = qs.filter(organization_id=q['organization'][:64])
         else:

@@ -13,8 +13,9 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 
 from apps.core.throttles import ReportGenerateThrottle
-from apps.core.permissions import PlatformReports, PlatformBilling, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org
-from apps.core.scope import IsOrgReportReader, report_org
+from apps.core.permissions import (PlatformReports, PlatformBilling, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org,
+                                   is_platform_role)
+from apps.core.scope import REPORT_ADMINS, IsOrgReportReader, report_org
 from apps.markets.services import user_timezone
 from . import openapi as API
 from .models import Report, MonthlyReport
@@ -129,7 +130,7 @@ class ReportStatusView(APIView):
         except Report.DoesNotExist:
             return Response({'detail': 'Report not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if report.user != request.user and request.user.role != 'admin':
+        if report.user != request.user and not is_platform_role(request.user, *REPORT_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         return Response({
@@ -153,7 +154,7 @@ class ReportDownloadView(APIView):
         except Report.DoesNotExist:
             return Response({'detail': 'Report not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if report.user != request.user and request.user.role != 'admin':
+        if report.user != request.user and not is_platform_role(request.user, *REPORT_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         if report.status != Report.Status.READY:
@@ -645,7 +646,7 @@ class MonthlyReportListView(APIView):
         elif role == 'developer' and get_user_org(request.user) is None:
             return Response([], status=status.HTTP_200_OK)
 
-        elif role == 'admin':
+        elif is_platform_role(request.user, *REPORT_ADMINS):              # KI-158
             qs = MonthlyReport.objects.all()
             org_id = request.query_params.get('org')
             if org_id:
@@ -706,6 +707,8 @@ class AgentPerformanceView(APIView):
         from . import performance as P
         user, q = request.user, request.query_params
         if user.role == 'admin':
+            if not is_platform_role(user, *REPORT_ADMINS):                # KI-158
+                raise exceptions.PermissionDenied('Your platform role does not include reports.')
             org = Organization.objects.filter(pk=q['organization']).first() if _is_uuid(q.get('organization')) else None
             if org is None:
                 raise exceptions.ValidationError({'organization': 'Name the organization.'})
@@ -783,6 +786,8 @@ class ListingPerformanceView(APIView):
             raise exceptions.ValidationError({'listing': 'A listing id.'})
 
         if user.role == 'admin':
+            if not is_platform_role(user, *REPORT_ADMINS):                # KI-158
+                raise exceptions.PermissionDenied('Your platform role does not include reports.')
             org = Organization.objects.filter(pk=q['organization']).first() if _is_uuid(q.get('organization')) else None
             if org is not None:
                 listings = Property.objects.filter(organization=org)

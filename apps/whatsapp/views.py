@@ -197,8 +197,9 @@ class WhatsAppWebhookView(APIView):
 
 class _IsDashboard(IsAuthenticated):
     def has_permission(self, request, view):
-        from apps.core.scope import is_dashboard_user
-        return super().has_permission(request, view) and is_dashboard_user(request.user)
+        from apps.core.scope import CHAT_ADMINS, admin_may_call, is_dashboard_user
+        return (super().has_permission(request, view) and is_dashboard_user(request.user)
+                and admin_may_call(request, CHAT_ADMINS, write=CHAT_ADMINS))       # KI-159; control: actionable_sessions
 
 
 class NotificationListView(APIView):

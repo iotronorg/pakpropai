@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from apps.core.models import AuditLog
-from apps.core.permissions import PlatformCompliance, IsAdminOrOrgAdmin, get_admin_org
+from apps.core.permissions import PlatformCompliance, ComplianceOrOrgAdmin, get_admin_org
 
 from . import openapi as API
 from .models import (
@@ -163,7 +163,7 @@ class DataDeletionView(APIView):
 
 def _org_rows(request, qs):
     """
-    The rows the caller may read (FBG-082): a platform admin all of them (``?org=`` narrows), anyone
+    The rows the caller may read (FBG-082): a super or compliance admin all of them (``?org=`` narrows), anyone
     else only those of the organization they administer. No organization → nothing, whatever the
     account type (filtering only ``developer`` accounts let the others read every organization).
     """
@@ -234,7 +234,7 @@ def _screening(sr) -> dict:
 
 
 class PrivacyAuditLogView(APIView):
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.privacy_log
     def get(self, request):
@@ -248,7 +248,7 @@ class PrivacyAuditLogView(APIView):
 
 
 class RightToBeForgottenView(APIView):
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.rtbf
     def post(self, request):
@@ -296,10 +296,10 @@ def _erasure(req) -> dict:
 class RTBFListView(APIView):
     """
     GET /compliance/rtbf/ — erasure requests, newest first (FBG-116). No personal data: who the
-    request was about stays out. Platform admins see every request (``?org=`` narrows to those an
+    request was about stays out. Super and compliance admins see every request (``?org=`` narrows to those an
     organization started); an organization's owner sees the requests their organization started.
     """
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.rtbf_list
     def get(self, request):
@@ -344,7 +344,7 @@ def _request_ids(log_rows) -> list:
 
 
 class RTBFStatusView(APIView):
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.rtbf_status
     def get(self, request, request_id):
@@ -356,15 +356,19 @@ class RTBFStatusView(APIView):
         if request.user.role != 'admin':
             org = get_admin_org(request.user)
             from apps.core.permissions import _membership_role_by_id
-            # Legacy rule kept: only the subject org's owner (ADR-020: via membership).
-            if org is None or _membership_role_by_id(req.user, org.pk) != 'owner':
+            # The same rule as the list: the owner, for requests their organization started. (The role
+            # checked used to be that of the person being erased, so no owner could follow a request.)
+            if org is None or _membership_role_by_id(request.user, org.pk) != 'owner':
                 return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
+            if not PrivacyAuditLog.objects.filter(action=PrivacyAuditLog.Action.ERASURE_INITIATED, org=org,
+                                                  details__request_id=str(req.id)).exists():
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         return Response(_erasure(req))
 
 
 class PrivacyAuditExportView(APIView):
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.privacy_export
     def get(self, request):
@@ -384,7 +388,7 @@ class PrivacyAuditExportView(APIView):
 
 
 class PIIDetectionSummaryView(APIView):
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.pii_summary
     def get(self, request):
@@ -404,7 +408,7 @@ class PIIDetectionSummaryView(APIView):
 
 class ComplianceScreeningListView(APIView):
     """GET /compliance/screenings/ — list screening results scoped to org."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.screenings
     def get(self, request):
@@ -413,7 +417,7 @@ class ComplianceScreeningListView(APIView):
 
 class ComplianceScreeningDetailView(APIView):
     """GET /compliance/screenings/<uuid:screening_id>/ — single result."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.screening
     def get(self, request, screening_id):
@@ -553,7 +557,7 @@ class ComplianceSanctionDetailView(APIView):
 
 class ComplianceReportExportView(APIView):
     """GET /compliance/export/ — org-scoped CSV of screening results."""
-    permission_classes = [IsAdminOrOrgAdmin]
+    permission_classes = [ComplianceOrOrgAdmin]
 
     @API.screenings_export
     def get(self, request):

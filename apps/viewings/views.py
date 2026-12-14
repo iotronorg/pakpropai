@@ -117,6 +117,9 @@ class AvailabilityView(APIView):
         org, role, _ = membership_context(request.user)
         if request.user.role == 'admin':
             from apps.agents.models import Agent
+            from apps.core.scope import CHAT_ADMINS, admin_may_call
+            if not admin_may_call(request, CHAT_ADMINS):                              # KI-159
+                raise exceptions.PermissionDenied('Your platform role does not allow this.')
             agent = Agent.objects.filter(pk=agent_id).first()
         elif org is None or role not in MANAGERS:
             raise exceptions.PermissionDenied("Only the organization's owners, admins and team managers set an agent's hours.")

@@ -1122,3 +1122,12 @@
 - `ops/prometheus-alerts.yaml`: `PaymentWebhookFailed`, `PaymentWebhookRejected`; promtool case; runbook README sections.
 - **New test file:** `tests/test_ki157_payment_webhooks.py` (7).
 - No API, schema or migration change.
+
+## 2026-12-14 — Session 69: KI‑126 (copies on the listing page), KI‑158 (platform roles on shared views, ADR‑112) (master session 14)
+- `apps/properties/listing_search.py` `other_copies`, `_in_copy_order` (shared with search); `public_listings.detail` and `PublicListingSerializer` gain `also_listed`, `also_listed_count`.
+- `apps/core/permissions.py` `ComplianceOrOrgAdmin`; `apps/core/scope.py` `REPORT_ADMINS`, `AI_COST_ADMINS`; `apps/core/audit_views.py`, `apps/compliance/{views,erasure}.py`, `apps/reports/views.py` use them.
+- **API:** two additive fields; admin accounts without the matrix's role now get 403; `compliance/rtbf/{id}/` works for the organization's owner. No migration.
+
+### Session 69, continued — KI‑159 (ADR‑113)
+- `apps/core/scope.py`: role sets, `is_admin_for`, `admin_may_call`, `LeadDataAccess`, `ChatDataAccess`; used in `apps/leads` (views, scope, serializers, contacts, tasks, offers, pipeline, assignment, bulk assign), `apps/whatsapp` (control, inbox, history, live room), `apps/voice`, `apps/viewings`, `apps/enquiries`, `apps/escrow`, `apps/payments`, `properties/recommended/` and the leads export.
+- **API:** shape unchanged (schema identical); admin accounts without the role now get 403 (404 or no rows in a few places). No migration.

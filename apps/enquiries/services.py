@@ -44,7 +44,8 @@ def responder_q(user) -> Q:
     """Enquiries this user may answer, in the organization they are acting for."""
     from apps.core.permissions import get_active_membership
     q = Q(responder=user, kind__in=(Enquiry.Kind.AGENT, Enquiry.Kind.OWNER))
-    if user.role == 'admin':
+    from apps.core.scope import CHAT_ADMINS, is_admin_for
+    if is_admin_for(user, CHAT_ADMINS):                           # KI-159
         q |= Q(kind=Enquiry.Kind.PLATFORM)
     m = get_active_membership(user)
     if m is not None:
@@ -62,7 +63,9 @@ def recipients(e: Enquiry) -> list:
     if e.kind in (Enquiry.Kind.AGENT, Enquiry.Kind.OWNER):
         return [e.responder] if e.responder and e.responder.is_active else []
     if e.kind == Enquiry.Kind.PLATFORM:
-        return list(User.objects.filter(role='admin', is_active=True).order_by('pk')[:10])
+        from apps.core.scope import CHAT_ADMINS
+        from apps.notifications.services import platform_admins
+        return list(platform_admins(*CHAT_ADMINS)[:10])            # KI-159: only those who can open it
     members = OrganizationMembership.objects.filter(
         organization_id=e.organization_id, is_active=True, user__is_active=True).select_related('user')
     agent = e.lead.assigned_agent if e.lead else None

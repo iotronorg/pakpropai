@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Lead, LeadListing
-from .views import IsDashboardUser
+from .views import LeadAccess
 
 
 class KeepListingSerializer(serializers.Serializer):
@@ -53,7 +53,7 @@ def _row(kept: LeadListing, request, shown: set) -> dict:
 
 
 class LeadListingsView(APIView):
-    permission_classes = [IsDashboardUser]
+    permission_classes = [LeadAccess]
 
     @extend_schema(operation_id='leads_listings_list', responses={200: KeptListingSerializer(many=True)})
     def get(self, request, pk):
@@ -102,7 +102,7 @@ class LeadListingsView(APIView):
 
 
 class LeadListingDetailView(APIView):
-    permission_classes = [IsDashboardUser]
+    permission_classes = [LeadAccess]
 
     @extend_schema(operation_id='leads_listings_remove', request=None,
                    responses={204: None, 404: OpenApiResponse(description='Not kept for this lead')})

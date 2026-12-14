@@ -49,9 +49,10 @@ class LeadSerializer(serializers.ModelSerializer):
             return None
         cache = self.context.setdefault('_lead_perm_ctx', {})
         if 'staff' not in cache:
-            from apps.core.scope import STAFF, org_role
+            from apps.core.scope import ORG_WRITE_ADMINS, STAFF, is_admin_for, org_role
             org, role = org_role(user)
-            cache.update(staff=user.role == 'admin' or role in STAFF, org_id=getattr(org, 'pk', None),
+            staff = is_admin_for(user, ORG_WRITE_ADMINS) if user.role == 'admin' else role in STAFF
+            cache.update(staff=staff, org_id=getattr(org, 'pk', None),
                          agent_id=getattr(getattr(user, 'agent_profile', None), 'pk', None))
         staff = cache['staff'] and (user.role == 'admin' or cache['org_id'] == obj.organization_id)
         own = cache['agent_id'] is not None and cache['agent_id'] == obj.assigned_agent_id
@@ -59,12 +60,22 @@ class LeadSerializer(serializers.ModelSerializer):
         return {'can_edit': staff or own, 'can_move_stage': staff or own, 'can_assign': staff,
                 'can_message': (staff or own) and contact, 'can_add_note': staff or own}
 
+    def _chat_hidden(self) -> bool:
+        """KI-159: a platform admin who reads leads but not chats (compliance, billing)."""
+        request = self.context.get('request') if isinstance(self.context, dict) else None
+        user = getattr(request, 'user', None)
+        if getattr(user, 'role', None) != 'admin':
+            return False
+        from apps.core.scope import CHAT_ADMINS, is_admin_for
+        return not is_admin_for(user, CHAT_ADMINS)
+
     def get_conversation(self, obj) -> dict | None:
         """
         FBG-016 (lead detail only): the WhatsApp conversation's controller (``ai``/``agent``),
         ``controlled_by``, ``handoff_requested_at``, ``window_expires_at``/``window_open`` and ``opted_out``.
         """
-        if not (isinstance(self.context, dict) and self.context.get('with_conversation')) or not obj.user_id:
+        if not (isinstance(self.context, dict) and self.context.get('with_conversation')) or not obj.user_id \
+                or self._chat_hidden():
             return None
         from apps.whatsapp import control
         from .contacts import sessions
@@ -77,7 +88,7 @@ class LeadSerializer(serializers.ModelSerializer):
         return value.isoformat() if value else None
 
     def get_last_message_preview(self, obj) -> str | None:
-        return getattr(obj, 'last_message_preview', None)
+        return None if self._chat_hidden() else getattr(obj, 'last_message_preview', None)
 
     def get_needs_reply(self, obj) -> bool | None:
         return getattr(obj, 'needs_reply', None)

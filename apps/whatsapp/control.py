@@ -2,7 +2,7 @@
 Who may see a WhatsApp conversation, who controls it, the 24 h window, and hand-off
 requests (FBG-016, FBG-059, FBG-060; owner decisions 2026-12-02).
 
-* **Scope** (``visible_sessions``): platform admins see all; the organization's STAFF
+* **Scope** (``visible_sessions``): super, ops and support admins see all (KI-159); the organization's STAFF
   see the sessions on its own number; agents see the sessions on their organization's
   number of the people whose leads they are assigned. A person's chats with another
   organization's number are never shown (KI-146, owner 2026-12-11). Matching is by
@@ -35,12 +35,12 @@ def lock_key(session_id) -> str:
 # ── Scope ────────────────────────────────────────────────────────────────────
 
 def visible_sessions(user, qs=None):
-    from apps.core.scope import AGENTS, STAFF, org_role
+    from apps.core.scope import AGENTS, CHAT_ADMINS, STAFF, is_admin_for, org_role
     from apps.leads.models import Lead
     from .models import WhatsAppSession
     qs = WhatsAppSession.objects.all() if qs is None else qs
     if getattr(user, 'role', None) == 'admin':
-        return qs
+        return qs if is_admin_for(user, CHAT_ADMINS) else qs.none()           # KI-159
     org, role = org_role(user)
     # Owner 2026-12-09: chats on the platform number are for platform staff (role admin) only.
     qs = qs.filter(organization__isnull=False)
@@ -63,11 +63,14 @@ def actionable_sessions(user):
     Sessions the caller may take or release: the visible ones, plus (for agents) conversations on
     their organization's number whose person has no assigned lead there yet (claiming the queue).
     """
-    from apps.core.scope import AGENTS, org_role
+    from apps.core.scope import AGENTS, ORG_WRITE_ADMINS, is_admin_for, org_role
     from apps.leads.models import Lead
     from .models import WhatsAppSession
     org, role = org_role(user)
     qs = visible_sessions(user)
+    if getattr(user, 'role', None) == 'admin':
+        # KI-159: support answers the platform's own number; an organization's chats it only reads.
+        return qs if is_admin_for(user, ORG_WRITE_ADMINS) else qs.filter(organization__isnull=True)
     if org is not None and (role in AGENTS or (role is None and getattr(user, 'role', None) == 'agent')):
         assigned = Lead.objects.filter(organization=org, assigned_agent__isnull=False, user__isnull=False)
         claimable = (WhatsAppSession.objects.filter(organization=org)
@@ -77,10 +80,10 @@ def actionable_sessions(user):
 
 
 def is_manager(user, session) -> bool:
-    """Platform admin, or owner/org admin/team manager of the session's organization."""
+    """Super or ops admin (platform number: support too), or owner/org admin/team manager of the session's organization."""
+    from apps.core.scope import CHAT_ADMINS, MANAGERS, ORG_WRITE_ADMINS, is_admin_for, org_role
     if getattr(user, 'role', None) == 'admin':
-        return True
-    from apps.core.scope import MANAGERS, org_role
+        return is_admin_for(user, CHAT_ADMINS if session.organization_id is None else ORG_WRITE_ADMINS)
     org, role = org_role(user)
     return org is not None and role in MANAGERS and session.organization_id == org.pk
 

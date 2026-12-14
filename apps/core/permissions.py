@@ -289,6 +289,17 @@ def is_platform_role(user, *roles: str) -> bool:
     return getattr(user, 'platform_role', None) in ('super_admin',) + roles
 
 
+class ComplianceOrOrgAdmin(IsAdminOrOrgAdmin):
+    """
+    Privacy and screening views shared by the platform and organizations (KI-158): a super or
+    compliance admin (admin.compliance), or ``owner``/``org_admin`` of the active organization.
+    """
+    def has_permission(self, request, view):
+        if getattr(request.user, 'role', None) == 'admin':
+            return is_platform_role(request.user, 'compliance_admin')
+        return super().has_permission(request, view)
+
+
 # ── Org-level membership permissions ─────────────────────────────────────────
 # These use has_object_permission(request, view, organization_instance).
 # Platform admin always passes all org-level checks.

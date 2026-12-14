@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from apps.agents.models import Agent
 from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
+from apps.core.scope import LeadDataAccess
 
 from . import follow_ups as F
 from .models import Lead, LeadTask
@@ -64,7 +65,7 @@ def _refused(exc: F.TaskError):
     OpenApiParameter('due', str, enum=['overdue', 'today', 'upcoming'], description='Open tasks by due time')]))
 class LeadTaskViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
                       mixins.UpdateModelMixin, viewsets.GenericViewSet):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, LeadDataAccess]
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
     serializer_class = TaskSerializer
 

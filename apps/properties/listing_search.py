@@ -480,22 +480,39 @@ def _collapsed_total(base) -> int:
     return n['single'] + n['clusters']
 
 
+def _in_copy_order(qs):
+    """
+    Priced copies by price, then age; copies with the price on request last, in age
+    order (their position must not reveal the price).
+    """
+    return (qs.select_related('organization')
+            .order_by('price_on_request', Case(When(price_on_request=False, then=F('price')), default=None),
+                      'created_at', 'pk'))
+
+
 def _also_listed(base, rows) -> dict:
-    """
-    {shown listing id: [other matching copies]}: priced copies by price, then age; copies
-    with the price on request last, in age order (their position must not reveal the price).
-    """
+    """{shown listing id: [other matching copies]}, in ``_in_copy_order``."""
     by_cluster = {p.duplicate_cluster_id: p.pk for p in rows if p.duplicate_cluster_id}
     if not by_cluster:
         return {}
     out = {pk: [] for pk in by_cluster.values()}
-    copies = (base.filter(duplicate_cluster_id__in=list(by_cluster)).exclude(pk__in=[p.pk for p in rows])
-              .select_related('organization')
-              .order_by('price_on_request', Case(When(price_on_request=False, then=F('price')), default=None),
-                        'created_at', 'pk'))
+    copies = _in_copy_order(base.filter(duplicate_cluster_id__in=list(by_cluster)).exclude(pk__in=[p.pk for p in rows]))
     for q in copies:
         out[by_cluster[q.duplicate_cluster_id]].append(q)
     return out
+
+
+def other_copies(p: Property) -> tuple[list[dict], int]:
+    """
+    KI-126: the other public copies of one listing, for its own page: the first
+    ``ALSO_LISTED_SHOWN`` and how many there are. No search filters apply here, so the
+    listing page may show a copy that a filtered search left out.
+    """
+    if not p.duplicate_cluster_id or not collapse_default():
+        return [], 0
+    copies = Property.objects.visible_to(None).filter(duplicate_cluster_id=p.duplicate_cluster_id).exclude(pk=p.pk)
+    shown = [copy_summary(q) for q in _in_copy_order(copies)[:ALSO_LISTED_SHOWN]]
+    return shown, len(shown) if len(shown) < ALSO_LISTED_SHOWN else copies.count()
 
 
 def copy_summary(p: Property) -> dict:

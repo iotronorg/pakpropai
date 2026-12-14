@@ -43,6 +43,9 @@ def organization(request, *, write: bool):
     from apps.organizations.models import Organization
     user = request.user
     if user.role == 'admin':
+        from apps.core.scope import LEAD_ADMINS, ORG_WRITE_ADMINS, is_admin_for
+        if not is_admin_for(user, ORG_WRITE_ADMINS if write else LEAD_ADMINS):          # KI-159
+            raise exceptions.PermissionDenied('Your platform role does not allow this.')
         raw = request.query_params.get('organization') or (
             request.data.get('organization') if isinstance(request.data, dict) else None)
         try:

@@ -139,7 +139,8 @@ class VoiceAgentRoomConsumer(AsyncJsonWebsocketConsumer):
     @sync_to_async
     def _user_in_org(self, user, org_id: str) -> bool:
         from apps.core.permissions import get_user_org
-        if user.role == 'admin':
-            return True
+        if user.role == 'admin':                          # KI-159: call transcripts are conversations
+            from apps.core.scope import CHAT_ADMINS, is_admin_for
+            return is_admin_for(user, CHAT_ADMINS)
         org = get_user_org(user)
         return org is not None and str(org.id) == org_id

@@ -717,3 +717,8 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - No migration and no setting.
 - [ ] Stripe dashboard (test mode): send `invoice.payment_failed` and check the webhook answers 200 and the owner is notified. Check the endpoint was not disabled by earlier failures.
 - **Behaviour change:** Property Analysis reports now complete (they always failed before).
+
+## 94. Session-69 changes: KI‑126, KI‑158 (ADR‑112)
+- No migration and no setting.
+- **Behaviour change:** admin accounts see the audit trail, compliance data, AI costs and reports only with the platform role the matrix names; only super and compliance admins erase any person. Check that each platform admin has the right role before deploying.
+- **KI‑159 (ADR‑113), behaviour change:** leads = super, ops, compliance, billing, support; WhatsApp chats, platform enquiries, calls and viewings = super, ops, support; deals and deal payments = super, ops; AI and role‑less admins none. Changes to organizations' data: super and ops.

@@ -15,6 +15,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.core.scope import LEAD_ADMINS, ORG_WRITE_ADMINS, is_admin_for
+
 from .models import Lead, LeadActivity, LeadTask
 
 logger = logging.getLogger(__name__)
@@ -44,7 +46,7 @@ def _actor(user):
 def visible(user):
     qs = LeadTask.objects.select_related('lead__user', 'assignee', 'organization')
     if user.role == 'admin':
-        return qs
+        return qs if is_admin_for(user, LEAD_ADMINS) else qs.none()
     org, staff, agent = _actor(user)
     if org is None:
         return qs.none()
@@ -59,7 +61,7 @@ def visible(user):
 def may_edit(user, task: LeadTask) -> bool:
     """Staff, the assignee, or the lead's agent. Visibility is checked before."""
     if user.role == 'admin':
-        return True
+        return is_admin_for(user, ORG_WRITE_ADMINS)
     org, staff, agent = _actor(user)
     if org is None or org.pk != task.organization_id:
         return False
@@ -85,6 +87,8 @@ def create(user, lead: Lead, *, title: str, due_at, remind_at=None, notes: str =
     if lead.organization_id is None:
         raise TaskError('Tasks need a lead of an organization.', 'organization')
     if user.role == 'admin':
+        if not is_admin_for(user, ORG_WRITE_ADMINS):
+            raise TaskError('Your platform role does not change leads.')
         org, staff, agent = lead.organization, True, None
     else:
         org, staff, agent = _actor(user)

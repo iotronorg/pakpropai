@@ -197,3 +197,7 @@ Priority: P0 (blocker) → P3.
 | KI‑157 | [x] | P1 | Paid Safepay / bSecure plan lost when activation failed or the cached order was gone | Session 68, ADR‑111. `apps/billing/{views,gateway}.py`; `tests/test_ki157_payment_webhooks.py` (7) |
 | KI‑110 | [~] | P3 | Count every provider callback outcome, with alerts | Session 68, ADR‑111. `apps/core/webhooks.py`. Left: web chat time to first token, WhatsApp media processing |
 | KI‑079 | [x] | P3 | Saved‑search alerts announced price increases as new matches | Session 67. `apps/preferences/alerts.py`; `tests/test_preferences.py` +4 |
+| KI‑126 | [x] | P3 | Other copies of a property on the public listing detail | Session 69, ADR‑070 addendum. `apps/properties/{listing_search,public_listings,public_views}.py`; `tests/test_search_duplicates.py` +4 |
+| KI‑158 | [x] | P0 | Platform roles enforced on views shared with organizations (audit trail, compliance, erasure, AI costs, reports) | Session 69, ADR‑112. `apps/core/{permissions,scope,audit_views}.py`, `apps/compliance/{views,erasure}.py`, `apps/reports/views.py`; `tests/test_ki158_platform_role_scope.py` (9) |
+| KI‑159 | [x] | P1 | Platform roles for leads, inbox, viewings and deals | Session 69, ADR‑113 (owner 2026‑12‑14). `apps/core/scope.py` and the lead, chat, viewing, voice, deal and payment views; `tests/test_ki159_admin_data_roles.py` (17) |
+| KI‑160 | [ ] | P3 | Property audits and portal connections check the platform role | Found session 69 |

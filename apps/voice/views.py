@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from apps.core.webhooks import counted, mark
 from apps.core.permissions import FeatureEnabled, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org
+from apps.core.scope import ChatDataAccess
 from . import openapi as API
 from .models import VoiceCallSession, OrgVoiceConfig
 from .serializers import VoiceCallSessionSerializer, OrgVoiceConfigSerializer
@@ -132,7 +133,7 @@ class VoiceInboundWebhookView(APIView):
 class VoiceOutboundInitiateView(APIView):
     """POST /api/v1/voice/calls/initiate/ — developer or admin initiates outbound call to a lead."""
     # Frozen for MVP (MVP_SCOPE §4.2) unless feature_voice_calls is enabled.
-    permission_classes = [IsAuthenticated, IsAdminOrOrgAdmin, FeatureEnabled('feature_voice_calls')]
+    permission_classes = [IsAuthenticated, IsAdminOrOrgAdmin, ChatDataAccess, FeatureEnabled('feature_voice_calls')]
 
     @API.initiate
     def post(self, request):
@@ -191,7 +192,7 @@ class VoiceOutboundInitiateView(APIView):
 
 class VoiceBargeInView(APIView):
     """POST /api/v1/voice/calls/<call_sid>/barge-in/ — agent takes over from AI."""
-    permission_classes = [IsAuthenticated, IsAgentOrAdmin]
+    permission_classes = [IsAuthenticated, IsAgentOrAdmin, ChatDataAccess]
 
     @API.barge_in
     def post(self, request, call_sid: str):
@@ -225,7 +226,7 @@ class VoiceBargeInView(APIView):
 
 class VoiceCallListView(APIView):
     """GET /api/v1/voice/calls/ — org-scoped call history."""
-    permission_classes = [IsAuthenticated, IsAdminOrOrgAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrOrgAdmin, ChatDataAccess]
 
     @API.calls
     def get(self, request):
@@ -244,7 +245,7 @@ class VoiceCallListView(APIView):
 
 class VoiceCallDetailView(APIView):
     """GET /api/v1/voice/calls/<call_sid>/"""
-    permission_classes = [IsAuthenticated, IsAdminOrOrgAdmin]
+    permission_classes = [IsAuthenticated, IsAdminOrOrgAdmin, ChatDataAccess]
 
     @API.call
     def get(self, request, call_sid: str):

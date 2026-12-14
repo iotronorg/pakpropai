@@ -141,9 +141,9 @@ def hand_over(phone: str, reason: str = 'platform_support') -> str:
 
 
 def _notify_staff(session) -> None:
-    from django.contrib.auth import get_user_model
-    from apps.notifications.services import notify_user
-    for admin in get_user_model().objects.filter(role='admin', is_active=True).order_by('pk')[:10]:
+    from apps.core.scope import CHAT_ADMINS
+    from apps.notifications.services import notify_user, platform_admins
+    for admin in platform_admins(*CHAT_ADMINS)[:10]:              # KI-159: only those who can open the chat
         notify_user(admin, title='Support requested on the platform number',
                     message='Someone on the RealTron WhatsApp number asked for a person.',
                     send_whatsapp=False, event='handoff.requested', path=f'/inbox/whatsapp/{session.pk}',

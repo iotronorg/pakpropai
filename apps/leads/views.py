@@ -12,6 +12,7 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_sche
 
 from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
 from apps.core.permissions import get_user_org
+from apps.core.scope import ChatDataAccess
 from apps.viewings.views import FeedbackSerializer, ViewingRefused, save_feedback
 from .manual import ManualLeadSerializer, person_name
 from .models import Lead, LeadActivity, LeadScoreHistory, Appointment, ConversationMessage
@@ -43,9 +44,22 @@ class IsDashboardUser(permissions.BasePermission):
         return is_dashboard_user(request.user)
 
 
+class LeadAccess(IsDashboardUser):
+    """KI-159: platform admins read leads by role. What was said in the lead's chat follows the inbox roles."""
+    CHAT = ('messages', 'conversations', 'summarize', 'suggest_replies')
+
+    def has_permission(self, request, view):
+        from apps.core.scope import CHAT_ADMINS, LEAD_ADMINS, admin_may_call
+        if not super().has_permission(request, view):
+            return False
+        if getattr(view, 'action', None) in self.CHAT:      # summarize and suggest-replies are POST but change nothing
+            return admin_may_call(request, CHAT_ADMINS, write=CHAT_ADMINS)
+        return admin_may_call(request, LEAD_ADMINS)
+
+
 class LeadViewSet(viewsets.ModelViewSet):
     serializer_class   = LeadSerializer
-    permission_classes = [IsDashboardUser]
+    permission_classes = [LeadAccess]
     http_method_names  = ['get', 'post', 'patch', 'head', 'options']
 
     @extend_schema(parameters=[IDEMPOTENCY_PARAMETER], request=ManualLeadSerializer, responses={
@@ -437,7 +451,7 @@ class LeadViewSet(viewsets.ModelViewSet):
 
 class AppointmentViewSet(viewsets.ModelViewSet):
     serializer_class   = AppointmentSerializer
-    permission_classes = [IsDashboardUser]
+    permission_classes = [IsDashboardUser, ChatDataAccess]
 
     @extend_schema(parameters=[IDEMPOTENCY_PARAMETER])
     @idempotent

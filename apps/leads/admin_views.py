@@ -203,8 +203,9 @@ class BulkAssignLeadsView(APIView):
 
     @API.bulk_assign
     def post(self, request):
-        from apps.core.scope import is_staff_member, org_role
-        if not is_staff_member(request.user):          # FBG-002: STAFF memberships assign
+        from apps.core.scope import ORG_WRITE_ADMINS, admin_may_call, is_staff_member, org_role
+        # FBG-002: STAFF memberships assign; KI-159: platform admins by role
+        if not (is_staff_member(request.user) and admin_may_call(request, ORG_WRITE_ADMINS)):
             raise ApiError('Organization staff access required.', 'leads.admin_required', 403)
 
         data = request.data if isinstance(request.data, dict) else {}

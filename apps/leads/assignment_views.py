@@ -26,7 +26,7 @@ _ORG = OpenApiParameter('organization', str, description='Platform admins only')
 
 
 def organization(request, *, write: bool):
-    org = pipeline_organization(request, write=False)
+    org = pipeline_organization(request, write=write and request.user.role == 'admin')
     if request.user.role == 'admin':
         return org
     _, role = P.actor(request.user)

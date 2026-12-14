@@ -34,7 +34,10 @@ def _org(user):
 
 def start_export(request, report_type):
     from .models import Report
+    from apps.core.scope import LEAD_ADMINS, is_admin_for
     org = _org(request.user)
+    if request.user.role == 'admin' and report_type == 'leads_csv' and not is_admin_for(request.user, LEAD_ADMINS):
+        org = None                                           # KI-159
     if org is None:
         return Response({'detail': "Only the organization's owners and admins export its data.",
                          'error_info': {'code': 'permission_denied'}}, status=status.HTTP_403_FORBIDDEN)

@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
+from apps.core.scope import LeadDataAccess
 
 from . import offers as OF
 from .models import Lead, LeadOffer
@@ -63,7 +64,7 @@ def _refused(exc: OF.OfferError):
 class LeadOfferViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
                        viewsets.GenericViewSet):
     """Record offers and counter-offers; decide with ``POST …/<id>/decide/``. Offers are never edited."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, LeadDataAccess]
     serializer_class = OfferSerializer
 
     def get_queryset(self):

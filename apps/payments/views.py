@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from apps.escrow.models import EscrowDeal
 from apps.core.metrics import deal_locks_total
+from apps.core.scope import DEAL_ADMINS, is_admin_for
 from apps.core.webhooks import counted, mark
 from . import openapi as API
 from .models import Payment
@@ -59,7 +60,7 @@ class CreateCheckoutView(APIView):
     def post(self, request, deal_id):
         deal = get_object_or_404(EscrowDeal, id=deal_id)
 
-        if deal.buyer != request.user and request.user.role != 'admin':
+        if deal.buyer != request.user and not is_admin_for(request.user, DEAL_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         if deal.status != EscrowDeal.Status.INITIATED:
@@ -134,7 +135,7 @@ class PaymentReturnView(APIView):
         except EscrowDeal.DoesNotExist:
             return Response({'detail': 'Deal not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if deal.buyer != request.user and request.user.role != 'admin':
+        if deal.buyer != request.user and not is_admin_for(request.user, DEAL_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         return Response({
@@ -473,7 +474,7 @@ class SEPAPaymentView(APIView):
     def post(self, request, deal_id):
         deal = get_object_or_404(EscrowDeal, id=deal_id)
 
-        if deal.buyer != request.user and request.user.role != 'admin':
+        if deal.buyer != request.user and not is_admin_for(request.user, DEAL_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         if deal.status != EscrowDeal.Status.INITIATED:
@@ -553,7 +554,7 @@ class PaymentListView(APIView):
 
     @API.payments
     def get(self, request):
-        if request.user.role != 'admin':
+        if not is_admin_for(request.user, DEAL_ADMINS):
             return Response({'detail': 'Admin only.'}, status=status.HTTP_403_FORBIDDEN)
         payments = Payment.objects.select_related('user', 'escrow_deal').order_by('-created_at')[:200]
         data = [

@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.query_params import int_param, limit_offset
+from apps.core.scope import ChatDataAccess
 
 from . import contacts as C
 from . import pipeline as P
@@ -34,7 +35,8 @@ def _scope(request):
     from apps.core.scope import is_dashboard_user
     if not is_dashboard_user(request.user):           # FBG-002: any membership role, not only User.role
         raise exceptions.PermissionDenied('Dashboard access required.')
-    org = organization(request, write=False)
+    changes = request.method not in ('GET', 'HEAD', 'OPTIONS')
+    org = organization(request, write=changes and request.user.role == 'admin')      # KI-159; members: below
     return org, visible_leads(request)
 
 
@@ -137,7 +139,7 @@ class ContactDetailView(APIView):
 
 
 class ContactMessagesView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, ChatDataAccess]
 
     @extend_schema(operation_id='leads_contacts_messages', parameters=[_ORG, *_PAGE],
                    responses={200: OpenApiResponse(description='Messages newest first, with a `next` cursor')})

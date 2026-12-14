@@ -5,17 +5,19 @@ With ``X-Organization-ID`` (or for accounts the legacy rules gave nothing) the
 membership role decides: STAFF → every lead of the organization; AGENTS → the
 leads assigned to them in it; VIEWER → aggregates only. Without the header the
 legacy account-type rules stay: ``developer`` → the active org, ``agent`` → assigned.
+Platform admins: by platform role, every organization or nothing (KI-159).
 """
 from __future__ import annotations
 
 from django.db.models import Q
 
-from apps.core.scope import AGENTS, STAFF, VIEWER, membership_context, use_membership
+from apps.core.scope import (AGENTS, CHAT_ADMINS, LEAD_ADMINS, STAFF, VIEWER, is_admin_for, membership_context,
+                             use_membership)
 
 
 def scope_leads(user, qs, *, aggregates: bool = False):
     if user.role == 'admin':
-        return qs
+        return qs if is_admin_for(user, LEAD_ADMINS) else qs.none()
     if use_membership(user):
         org, role, agent = membership_context(user)
         if org is None:
@@ -52,7 +54,7 @@ def _org_visits(qs, org):
 
 def scope_appointments(user, qs):
     if user.role == 'admin':
-        return qs
+        return qs if is_admin_for(user, CHAT_ADMINS) else qs.none()
     if use_membership(user):
         org, role, agent = membership_context(user)
         if org is None:

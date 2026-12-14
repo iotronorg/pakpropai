@@ -158,6 +158,53 @@ class ApiTest(Dup):
         self.assertEqual((copy['id'], copy['lister_type'], copy['lister_name']), (str(b.pk), 'client', None))
 
 
+class DetailTest(Dup):
+    """KI-126: the public listing page lists the other copies."""
+
+    def detail(self, p):
+        r = APIClient().get(f'/api/v1/public/listings/{p.pk}/')
+        self.assertEqual(r.status_code, 200)
+        return r.data
+
+    def test_other_copies_in_order_without_private_fields(self):
+        a = self.make('a', price=10_000_000)
+        hidden_price = self.make('b', price=9_000_000, price_on_request=True)
+        dear = self.make('c', price=10_300_000, org=self.other)
+        cheap = self.make('d', price=9_800_000)
+        self.cluster(a, hidden_price, dear, cheap)
+        data = self.detail(a)
+        self.assertEqual([x['id'] for x in data['also_listed']], [str(cheap.pk), str(dear.pk), str(hidden_price.pk)])
+        self.assertEqual([x['price'] for x in data['also_listed']], [9_800_000, 10_300_000, None])
+        self.assertEqual((data['also_listed_count'], data['also_listed'][1]['lister_name']), (3, 'Copycat Realty'))
+        for private in ('owner', 'phone', 'organization', 'latitude'):
+            self.assertNotIn(private, data['also_listed'][0])
+
+    def test_only_public_copies_count(self):
+        a, b = self.make('a'), self.make('b')
+        sandbox = self.make('sandbox', is_sandbox=True)
+        taken_down = self.make('down')
+        Property.objects.filter(pk=taken_down.pk).update(status=Property.Status.SUSPENDED)
+        self.cluster(a, b, sandbox, taken_down, canonical=sandbox, status=DuplicateCluster.Status.CONFIRMED)
+        data = self.detail(a)
+        self.assertEqual(([x['id'] for x in data['also_listed']], data['also_listed_count']), ([str(b.pk)], 1))
+
+    def test_capped_list_with_the_full_count(self):
+        listings = [self.make(f'p{i}', price=10_000_000 + i) for i in range(S.ALSO_LISTED_SHOWN + 3)]
+        self.cluster(*listings)
+        data = self.detail(listings[0])
+        self.assertEqual((len(data['also_listed']), data['also_listed_count']),
+                         (S.ALSO_LISTED_SHOWN, S.ALSO_LISTED_SHOWN + 2))
+
+    def test_none_without_a_cluster_or_when_turned_off(self):
+        solo, a, b = self.make('solo'), self.make('a'), self.make('b')
+        self.cluster(a, b)
+        data = self.detail(solo)
+        self.assertEqual((data['also_listed'], data['also_listed_count']), ([], 0))
+        with override_settings(SEARCH_COLLAPSE_DUPLICATES=False):
+            data = self.detail(a)
+        self.assertEqual((data['also_listed'], data['also_listed_count']), ([], 0))
+
+
 class ToolTest(Dup):
     def test_tool_gives_the_count_only(self):
         user = make_client(phone='+923001235501')

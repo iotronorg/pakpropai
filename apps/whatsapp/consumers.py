@@ -128,9 +128,10 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
 
     @sync_to_async
     def _is_allowed(self, user, org_id):
-        # Platform admin can join any room
+        # Super, ops and support admins can join any room (KI-159)
         if user.role == "admin":
-            return True
+            from apps.core.scope import CHAT_ADMINS, is_admin_for
+            return is_admin_for(user, CHAT_ADMINS)
         # Agent or developer must be an active member of this org
         from apps.organizations.models import OrganizationMembership
         return OrganizationMembership.objects.filter(

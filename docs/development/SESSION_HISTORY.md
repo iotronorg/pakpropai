@@ -1074,3 +1074,21 @@
 ### Handoff → session 69
 1. `git status`: sessions 67–68 uncommitted on `fdf484e`; new files `apps/core/webhooks.py`, `tests/test_ki157_payment_webhooks.py`. **Do not commit** unless the owner asks.
 2. Remaining low items free of inputs: KI‑126 rest (other copies on the listing page) and KI‑123 contract phase (old audit readers); both need the frontend too.
+
+## 2026-12-14 — Session 69: KI‑126, KI‑158 (master session 14)
+- **Starting state:** clean; the owner had committed sessions 67–68 (`2144a87` "session 114").
+- **Completed:** KI‑126 (other copies on the listing page, with the frontend card); KI‑158 (High, found while reading the audit views for KI‑123).
+- **Recorded:** KI‑159 (operational data open to every admin account; owner decision).
+- **Tests:** **3449 passed, 1 skipped, 0 failed** (691 subtests, 934 s). **Not committed.**
+
+### Handoff → session 70
+1. `git status`: session 69 uncommitted on `2144a87`; new file `tests/test_ki158_platform_role_scope.py`. **Do not commit** unless the owner asks.
+2. KI‑159 once the owner names the roles. Otherwise KI‑123: compare what `/admin/audit-log` and the privacy log show with `audit-events/` (the trail has `actor_id`, not the phone), move the readers, then gate the old tables. Dropping tables needs owner approval.
+
+### Session 69, continued — KI‑159
+- Owner answered: leads = super, ops, compliance, billing, support; WhatsApp chats, platform enquiries, calls and viewings = super, ops, support; deals and deal payments = super, ops; AI and role‑less admins none. Done (ADR‑113). Recorded KI‑160.
+- **Tests:** full run **3463 passed, 2 failed, 1 skipped** (1081 subtests, 994 s); both failures were test fixtures (an admin without a platform role; a missing required field), corrected, and the two files rerun: **25 passed, 0 failed**. The full suite was not run again after that test-only change. **Not committed.**
+
+### Handoff → session 70 (replaces the one above)
+1. Session 69 is uncommitted on `2144a87`; new files `tests/test_ki158_platform_role_scope.py`, `tests/test_ki159_admin_data_roles.py`.
+2. Run the full suite once first. Then KI‑160 (small), then KI‑123: compare what `/admin/audit-log` and the privacy log show with `audit-events/`, move the readers, then gate the old tables (dropping them needs the owner).

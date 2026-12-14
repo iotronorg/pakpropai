@@ -20,6 +20,8 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.core.scope import LEAD_ADMINS, ORG_WRITE_ADMINS, is_admin_for
+
 from .models import Lead, LeadActivity, LeadOffer
 
 logger = logging.getLogger(__name__)
@@ -49,7 +51,7 @@ def _actor(user):
 def visible(user):
     qs = LeadOffer.objects.select_related('lead__user', 'property', 'created_by', 'organization')
     if user.role == 'admin':
-        return qs
+        return qs if is_admin_for(user, LEAD_ADMINS) else qs.none()
     org, staff, agent = _actor(user)
     if org is None:
         return qs.none()
@@ -63,7 +65,7 @@ def visible(user):
 
 def may_handle(user, lead: Lead) -> bool:
     if user.role == 'admin':
-        return True
+        return is_admin_for(user, ORG_WRITE_ADMINS)
     org, staff, agent = _actor(user)
     if org is None or org.pk != lead.organization_id:
         return False

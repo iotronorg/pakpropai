@@ -101,7 +101,8 @@ def actor(user):
 
 def may_move(user, lead: Lead) -> bool:
     if user.role == 'admin':
-        return True
+        from apps.core.scope import ORG_WRITE_ADMINS, is_admin_for
+        return is_admin_for(user, ORG_WRITE_ADMINS)
     org, role = actor(user)
     if org is None or org.pk != lead.organization_id:
         return False

@@ -169,7 +169,7 @@ class BackfillTest(TestCase):
         record(self.s, direction='outbound', body='new reply', wa_message_id='h2')
         api = APIClient()
         admin = make_client()
-        admin.role = 'admin'
+        admin.role, admin.platform_role = 'admin', 'super_admin'          # KI-159: chats need a platform role
         admin.is_staff = True
         admin.save()
         api.force_authenticate(admin)

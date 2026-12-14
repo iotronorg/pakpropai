@@ -86,6 +86,9 @@ class PublicListingSerializer(PublicCardSerializer):
     updated_at = serializers.DateTimeField()
     nearby = NearbySerializer(allow_null=True, help_text='Nearest OSM points within 3 km (T-4080)')
     contact = PublicContactSerializer(allow_null=True, help_text='"Ask on WhatsApp" (FBG-098); null = no button')
+    also_listed = ListingCopySerializer(many=True, help_text='Other public listings of what looks like the same '
+                                                             'property, at most 5 (KI-126)')
+    also_listed_count = serializers.IntegerField(help_text='All of them, including those not in `also_listed`')
 
 
 class PublicHitSerializer(serializers.Serializer):

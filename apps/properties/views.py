@@ -623,6 +623,9 @@ class PropertyViewSet(viewsets.ModelViewSet):
 
         if not (request.user.is_staff or request.user.role in ('admin', 'developer', 'agent')):
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        from apps.core.scope import LEAD_ADMINS, admin_may_call
+        if not admin_may_call(request, LEAD_ADMINS):                                   # KI-159
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
         lead = get_object_or_404(Lead, id=lead_id)
 
         # Org scoping: developers and agents can only access their own org's leads

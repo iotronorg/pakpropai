@@ -329,6 +329,12 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - ClamAV is tested against a fake clamd on localhost (INSTREAM protocol); no test runs real `clamav/clamav` signatures. Check EICAR on staging (§76).
 - Never edit source while a full suite is running: the container bind‑mounts the tree (see the invalid run on 2026‑11‑23).
 
+## Session 69 (2026-12-14) — KI‑126 (listing page copies), KI‑158 (platform roles)
+- Full suite: **3449 passed, 1 skipped, 0 failed** (691 subtests, 934 s).
+- New `test_ki158_platform_role_scope` (9): on the old code the refused‑role cases fail, including starting an erasure as ops, AI, billing, support or role‑less admin. `test_search_duplicates` +4 for the listing detail.
+- `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean; schema identical to the frontend snapshot.
+- **KI‑159 added afterwards:** full run **3463 passed, 2 failed, 1 skipped** (1081 subtests, 994 s); both failures were test fixtures (an admin without a platform role; a missing required field), corrected, and the two files rerun: **25 passed, 0 failed**. The full suite was not run again after that test-only change. New `test_ki159_admin_data_roles` (17 tests; run on the old code before the last one was added: 202 refused‑role checks fail). Checks and schema clean again.
+
 ## Session 68 (2026-12-12) — KI‑110, KI‑157
 - New `test_ki157_payment_webhooks` **7/7**. The plan tests against an export of the committed code (counting assertions removed) **fail** for a failed activation (both gateways), a missing cache entry and unmatched orders.
 - Related suites (billing, payments, deal lock, SEPA, verification, voice, SLO, runbooks): all pass (152 with the new file).

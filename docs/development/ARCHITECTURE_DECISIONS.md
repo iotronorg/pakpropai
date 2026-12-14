@@ -1592,3 +1592,20 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - **Alerts:** `PaymentWebhookFailed` (critical: `error` or `unmatched`, both only after a valid signature, so strangers can't trigger it); `PaymentWebhookRejected` (warning: five refusals in an hour; a wrong secret never reaches the rate `WebhookSignatureFailures` watches).
 - **Plans (KI‑157):** the idempotency row and the activation share a transaction. Provisioning is queued inside it on purpose: if the broker is down everything rolls back and the gateway's retry repeats it. An unmatched order keeps no row, so a resent event can still match.
 - **No API change:** URLs, status codes and bodies are as before.
+
+### ADR‑112 — Views shared by the platform and organizations check the platform role (session 69, KI‑158)
+- **Problem:** FBG‑038 gave admin‑only views sub‑role permissions, but views that also serve organizations (`IsAdminOrOrgAdmin`, `IsOrgReportReader`, `IsOrgAdminOrViewer`, in‑view checks) kept `role == 'admin'`. Any platform role, or an admin with none, read the whole audit trail, the privacy log, screenings and reports, and could start the erasure of any person.
+- **Decision:** the platform side of these views follows the approved role matrix §4.3: audit trail = super, ops, compliance; privacy log, screenings, PII counts and erasure = super, compliance (`ComplianceOrOrgAdmin`); AI costs = super, ops, AI, billing; reports = super, ops, billing (`core/scope.py`). The erasure service checks it too. Organization access is unchanged.
+- **Erasure status:** `compliance/rtbf/{id}/` now follows the list's rule (the organization's owner, requests it started; others' 404). It checked the role of the person being erased.
+- **Leads, inbox, viewings, deals (KI‑159):** see ADR‑113.
+- **Rule:** never test `user.role == 'admin'` alone in a new shared view; use `is_platform_role(...)`.
+
+### ADR‑113 — Platform roles for the organizations' operational data (session 69, KI‑159)
+- **Decision (owner, 2026‑12‑14), reading:** leads = super, ops, compliance, billing, support; WhatsApp chats, platform enquiries, calls and viewings = super, ops, support; deals and deal payments = super, ops; AI and role‑less admins none. Roles live in `core/scope.py` (`LEAD_ADMINS`, `CHAT_ADMINS`, `DEAL_ADMINS`).
+- **Applied with it (not asked separately):** *changing* leads, organizations' chats and viewings needs the existing `admin.orgs.write` (super, ops). Support still answers the platform's own WhatsApp number and platform enquiries. Voice calls follow the chat roles.
+- **Chat text on a lead follows the chat roles:** `messages/`, `conversations/`, `summarize/`, `suggest-replies/`, contact messages; `last_message_preview` and `conversation` are null for compliance and billing admins.
+- **Admin accounts are judged by platform role only;** a membership does not widen them. Alerts about platform enquiries and hand‑offs go only to admins who can open them.
+- Organizations and buyers: unchanged. Not covered: KI‑160.
+
+### ADR‑070 addendum — Copies on the listing page (session 69, KI‑126)
+- `GET public/listings/{slug_or_id}/` adds `also_listed` (at most 5) and `also_listed_count`, with the search's fields, visibility and order (hidden prices last, so their position reveals nothing). No search filters apply. Empty while `SEARCH_COLLAPSE_DUPLICATES` is off. One extra query, only for a clustered listing.

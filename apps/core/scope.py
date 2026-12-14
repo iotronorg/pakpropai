@@ -82,7 +82,31 @@ def org_for_roles(user, roles):
 
 
 # FBG-009: organization reports and dashboards (role matrix reports.view_org; owner decision v1.1).
+# KI-158: the platform side of the same views needs the matrix's platform role (§4.3), not any admin.
+REPORT_ADMINS = ('ops_admin', 'billing_admin')                    # admin.reports
+AI_COST_ADMINS = ('ops_admin', 'ai_admin', 'billing_admin')       # admin.ai.costs
+# KI-159 (owner 2026-12-14): who on the platform side reads the organizations' operational data. Changes to it
+# need ``admin.orgs.write``. For admin accounts only the platform role counts, never a membership.
+LEAD_ADMINS = ('ops_admin', 'compliance_admin', 'billing_admin', 'support_admin')   # leads, tasks, offers, contacts
+CHAT_ADMINS = ('ops_admin', 'support_admin')                      # WhatsApp chats, threads, calls, viewings
+DEAL_ADMINS = ('ops_admin',)                                      # deals and deal payments
+ORG_WRITE_ADMINS = ('ops_admin',)                                 # admin.orgs.write
 REPORT_ROLES = ('owner', 'org_admin', 'team_manager', 'sales_manager', VIEWER)
+
+
+def is_admin_for(user, roles) -> bool:
+    """A platform admin whose role is ``super_admin`` or one of ``roles`` (KI-159)."""
+    from .permissions import is_platform_role
+    return is_platform_role(user, *roles)
+
+
+def admin_may_call(request, read, write=ORG_WRITE_ADMINS) -> bool:
+    """KI-159: everyone who is not a platform admin passes (the view's own rules decide); admins need ``read``
+    for GET and ``write`` for anything else."""
+    user = request.user
+    if getattr(user, 'role', None) != 'admin':
+        return True
+    return is_admin_for(user, read if request.method in ('GET', 'HEAD', 'OPTIONS') else write)
 
 
 def report_org(user):
@@ -93,17 +117,34 @@ def report_org(user):
 try:
     from rest_framework.permissions import BasePermission
 
+    from .permissions import is_platform_role
+
+    class LeadDataAccess(BasePermission):
+        """KI-159: platform admins read leads by role; changes need ``admin.orgs.write``."""
+        def has_permission(self, request, view):
+            return admin_may_call(request, LEAD_ADMINS)
+
+    class ChatDataAccess(BasePermission):
+        """KI-159: platform admins read chats, calls and viewings by role; changes need ``admin.orgs.write``."""
+        def has_permission(self, request, view):
+            return admin_may_call(request, CHAT_ADMINS)
+
     class IsOrgReportReader(BasePermission):
-        """Platform admin, or owner/org admin/team or sales manager/viewer of the active organization."""
+        """Platform report admin, or owner/org admin/team or sales manager/viewer of the active organization."""
         def has_permission(self, request, view):
             user = request.user
-            return bool(user and user.is_authenticated and (user.role == 'admin' or report_org(user) is not None))
+            if not (user and user.is_authenticated):
+                return False
+            return is_platform_role(user, *REPORT_ADMINS) if user.role == 'admin' else report_org(user) is not None
 
     class IsOrgAdminOrViewer(BasePermission):
-        """Platform admin, or owner/org admin/viewer of the active organization (AI usage reads)."""
+        """Platform AI cost admin, or owner/org admin/viewer of the active organization (AI usage reads)."""
         def has_permission(self, request, view):
             user = request.user
-            return bool(user and user.is_authenticated
-                        and (user.role == 'admin' or org_for_roles(user, ADMINS + (VIEWER,)) is not None))
+            if not (user and user.is_authenticated):
+                return False
+            if user.role == 'admin':
+                return is_platform_role(user, *AI_COST_ADMINS)
+            return org_for_roles(user, ADMINS + (VIEWER,)) is not None
 except ImportError:  # pragma: no cover
     pass

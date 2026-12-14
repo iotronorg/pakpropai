@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404
 from apps.properties.models import Property
 from apps.core.metrics import deal_locks_total
 from apps.core.permissions import get_user_org
+from apps.core.scope import DEAL_ADMINS, is_admin_for
 from . import openapi as API
 from .models import EscrowDeal
 from .serializers import EscrowDealSerializer, InitiateDealLockSerializer, ConfirmPaymentSerializer
@@ -86,12 +87,14 @@ def _check_high_risk_deal(prop, deal) -> None:
 
 class IsDashboardUser(permissions.BasePermission):
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role in ('admin', 'agent', 'developer')
+        return request.user.is_authenticated and (
+            is_admin_for(request.user, DEAL_ADMINS) or request.user.role in ('agent', 'developer'))
 
 
 class IsAdmin(permissions.BasePermission):
+    """Super or ops admin (KI-159)."""
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role == 'admin'
+        return is_admin_for(request.user, DEAL_ADMINS)
 
 
 class DealLockInitiateView(APIView):
@@ -242,7 +245,7 @@ class DealLockConfirmView(APIView):
             org = get_user_org(request.user)
             if not org or deal.property.organization != org:
                 return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
-        elif request.user.role != 'admin':
+        elif not is_admin_for(request.user, DEAL_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         if deal.status != EscrowDeal.Status.INITIATED:
@@ -275,7 +278,7 @@ class DealLockCancelView(APIView):
     @API.cancel
     def patch(self, request, pk):
         deal = get_object_or_404(EscrowDeal, pk=pk)
-        is_admin = request.user.role == 'admin'
+        is_admin = is_admin_for(request.user, DEAL_ADMINS)
         is_buyer = deal.buyer_id == request.user.pk
         is_org_admin = False
         if request.user.role == 'developer':
@@ -313,7 +316,7 @@ class DealLockListView(generics.ListAPIView):
         if status_filter:
             qs = qs.filter(status=status_filter)
 
-        if user.role == 'admin':
+        if is_admin_for(user, DEAL_ADMINS):
             return qs
         if user.role == 'agent':
             try:
@@ -347,7 +350,7 @@ class DealLockDetailView(generics.RetrieveAPIView):
     def get_queryset(self):
         user = self.request.user
         base = EscrowDeal.objects.select_related('property', 'buyer', 'seller', 'agent')
-        if user.role == 'admin':
+        if is_admin_for(user, DEAL_ADMINS):
             return base
         if user.role == 'agent':
             try:
@@ -372,7 +375,7 @@ class DealLockSellerConfirmView(APIView):
         deal = get_object_or_404(EscrowDeal, pk=pk)
 
         # Allow: the seller themselves, the assigned agent, or admin
-        is_admin  = request.user.role == 'admin'
+        is_admin  = is_admin_for(request.user, DEAL_ADMINS)
         _dev_org = get_user_org(request.user) if request.user.role == 'developer' else None
         is_seller = (
             deal.property.owner_id == request.user.pk
@@ -424,7 +427,7 @@ class DealLockReleaseView(APIView):
             org = get_user_org(request.user)
             if not org or deal.property.organization != org:
                 return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
-        elif request.user.role != 'admin':
+        elif not is_admin_for(request.user, DEAL_ADMINS):
             return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
 
         if deal.status != EscrowDeal.Status.LOCKED:
