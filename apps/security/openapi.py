@@ -15,5 +15,5 @@ chain_verify = extend_schema(
     parameters=[OpenApiParameter('limit', int, description='1–10000, default 1000')],
     responses={200: inline_serializer('SecurityChainVerify', {
         'valid': s.BooleanField(), 'message': s.CharField(), 'records_checked': s.IntegerField()}), 403: ERROR},
-    description='Checks the hash chain of the newest `limit` security events; `records_checked` is the number '
-                'actually read (FBG-123).')
+    description='Checks the hash chain of the newest `limit` audit trail events, which include the security events; '
+                '`records_checked` is the number actually read (FBG-123, KI-123).')

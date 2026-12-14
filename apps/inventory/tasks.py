@@ -1,9 +1,10 @@
 import json
 import logging
 
-import requests
 from celery import shared_task
 from django.utils import timezone
+
+from apps.core import outbound
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +97,7 @@ def dispatch_delta_to_platform(self, connection_id: str, property_id: str, delta
     record.attempt_count += 1
     try:
         signature = _sign_payload(json.dumps(delta, sort_keys=True).encode(), connection.api_secret)
-        resp = requests.post(
+        resp = outbound.post(
             f'{connection.base_url}/webhook',
             json={'property_id': property_id, 'delta': delta},
             headers={'X-Signature': f'sha256={signature}', 'X-Api-Key': connection.api_key},
@@ -108,6 +109,10 @@ def dispatch_delta_to_platform(self, connection_id: str, property_id: str, delta
         record.error_detail = ''
         record.save(update_fields=['status', 'delivered_at', 'error_detail', 'attempt_count'])
         cache.set(idempotency_key, '1', 86400)
+    except outbound.BlockedAddress:                       # KI-161: the same every time, no retry
+        record.status = 'failed'
+        record.error_detail = 'The platform address was not found.'
+        record.save(update_fields=['status', 'error_detail', 'attempt_count'])
     except Exception as exc:
         countdown = _RETRY_DELAYS[min(self.request.retries, len(_RETRY_DELAYS) - 1)]
         record.error_detail = str(exc)[:500]

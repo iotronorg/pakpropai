@@ -200,4 +200,10 @@ Priority: P0 (blocker) → P3.
 | KI‑126 | [x] | P3 | Other copies of a property on the public listing detail | Session 69, ADR‑070 addendum. `apps/properties/{listing_search,public_listings,public_views}.py`; `tests/test_search_duplicates.py` +4 |
 | KI‑158 | [x] | P0 | Platform roles enforced on views shared with organizations (audit trail, compliance, erasure, AI costs, reports) | Session 69, ADR‑112. `apps/core/{permissions,scope,audit_views}.py`, `apps/compliance/{views,erasure}.py`, `apps/reports/views.py`; `tests/test_ki158_platform_role_scope.py` (9) |
 | KI‑159 | [x] | P1 | Platform roles for leads, inbox, viewings and deals | Session 69, ADR‑113 (owner 2026‑12‑14). `apps/core/scope.py` and the lead, chat, viewing, voice, deal and payment views; `tests/test_ki159_admin_data_roles.py` (17) |
-| KI‑160 | [ ] | P3 | Property audits and portal connections check the platform role | Found session 69 |
+| KI‑160 | [x] | P3 | Property audits and portal connections check the platform role | Session 70, ADR‑113 addendum. `apps/{audit,inventory}/views.py`; `tests/test_ki160_system_admin_views.py` (5) |
+| KI‑161 | [x] | P1 | Organization‑supplied addresses cannot reach internal services | Session 70, ADR‑114. `apps/core/outbound.py`, `apps/inventory/`; `tests/test_ki161_outbound_addresses.py` (8) |
+| KI‑162 | [x] | P1 | Erasure empties the older admin log too | Session 70. `apps/core/audit.py`, `apps/compliance/erasure.py`; `tests/test_audit_trail.py` |
+| KI‑123 | [x] | P3 | One audit trail: old readers move | Session 70: admin log (both repos). Session 71: privacy log, its CSV, the erasure list, security events and their chain check read the trail. The three old tables are only written (and shown in Django admin). Dropping them: owner, after the first production release, with PROD‑MIG‑001 |
+| KI‑164 | [x] | P2 | Privacy log subjects are a keyed hash | Session 71. `apps/compliance/erasure.py` `subject_id`; `tests/test_ki123_privacy_log_on_trail.py` |
+| KI‑165 | [x] | P2 | A sanction's ID number added in the console matches in screening | Session 71. `apps/compliance/{views,aml_gateway}.py`; same test file |
+| KI‑163 | [x] | P3 | Erasure empties a person's security events | Session 71, owner 2026‑12‑14. `redact_security_events`, step `security_events_redacted`; `tests/test_ki163_security_events_on_trail.py` |

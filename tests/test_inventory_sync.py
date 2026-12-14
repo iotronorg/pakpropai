@@ -35,7 +35,7 @@ class AdapterAbstractMethodsTest(TestCase):
 class RunSyncMapsListingsTest(TestCase):
     """run_sync maps external listing to Property delta via field_mappings."""
 
-    @patch('apps.inventory.adapters.zameen.requests.get')
+    @patch('apps.core.outbound.get')
     def test_sync_applies_mapped_fields(self, mock_get):
         dev, org = make_developer()
         prop = make_property(org=org, title='Old Title', city='Lahore')
@@ -196,7 +196,7 @@ class SyncAllConnectionsFanOutTest(TestCase):
 class OrgIsolationTest(TestCase):
     """Connection A never touches org B's properties."""
 
-    @patch('apps.inventory.adapters.zameen.requests.get')
+    @patch('apps.core.outbound.get')
     def test_sync_scoped_to_connection_org(self, mock_get):
         dev_a, org_a = make_developer(org_name='Org A')
         dev_b, org_b = make_developer(org_name='Org B')
@@ -236,7 +236,7 @@ class IdempotentDeltaTest(TestCase):
 class DeltaIdempotencyRedisTest(TestCase):
     """dispatch_delta_to_platform skips duplicate delta hash."""
 
-    @patch('apps.inventory.tasks.requests.post')
+    @patch('apps.core.outbound.post')
     @patch('apps.inventory.tasks._sign_payload', return_value='sig')
     def test_duplicate_delta_skipped(self, mock_sign, mock_post):
         from django.core.cache import cache
@@ -268,7 +268,7 @@ def _jwt_client(user):
 class ConnectionTestViewTest(TestCase):
     """ConnectionTestView returns connected/error status shape."""
 
-    @patch('apps.inventory.adapters.zameen.requests.get')
+    @patch('apps.core.outbound.get')
     def test_connection_test_connected(self, mock_get):
         dev, org = make_developer()
         connection = _make_connection(org)

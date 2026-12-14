@@ -1,5 +1,4 @@
 import csv
-import hashlib
 import io
 import logging
 from datetime import timedelta
@@ -14,21 +13,18 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
-from apps.core.models import AuditLog
+from apps.core.audit import PRIVACY_FACTS, PRIVACY_LOG
+from apps.core.models import AuditEvent, AuditLog
 from apps.core.permissions import PlatformCompliance, ComplianceOrOrgAdmin, get_admin_org
 
 from . import openapi as API
 from .models import (
     DataExportFile, DataExportRequest, DataDeletionRequest,
-    PIIDetectionEvent, PrivacyAuditLog,
+    PIIDetectionEvent,
     ComplianceSanctionRecord, SanctionScreeningResult,
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _sha256(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
 
 
 class ConsentView(APIView):
@@ -161,7 +157,7 @@ class DataDeletionView(APIView):
 
 # ── Privacy compliance views ────────────────────────────────────────────────
 
-def _org_rows(request, qs):
+def _org_rows(request, qs, column='org_id'):
     """
     The rows the caller may read (FBG-082): a super or compliance admin all of them (``?org=`` narrows), anyone
     else only those of the organization they administer. No organization → nothing, whatever the
@@ -173,24 +169,47 @@ def _org_rows(request, qs):
             import uuid
             from rest_framework.exceptions import ValidationError
             try:
-                return qs.filter(org_id=uuid.UUID(org_id))
+                return qs.filter(**{column: str(uuid.UUID(org_id))})
             except ValueError:
                 raise ValidationError({'org': 'Must be an organization id.'}) from None
         return qs
     org = get_admin_org(request.user)
-    return qs.filter(org=org) if org is not None else qs.none()
+    return qs.filter(**{column: str(org.pk)}) if org is not None else qs.none()
 
 
 def _privacy_rows(request):
-    """The privacy log rows the caller may read, with the list's filters (the export uses the same, FBG-114)."""
-    qs = _org_rows(request, PrivacyAuditLog.objects.order_by('-created_at'))
+    """
+    The privacy log rows the caller may read, with the list's filters (the export uses the same, FBG-114).
+    Read from the audit trail (KI-123); its other privacy events (opt-outs, exports) are not part of this log.
+    """
+    qs = _org_rows(request, AuditEvent.objects.filter(source=PRIVACY_LOG).order_by('-seq'), 'organization_id')
     action = request.query_params.get('action')
     if action:
-        qs = qs.filter(action=action)
+        qs = qs.filter(action=f'privacy.{action}')
     jurisdiction = request.query_params.get('jurisdiction')
     if jurisdiction:
-        qs = qs.filter(jurisdiction=jurisdiction)
+        qs = qs.filter(meta__jurisdiction=jurisdiction)
     return qs
+
+
+def _privacy_entry(e) -> dict:
+    facts = {k: e.meta[k] for k in PRIVACY_FACTS if k in e.meta}
+    return {
+        'id':                 e.meta['legacy_id'],
+        'action':             e.action.removeprefix('privacy.'),
+        'actor_id':           e.actor_id or None,
+        'subject_identifier': e.target_id,
+        'jurisdiction':       e.meta['jurisdiction'],
+        'regulation':         e.meta['regulation'],
+        'details':            {**facts, **e.personal.get('details', {})},     # facts outlive the actor's erasure
+        'is_sensitive':       e.meta['sensitive'],
+        'created_at':         e.at,
+    }
+
+
+def _erasures_started():
+    """Who started which erasure request, from the trail (KI-123): ``meta.request_id``."""
+    return AuditEvent.objects.filter(source=PRIVACY_LOG, action='privacy.erasure_initiated')
 
 
 def _screening_rows(request):
@@ -238,13 +257,7 @@ class PrivacyAuditLogView(APIView):
 
     @API.privacy_log
     def get(self, request):
-        qs = _privacy_rows(request)
-
-        data = list(qs.values(
-            'id', 'action', 'actor_id', 'subject_identifier',
-            'jurisdiction', 'regulation', 'details', 'is_sensitive', 'created_at',
-        )[:200])
-        return Response(data)
+        return Response([_privacy_entry(e) for e in _privacy_rows(request)[:200]])
 
 
 class RightToBeForgottenView(APIView):
@@ -308,11 +321,11 @@ class RTBFListView(APIView):
         from apps.core.query_params import limit_offset
         from rest_framework.exceptions import PermissionDenied, ValidationError
         qs = DataDeletionRequest.objects.order_by('-requested_at')
-        started = PrivacyAuditLog.objects.filter(action=PrivacyAuditLog.Action.ERASURE_INITIATED)
+        started = _erasures_started()
         if request.user.role == 'admin':
             if (org_id := request.query_params.get('org')):
                 try:
-                    started = started.filter(org_id=uuid.UUID(org_id))
+                    started = started.filter(organization_id=str(uuid.UUID(org_id)))
                 except ValueError:
                     raise ValidationError({'org': 'Must be an organization id.'}) from None
                 qs = qs.filter(id__in=_request_ids(started))
@@ -321,7 +334,7 @@ class RTBFListView(APIView):
             # Same rule as one request (RTBFStatusView): the organization's owner.
             if org is None or _membership_role_by_id(request.user, org.pk) != 'owner':
                 raise PermissionDenied("Only the organization's owner sees its erasure requests.")
-            qs = qs.filter(id__in=_request_ids(started.filter(org=org)))
+            qs = qs.filter(id__in=_request_ids(started.filter(organization_id=str(org.pk))))
         S = DataDeletionRequest.Status
         if (wanted := request.query_params.get('status')):
             if wanted not in S.values:
@@ -335,7 +348,7 @@ class RTBFListView(APIView):
 def _request_ids(log_rows) -> list:
     import uuid
     ids = []
-    for value in log_rows.values_list('details__request_id', flat=True):
+    for value in log_rows.values_list('meta__request_id', flat=True):
         try:
             ids.append(uuid.UUID(str(value)))
         except ValueError:
@@ -360,8 +373,7 @@ class RTBFStatusView(APIView):
             # checked used to be that of the person being erased, so no owner could follow a request.)
             if org is None or _membership_role_by_id(request.user, org.pk) != 'owner':
                 return Response({'detail': 'Forbidden.'}, status=status.HTTP_403_FORBIDDEN)
-            if not PrivacyAuditLog.objects.filter(action=PrivacyAuditLog.Action.ERASURE_INITIATED, org=org,
-                                                  details__request_id=str(req.id)).exists():
+            if not _erasures_started().filter(organization_id=str(org.pk), meta__request_id=str(req.id)).exists():
                 return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         return Response(_erasure(req))
@@ -378,9 +390,10 @@ class PrivacyAuditExportView(APIView):
         writer = csv.writer(buf)
         writer.writerow(['id', 'action', 'subject_identifier', 'jurisdiction',
                          'regulation', 'is_sensitive', 'created_at'])
-        for row in qs.values_list('id', 'action', 'subject_identifier',
-                                   'jurisdiction', 'regulation', 'is_sensitive', 'created_at'):
-            writer.writerow(row)
+        for e in qs.iterator():
+            row = _privacy_entry(e)
+            writer.writerow([row[k] for k in ('id', 'action', 'subject_identifier', 'jurisdiction', 'regulation',
+                                              'is_sensitive', 'created_at')])
 
         response = HttpResponse(buf.getvalue(), content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="privacy_audit.csv"'
@@ -497,7 +510,7 @@ class ComplianceSanctionListView(APIView):
 
     @API.sanction_add
     def post(self, request):
-        import hashlib as _hl
+        from apps.compliance.aml_gateway import hash_id
         name       = (request.data.get('name') or '').strip()
         id_number  = (request.data.get('id_number') or '').strip()
         id_type    = request.data.get('id_type', '')
@@ -508,7 +521,7 @@ class ComplianceSanctionListView(APIView):
             return Response({'detail': 'name is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
         prefix   = id_number[:4] if id_number else ''
-        id_hash  = _hl.sha256(id_number.encode()).hexdigest() if id_number else ''
+        id_hash  = hash_id(id_number) if id_number else ''
 
         record = ComplianceSanctionRecord.objects.create(
             name=name,

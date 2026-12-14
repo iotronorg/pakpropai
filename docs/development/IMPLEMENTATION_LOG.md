@@ -1131,3 +1131,18 @@
 ### Session 69, continued — KI‑159 (ADR‑113)
 - `apps/core/scope.py`: role sets, `is_admin_for`, `admin_may_call`, `LeadDataAccess`, `ChatDataAccess`; used in `apps/leads` (views, scope, serializers, contacts, tasks, offers, pipeline, assignment, bulk assign), `apps/whatsapp` (control, inbox, history, live room), `apps/voice`, `apps/viewings`, `apps/enquiries`, `apps/escrow`, `apps/payments`, `properties/recommended/` and the leads export.
 - **API:** shape unchanged (schema identical); admin accounts without the role now get 403 (404 or no rows in a few places). No migration.
+
+## 2026-12-14 — Session 70: KI‑160, KI‑161 (ADR‑114), KI‑162, KI‑123 part (master session 15)
+- **KI‑160:** `apps/audit/views.py` `IsAdmin` = `PlatformSystem`; `apps/inventory/views.py` `_IsOrgAdminOrAdmin`.
+- **KI‑161:** new `apps/core/outbound.py`; used by `apps/inventory/adapters/*` and `tasks.dispatch_delta_to_platform`; `validate_base_url`.
+- **KI‑162:** `apps/core/audit.py` `redact_admin_log`; erasure step `admin_log_redacted`.
+- **KI‑123:** `apps/core/audit_views.py` `kind`, phone in `actor`, `actor_phone`.
+- **API:** additive on `audit-events/`; `audit-log/` marked deprecated; 403 for admins without super or ops on `audit/*` and `inventory/*`; 400 for a non‑public `base_url`. No migration.
+
+## 2026-12-14 — Session 71: KI‑123, KI‑163, KI‑164, KI‑165 (master session 16)
+- **KI‑123:** `apps/compliance/views.py` `_privacy_rows`, `_privacy_entry`, `_erasures_started` read `core.AuditEvent`; `apps/core/audit.py` `mirror_privacy_log` keeps the erasure request's id and counts in `meta` (`PRIVACY_FACTS`).
+- **KI‑164:** `apps/compliance/erasure.py` `subject_id` (keyed) replaces `_sha256`.
+- **KI‑165:** `POST compliance/sanctions/` uses `aml_gateway.hash_id`, which now ignores dashes, spaces and letter case.
+- **New test file:** `tests/test_ki123_privacy_log_on_trail.py` (8).
+- **KI‑123, KI‑163 (after the owner's decision):** `apps/security/{views,serializers}.py` read the trail in the old shape; `audit.verify(newest=)` replaces `ApiSecurityEvent.verify_chain`/`verify_recent` (removed); `audit.redact_security_events`, erasure step `security_events_redacted`; the mirror stores one spelling per IP address, so the filter finds IPv6. New test file `tests/test_ki163_security_events_on_trail.py` (6).
+- **API:** same readers, filters and fields. One schema description changed (`security/chain-verify/` checks the newest audit trail events); adopted by frontend session 81. No migration.

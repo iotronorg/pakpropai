@@ -722,3 +722,15 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - No migration and no setting.
 - **Behaviour change:** admin accounts see the audit trail, compliance data, AI costs and reports only with the platform role the matrix names; only super and compliance admins erase any person. Check that each platform admin has the right role before deploying.
 - **KI‑159 (ADR‑113), behaviour change:** leads = super, ops, compliance, billing, support; WhatsApp chats, platform enquiries, calls and viewings = super, ops, support; deals and deal payments = super, ops; AI and role‑less admins none. Changes to organizations' data: super and ops.
+
+## 95. Session-70 changes: KI‑160, KI‑161 (ADR‑114), KI‑162, KI‑123
+- No migration and no setting. Deploy the backend before the web app (the audit trail page uses the new filter).
+- **Behaviour change:** property audits, benchmarks and organizations' portal connections answer only super and ops admins.
+- **Behaviour change:** a portal connection whose address is not on the public internet stops syncing ("The platform address was not found."). The workers must reach portals directly: an egress proxy set by environment variable is not used for these calls.
+- Anyone erased before this version: their entries in `audit_logs` were not emptied. Production starts on a fresh database, so nothing to do there.
+
+## 96. Session-71 changes: KI‑123, KI‑163, KI‑164, KI‑165
+- No migration and no setting. `FIELD_HASH_KEY` must be set and never change (already required, §72).
+- A fresh database (production) needs nothing.
+- **Behaviour change:** erasing a person empties the address and request details of their security events.
+- A server that already holds data: people erased before this version keep those details in `api_security_events`. Security events from before the audit trail are not listed. The privacy log and the organizations' erasure list start from what the audit trail has, and erasure requests from before this version are not linked to their organization there. Sanction records with an ID number: run `sync_sanctions` again, and remove and re‑add the ones entered in the console.

@@ -1,7 +1,6 @@
 import logging
 
-import requests
-
+from apps.core import outbound
 from apps.inventory.adapters.base import ExternalPlatformAdapter, fetch_json, listings_in
 
 logger = logging.getLogger(__name__)
@@ -35,7 +34,7 @@ class ZameenAdapter(ExternalPlatformAdapter):
     def push_update(self, property_id: str, delta: dict) -> bool:
         try:
             base = self.config.base_url or _BASE_URL
-            resp = requests.patch(
+            resp = outbound.patch(
                 f'{base}/properties/{property_id}',
                 json=delta,
                 headers={'X-Api-Key': self.config.api_key},

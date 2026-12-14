@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import re
 import uuid
@@ -14,8 +13,13 @@ _REDACTED = '[REDACTED]'
 _DELETED  = '[DELETED]'
 
 
-def _sha256(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
+def subject_id(phone: str) -> str:
+    """
+    Who a privacy log row is about, without saying who (KI-164). Keyed: a plain hash of a phone number is
+    reversed by trying every number, and these rows outlive the erasure.
+    """
+    from apps.core.crypto import blind_index
+    return blind_index(f'privacy-subject:{phone}')
 
 
 class RTBFOrchestrator:
@@ -60,7 +64,7 @@ class RTBFOrchestrator:
             org=org,
             action=PrivacyAuditLog.Action.ERASURE_INITIATED,
             actor=requested_by_user,
-            subject_identifier=_sha256(phone_e164),
+            subject_identifier=subject_id(phone_e164),
             jurisdiction=regulation_str,
             regulation=regulation_str,
             details={'request_id': str(req.id)},
@@ -84,7 +88,7 @@ class RTBFOrchestrator:
         request.save(update_fields=['status'])
 
         user = request.user
-        subject, org = _sha256(user.phone), _primary_org(user)
+        subject, org = subject_id(user.phone), _primary_org(user)
         type(user).objects.filter(pk=user.pk).update(is_active=False)
         scope, errors = {}, {}
         for name, step in (*_STEPS, ('user_anonymized', _account)):
@@ -288,6 +292,18 @@ def _audit_events(user):
     return redact_person(user, _phones(user))
 
 
+def _admin_log(user):
+    """The older admin log holds the same details until it is dropped (KI-162, KI-123)."""
+    from apps.core.audit import redact_admin_log
+    return redact_admin_log(user, _phones(user))
+
+
+def _security_events(user):
+    """The older copy of the trail's security events (KI-163, owner 2026-12-14)."""
+    from apps.core.audit import redact_security_events
+    return redact_security_events(user, _phones(user))
+
+
 def _viewings(user):
     from apps.viewings.services import erase_user
     return erase_user(user)
@@ -401,7 +417,9 @@ _STEPS = (
     ('lead_messages_deleted', _lead_messages), ('wa_messages_deleted', _whatsapp),
     ('document_scans_deleted', _documents), ('campaign_recipients_deleted', _campaigns), ('voice_calls_emptied', _voice),
     ('ai_pending_actions_deleted', _ai_records), ('ai_conversations_deleted', _ai_conversations),
-    ('security_logs_redacted', _security_logs), ('audit_events_redacted', _audit_events), ('viewings_redacted', _viewings), ('enquiries_deleted', _enquiries),
+    ('security_logs_redacted', _security_logs), ('audit_events_redacted', _audit_events), ('admin_log_redacted', _admin_log),
+    ('security_events_redacted', _security_events),
+    ('viewings_redacted', _viewings), ('enquiries_deleted', _enquiries),
     ('preferences_deleted', _preferences), ('reports_redacted', _moderation), ('generated_reports_deleted', _reports),
     ('export_files_deleted', _export_files), ('private_listings_removed', _private_listings),
     ('notifications_deleted', _notifications), ('agent_profiles_redacted', _agent_profile),

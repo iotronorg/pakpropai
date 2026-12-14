@@ -1609,3 +1609,26 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 
 ### ADR‑070 addendum — Copies on the listing page (session 69, KI‑126)
 - `GET public/listings/{slug_or_id}/` adds `also_listed` (at most 5) and `also_listed_count`, with the search's fields, visibility and order (hidden prices last, so their position reveals nothing). No search filters apply. Empty while `SEARCH_COLLAPSE_DUPLICATES` is off. One extra query, only for a clustered listing.
+
+### ADR‑114 — Addresses an organization supplies are called only if public (session 70, KI‑161)
+- **Problem:** `ExternalPlatformConnection.base_url` is typed by an organization and then called by our servers (connection test, sync, push, delivery). It could name the metadata service, Redis or another internal service, directly, by a DNS name, or by a redirect.
+- **Decision:** `apps/core/outbound.py` (`get`, `post`, `put`, `patch`) is `requests` with the peer address checked on the open socket, before anything is sent; redirects and changed DNS answers are covered because every connection is checked. Environment proxies are ignored there (the peer would be the proxy). The form also refuses obvious internal names and addresses (400 on `base_url`).
+- **Errors:** a refused address reads as a wrong address (`inventory.portal_not_found`), without retry. No new code, so no client change.
+- **Rule:** any URL a customer supplies goes through `apps.core.outbound`. Operator‑configured URLs may use `requests`.
+- Plain `http` addresses are still accepted by the API (the web app asks for https).
+
+### ADR‑113 addendum — Property audits and portal connections (session 70, KI‑160)
+- Property audits, their PDFs and benchmarks: `admin.system` (super, ops), as the console. A person still opens their own audit's PDF.
+- Portal connections and conflicts have no row in the matrix; the narrowest fitting rule was taken: super and ops. The owner can widen it. An admin cannot create a connection (400 `inventory.organization_required`; it was a 500).
+
+### ADR‑060 addendum — The console reads one trail for admin actions (session 70, KI‑123, KI‑162)
+- `audit-events/` gains `kind` (the older log's action), an `actor` given as part of a phone number, and `actor_phone`, for platform admins only; `target_type` ignores case. `audit-log/` is deprecated, not removed: it still shows rows written before the trail existed.
+- Erasure also empties the older admin log's copy (`redact_admin_log`, step `admin_log_redacted`); a `detail` that is only an action code stays.
+- **Still on old tables:** the privacy log (its own role, jurisdiction filters and CSV) and security events. `ApiSecurityEvent` keeps an address and user id inside its hash chain, so erasure cannot empty them: KI‑163.
+
+### ADR‑060 addendum 2 — The privacy log is read from the trail (session 71, KI‑123, KI‑164)
+- `compliance/privacy-audit/`, its CSV, and the "which organization started this erasure" rule of `compliance/rtbf/` read `AuditEvent(source='compliance.PrivacyAuditLog')`. Same readers (`ComplianceOrOrgAdmin`, not the trail's `admin.audit`), filters and fields; `compliance.PrivacyAuditLog` is only written. The screen stays: it serves another role and has its own filters and file.
+- The erasure request's id and step counts are not personal, so the mirror puts them in `meta`: they survive the erasure of the colleague who started the request.
+- The subject is `blind_index('privacy-subject:' + phone)`. **Rule:** never store a plain hash of a phone or ID number.
+- **Security events (KI‑163, owner 2026‑12‑14: redact on erasure, no retention period):** `security/events/` reads the trail in the same shape; `record_hash` is now the trail's. Erasure also empties the older table's copy, which breaks that table's own chain, so its check is removed: `security/chain-verify/` checks the newest rows of the trail, whose chain survives redaction.
+- Limit: an event with only an address and no account cannot be tied to a person and is not emptied.

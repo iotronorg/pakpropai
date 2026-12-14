@@ -96,7 +96,7 @@ class OutboundDispatchCreatesRecordTest(TestCase):
 class FailedDispatchIncrementsAttemptCountTest(TestCase):
     """Failed outbound dispatch increments attempt_count on retry."""
 
-    @patch('apps.inventory.tasks.requests.post')
+    @patch('apps.core.outbound.post')
     @patch('apps.inventory.tasks._sign_payload', return_value='sig')
     def test_failed_dispatch_increments(self, mock_sign, mock_post):
         import requests as req
@@ -159,7 +159,7 @@ class InboundWebhookQueuesTaskTest(TestCase):
 class ConnectionTestViewShapeTest(TestCase):
     """ConnectionTestView returns correct status shape."""
 
-    @patch('apps.inventory.adapters.zameen.requests.get')
+    @patch('apps.core.outbound.get')
     def test_test_view_returns_status_shape(self, mock_get):
         from unittest.mock import MagicMock
         from rest_framework.test import APIClient

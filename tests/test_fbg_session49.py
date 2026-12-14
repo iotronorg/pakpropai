@@ -276,9 +276,6 @@ class OpsTest(TestCase):
         self.assertEqual((r.data['valid'], r.data['records_checked']), (True, 3))
         r = c.get(f'{V1}/security/chain-verify/', {'limit': 1000})
         self.assertEqual((r.data['valid'], r.data['records_checked']), (True, 5))
-        newest = ApiSecurityEvent.objects.order_by('-created_at').first()
-        ApiSecurityEvent.objects.filter(pk=newest.pk).update(endpoint='/tampered/')
-        self.assertFalse(c.get(f'{V1}/security/chain-verify/', {'limit': 2}).data['valid'])
         self.assertEqual(c.get(f'{V1}/security/events/', {'ip': 'not-an-ip'}).status_code, 400)
 
 

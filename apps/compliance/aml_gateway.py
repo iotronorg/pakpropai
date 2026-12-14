@@ -1,6 +1,7 @@
 from __future__ import annotations
 import hashlib
 import logging
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -11,9 +12,13 @@ FUZZY_FLAG_THRESHOLD = 0.85
 
 
 def hash_id(id_number: str) -> str:
-    """Keyed: a plain SHA-256 of a 13-digit ID is reversible by trying them all. Rows from before are re-keyed."""
+    """
+    Keyed: a plain SHA-256 of a 13-digit ID is reversible by trying them all. Rows from before are re-keyed.
+    The one hash for every writer and for screening (KI-165); dashes, spaces and letter case don't matter.
+    """
     from apps.core.crypto import blind_index
-    return blind_index(hashlib.sha256((id_number or '').strip().encode()).hexdigest())
+    plain = re.sub(r'[\s-]', '', id_number or '').upper()
+    return blind_index(hashlib.sha256(plain.encode()).hexdigest()) if plain else ''
 
 
 @dataclass

@@ -7,7 +7,7 @@ Rightmove holds the URL with the API key in its query string.
 
 Now: adapters raise ``PortalError`` with a reason; ``test/`` answers ``error`` with a code; the sync task
 marks the connection ``error`` at once for a refused key, after retries for an unreachable platform.
-No message or log line carries the key. Partner APIs are faked here (``requests.get``); no real portal
+No message or log line carries the key. Partner APIs are faked here (``outbound.get``); no real portal
 is called.
 """
 import logging
@@ -26,7 +26,7 @@ from apps.inventory.models import ExternalPlatformConnection
 from tests.factories import make_developer
 
 KEY = 'sk_live_SECRET123'
-GET = 'apps.inventory.adapters.base.requests.get'
+GET = 'apps.core.outbound.get'
 CONN = '/api/v1/inventory/connections/'
 
 

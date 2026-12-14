@@ -1,7 +1,6 @@
 import logging
 
-import requests
-
+from apps.core import outbound
 from apps.inventory.adapters.base import ExternalPlatformAdapter, fetch_json, listings_in
 
 logger = logging.getLogger(__name__)
@@ -28,7 +27,7 @@ class GenericRestAdapter(ExternalPlatformAdapter):
 
     def push_update(self, property_id: str, delta: dict) -> bool:
         try:
-            resp = requests.patch(
+            resp = outbound.patch(
                 f'{self.config.base_url}/listings/{property_id}',
                 json=delta,
                 headers={'Authorization': f'Bearer {self.config.api_key}'},

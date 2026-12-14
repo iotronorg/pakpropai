@@ -8,11 +8,11 @@ from rest_framework.views import APIView
 from . import openapi as API
 from .models import AuditBenchmark, PropertyAudit
 from apps.core.errors import ApiError
+from apps.core.permissions import PlatformSystem, is_platform_role
 
 
-class IsAdmin(IsAuthenticated):
-    def has_permission(self, request, view):
-        return super().has_permission(request, view) and request.user.role == 'admin'
+class IsAdmin(PlatformSystem):
+    """Super or ops admin: ``admin.system`` (KI-160)."""
 
 
 class AuditListView(APIView):
@@ -43,7 +43,7 @@ class AuditListView(APIView):
 class AuditPdfDownloadView(APIView):
     """GET /audit/download/<id>/ — redirect to the audit's PDF (FBG-133: the API's own sign-in, cookies included).
 
-    The audit's own user or an admin. Was a plain Django view that saw only Django sessions, so the app's
+    The audit's own user, or a super or ops admin (KI-160). Was a plain Django view that saw only Django sessions, so the app's
     cookie sign-in got 403.
     """
     permission_classes = [IsAuthenticated]
@@ -53,7 +53,7 @@ class AuditPdfDownloadView(APIView):
         audit = PropertyAudit.objects.filter(id=audit_id).first()
         if audit is None:
             raise ApiError('Audit not found.', 'audit.not_found', 404)
-        if audit.user_id != request.user.pk and getattr(request.user, 'role', '') != 'admin':
+        if audit.user_id != request.user.pk and not is_platform_role(request.user, 'ops_admin'):
             raise ApiError('Not authorized.', 'audit.not_authorized', 403)
         if not audit.pdf_file:
             raise ApiError('This audit has no PDF.', 'audit.no_pdf', 404)

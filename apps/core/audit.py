@@ -119,11 +119,20 @@ class Verdict:
                 'broken_at': self.broken_at, 'reason': self.reason}
 
 
-def verify(chunk: int = 2000) -> Verdict:
-    """Walk the whole chain in order. Stops at the first row that does not fit."""
+def verify(chunk: int = 2000, newest: int | None = None) -> Verdict:
+    """
+    Walk the chain in order. Stops at the first row that does not fit. ``newest``: only that many rows,
+    the first of them linked to the row before it.
+    """
     from .models import AuditEvent
     prev_hash, expected_seq, checked, last = GENESIS, 1, 0, None
-    for e in AuditEvent.objects.order_by('seq').iterator(chunk_size=chunk):
+    rows = AuditEvent.objects.order_by('seq')
+    if newest is not None:
+        anchor = AuditEvent.objects.order_by('-seq')[newest:newest + 1].first()
+        if anchor is not None:
+            prev_hash, expected_seq, last = anchor.record_hash, anchor.seq + 1, anchor
+            rows = rows.filter(seq__gt=anchor.seq)
+    for e in rows.iterator(chunk_size=chunk):
         problem = ''
         if e.seq != expected_seq:
             problem = f'missing rows before {e.seq}'
@@ -144,6 +153,10 @@ def verify(chunk: int = 2000) -> Verdict:
 
 # ── Erasure ───────────────────────────────────────────────────────────────────
 
+def _mentions(user, phones) -> list[str]:
+    return [t for t in (*phones, getattr(user, 'email', '') or '') if t and len(t) >= 6]
+
+
 def redact_person(user, phones=()) -> int:
     """Empty the personal part of every row by, about or mentioning the person."""
     from django.db.models import Q, TextField
@@ -151,13 +164,46 @@ def redact_person(user, phones=()) -> int:
 
     from .models import AuditEvent
     uid = str(user.pk)
-    mentions = [t for t in (*phones, getattr(user, 'email', '') or '') if t and len(t) >= 6]
+    mentions = _mentions(user, phones)
     q = Q(actor_id=uid) | Q(target_type='User', target_id=uid)
     rows = AuditEvent.objects.exclude(personal={}).annotate(_text=Cast('personal', TextField()))
     for text in mentions:
         q |= Q(_text__contains=text) | Q(_text__contains=text.lstrip('+'))
     q |= Q(_text__contains=uid)
     return rows.filter(q).update(personal={}, redacted_at=timezone.now())
+
+
+def redact_admin_log(user, phones=()) -> int:
+    """
+    KI-162: the same rule for ``core.AuditLog``, the older copy these rows were mirrored from. A ``detail``
+    that is only an action code (``membership.role_changed``) says nothing about the person and stays.
+    """
+    from django.db.models import Q, TextField
+    from django.db.models.functions import Cast
+
+    from .models import AuditLog
+    uid = str(user.pk)
+    q = Q(actor_id=user.pk) | Q(target_model='User', target_id=uid)
+    for text in (uid, *(t.lstrip('+') for t in _mentions(user, phones))):
+        q |= Q(detail__contains=text) | Q(_before__contains=text) | Q(_after__contains=text)
+    found = (AuditLog.objects.annotate(_before=Cast('before', TextField()), _after=Cast('after', TextField()))
+             .filter(q).values_list('pk', 'detail'))
+    details = dict(found)
+    AuditLog.objects.filter(pk__in=[pk for pk, d in details.items() if d and not _CODE.match(d)]).update(detail='')
+    return AuditLog.objects.filter(pk__in=list(details)).update(before=None, after=None, ip_address=None,
+                                                                user_agent='')
+
+
+def redact_security_events(user, phones=()) -> int:
+    """KI-163: the same rule for ``security.ApiSecurityEvent``. Its own hash chain is no longer checked."""
+    from django.db.models import Q
+
+    from apps.security.models import ApiSecurityEvent
+    uid = str(user.pk)
+    q = Q(user_id=uid)
+    for text in (uid, *(t.lstrip('+') for t in _mentions(user, phones))):
+        q |= Q(threat_detail__contains=text) | Q(endpoint__contains=text)
+    return ApiSecurityEvent.objects.filter(q).update(ip_address=None, endpoint='', threat_detail='', request_id='')
 
 
 # ── Mirrors of the older logs (expand phase) ─────────────────────────────────
@@ -179,21 +225,34 @@ def mirror_admin_log(row) -> None:
                                              'ip': row.ip_address, 'user_agent': row.user_agent}.items() if v})
 
 
+PRIVACY_LOG = 'compliance.PrivacyAuditLog'
+PRIVACY_FACTS = ('request_id', 'scope')      # of ``details``: ids and counts, not personal data
+
+
 def mirror_privacy_log(row) -> None:
-    """``compliance.PrivacyAuditLog``: erasure, export, consent. The subject is a keyed hash already."""
+    """
+    ``compliance.PrivacyAuditLog``: erasure, export, consent. The subject is a keyed hash already. The erasure
+    request's id and counts go in ``meta``, so the request can still be followed after the person who started it
+    is erased and ``personal`` is emptied (KI-123).
+    """
+    details = row.details if isinstance(row.details, dict) else {}
     safe_record(f'privacy.{row.action}', category='privacy', actor=row.actor_id, organization=row.org_id,
-                target_type='subject', target_id=row.subject_identifier, source='compliance.PrivacyAuditLog',
+                target_type='subject', target_id=row.subject_identifier, source=PRIVACY_LOG,
                 meta={'legacy_id': str(row.pk), 'jurisdiction': row.jurisdiction, 'regulation': row.regulation,
-                      'sensitive': row.is_sensitive},
+                      'sensitive': row.is_sensitive, **{k: details[k] for k in PRIVACY_FACTS if k in details}},
                 personal={'details': row.details} if row.details else {})
+
+
+SECURITY_LOG = 'security.ApiSecurityEvent'
 
 
 def mirror_security_event(row) -> None:
     """``security.ApiSecurityEvent``: blocked requests, auth failures, cross-tenant attempts."""
+    ip = row._meta.get_field('ip_address').get_prep_value(row.ip_address or None)      # one spelling per address
     safe_record(f'security.{row.event_type}', category='security', actor=row.user_id,
-                organization=row.organization_id, source='security.ApiSecurityEvent',
+                organization=row.organization_id, source=SECURITY_LOG,
                 meta={'legacy_id': str(row.pk), 'severity': int(row.severity)},
-                personal={k: v for k, v in {'ip': row.ip_address, 'endpoint': row.endpoint, 'method': row.http_method,
+                personal={k: v for k, v in {'ip': ip, 'endpoint': row.endpoint, 'method': row.http_method,
                                              'detail': row.threat_detail, 'request_id': row.request_id}.items() if v})
 
 

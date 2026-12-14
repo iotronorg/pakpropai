@@ -393,3 +393,16 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - Full suite: **3365 passed, 1 skipped, 0 failed** (484 subtests, 963 s). New `test_fbg_session60` (13; 9 fail on the old code).
 - `spectacular --validate --fail-on-warn`, `manage.py check`, `makemigrations --check`: clean.
 - The report tests run the real task and PDF and replace only the Cloudinary upload; the Stripe test replaces only signature verification. No live provider was used.
+
+## Session 70 (2026-12-14) — KI‑160, KI‑161, KI‑162, KI‑123 part
+- Full suite on the final code: **3483 passed, 1 skipped, 0 failed** (1165 subtests, 1348 s). This also closes session 69's open point (no full run after its last test‑only change).
+- New: `test_ki160_system_admin_views` (5), `test_ki161_outbound_addresses` (8; real local servers prove that nothing arrives), `test_audit_trail` +4. On the old code the KI‑160 refused‑role cases fail, and the connection test, sync and delivery reach the internal server.
+- `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean.
+- Not run: live portals, e2e journey.
+
+## Session 71 (2026-12-14) — KI‑123, KI‑163, KI‑164, KI‑165
+- Full suite on the final code: **3497 passed, 1 skipped, 0 failed** (1165 subtests, 1167 s). Before the security events part: **3491 passed, 1 skipped, 0 failed** (1165 subtests, 1035 s).
+- New: `test_ki163_security_events_on_trail` (6): old table emptied, erasure end to end, tampered trail row. Written with the change, not run on the old code.
+- New: `test_ki123_privacy_log_on_trail` (8). Run on the old code before the change (first 7 tests): 4 failed (old table needed, request link lost, reversible subject, ID not matched); the 3 that compare fields, filters and readers passed on both.
+- `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean; schema identical to the frontend snapshot.
+- Not run: e2e journey, live providers.

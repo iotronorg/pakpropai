@@ -119,7 +119,7 @@ class HealthCheckView(APIView):
 class AuditLogView(APIView):
     """
     GET /api/v1/audit-log/
-    Returns paginated audit log entries. Admin-only.
+    Returns paginated audit log entries. Admin-only. Deprecated: the console reads ``audit-events/`` (KI-123).
 
     Query params:
       actor=<uuid>         — filter by actor user ID

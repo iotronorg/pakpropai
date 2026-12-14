@@ -270,7 +270,7 @@ class ErasureTest(PersonTest):
         self.assertEqual((self.listing.status, self.listing.is_active), ('archived', False))
         last = self.listing.transitions.first()                         # KI-056: the take-down is audited
         self.assertEqual((last.to_status, last.source, last.actor_id), ('archived', 'system', None))
-        self.assertEqual(PrivacyAuditLog.objects.get(action='erasure_completed').subject_identifier, E._sha256(self.phone))
+        self.assertEqual(PrivacyAuditLog.objects.get(action='erasure_completed').subject_identifier, E.subject_id(self.phone))
         make_client(phone=self.phone)                                   # may register again
 
     def test_agent(self):

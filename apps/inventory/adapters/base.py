@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 
 import requests
 
+from apps.core import outbound
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +49,11 @@ def fetch_json(url: str, *, platform: str, **kwargs):
     """
     kwargs.setdefault('timeout', 15)
     try:
-        resp = requests.get(url, **kwargs)
+        resp = outbound.get(url, **kwargs)
+    except outbound.BlockedAddress:
+        # KI-161: an internal address. Says no more than a wrong address does.
+        logger.warning('%s poll refused: the address is not public', platform)
+        raise PortalError('not_found') from None
     except requests.RequestException as exc:
         logger.warning('%s poll failed: unreachable (%s)', platform, type(exc).__name__)
         raise PortalError('unreachable') from None

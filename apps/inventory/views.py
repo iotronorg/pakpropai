@@ -8,7 +8,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.errors import ApiError
-from apps.core.permissions import IsAdminUser, IsOrgAdmin
+from apps.core.outbound import is_public_url
+from apps.core.permissions import IsOrgAdmin, PlatformSystem
 from apps.inventory.models import (
     ExternalPlatformConnection,
     SyncConflictAlert,
@@ -42,6 +43,12 @@ class ExternalPlatformConnectionSerializer(serializers.ModelSerializer):
         if instance.api_secret:
             data['api_secret'] = _SECRET_MASK
         return data
+
+    def validate_base_url(self, value):
+        # KI-161: our servers call this address.
+        if value and not is_public_url(value):
+            raise serializers.ValidationError('Use a public web address.', code='not_public')
+        return value
 
     def update(self, instance, validated_data):
         if validated_data.get('api_key') == _SECRET_MASK:
@@ -77,14 +84,15 @@ class WebhookDeliveryRecordSerializer(serializers.ModelSerializer):
 # ── Views ──────────────────────────────────────────────────────────────────────
 
 class _IsOrgAdminOrAdmin(IsOrgAdmin):
+    """``owner``/``org_admin`` of the active organization, or a super or ops admin (KI-160)."""
     def has_permission(self, request, view):
-        if IsAdminUser().has_permission(request, view):
-            return True
+        if request.user.role == 'admin':
+            return PlatformSystem().has_permission(request, view)
         return super().has_permission(request, view)
 
     def has_object_permission(self, request, view, obj):
-        if IsAdminUser().has_permission(request, view):
-            return True
+        if request.user.role == 'admin':
+            return PlatformSystem().has_permission(request, view)
         user_org = _get_org(request.user)
         if user_org is None:
             return False
@@ -117,6 +125,8 @@ class ExternalPlatformConnectionViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         org = _get_org(self.request.user)
+        if org is None:                                   # a platform admin: connections belong to an organization
+            raise ApiError('Only the organization can add a connection.', 'inventory.organization_required', 400)
         serializer.save(org=org)
 
     @API.test

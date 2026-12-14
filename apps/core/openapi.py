@@ -78,4 +78,6 @@ audit_log = extend_schema(
             'before': _s.JSONField(allow_null=True), 'after': _s.JSONField(allow_null=True),
             'ip_address': _s.CharField(allow_null=True), 'created_at': _s.DateTimeField()}, many=True)}),
         403: OpenApiResponse(description='Platform admins only')},
-    description='Limit 50 by default, at most 200; newest first.')
+    deprecated=True,
+    description='Replaced by `audit-events/`, which has the same entries and filters (KI-123). Limit 50 by default, '
+                'at most 200; newest first.')

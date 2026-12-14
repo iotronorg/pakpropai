@@ -177,6 +177,31 @@ class MirrorTest(TestCase):
 
 
 @override_settings(CACHES=LOCMEM)
+class AdminLogErasureTest(TestCase):
+    """KI-162: erasure emptied the trail but left the same details in the older log."""
+
+    def test_the_older_copy_is_redacted_too(self):
+        person, other, admin = make_client(), make_client(), make_user(role='admin')
+        req = APIClient().get('/health/').wsgi_request
+        about = AuditLog.log(actor=admin, action=AuditLog.Action.BAN, target=person, detail='Called us names',
+                             before={'is_active': True}, after={'is_active': False}, request=req)
+        mention = AuditLog.log(actor=admin, action=AuditLog.Action.UPDATE, detail='lead.updated',
+                               after={'phone': person.phone})
+        by = AuditLog.log(actor=person, action=AuditLog.Action.UPDATE, detail='membership.left', request=req)
+        unrelated = AuditLog.log(actor=admin, action=AuditLog.Action.BAN, target=other, detail='Spam',
+                                 after={'phone': other.phone}, request=req)
+        from apps.compliance.erasure import _STEPS
+        self.assertEqual(dict(_STEPS)['admin_log_redacted'](person), 3)
+        for row in (about, mention, by, unrelated):
+            row.refresh_from_db()
+        for row, detail in ((about, ''), (mention, 'lead.updated'), (by, 'membership.left')):
+            self.assertEqual((row.detail, row.before, row.after, row.ip_address, row.user_agent),
+                             (detail, None, None, None, ''))
+        self.assertEqual((about.action, about.target_id, about.actor_id), ('ban', str(person.pk), admin.pk))
+        self.assertEqual((unrelated.detail, unrelated.after), ('Spam', {'phone': other.phone}))
+        self.assertIsNotNone(unrelated.ip_address)
+
+
 class ApiTest(TestCase):
     def setUp(self):
         cache.clear()
@@ -211,6 +236,37 @@ class ApiTest(TestCase):
         v = APIClient()
         v.force_authenticate(admin)
         self.assertTrue(v.get(URL + 'verify/').data['ok'])
+
+    def test_everything_the_older_log_shows_is_here(self):                     # KI-123
+        admin = make_user(role='admin', phone='+923335550177')
+        target = make_client()
+        AuditLog.log(actor=admin, action=AuditLog.Action.BAN, target=target, detail='Suspended for fraud',
+                     before={'is_active': True}, after={'is_active': False})
+        old = APIClient()
+        old.force_authenticate(admin)
+        was = old.get('/api/v1/audit-log/').data['results'][0]
+        r = self.get(admin, kind='ban').data
+        self.assertEqual(r['count'], 1)
+        now = r['results'][0]
+        self.assertEqual(
+            (was['id'], was['actor_phone'], was['action'], was['target_model'], was['target_id'], was['detail'],
+             was['before'], was['after']),
+            (now['meta']['legacy_id'], now['actor_phone'], now['meta']['kind'], now['target_type'], now['target_id'],
+             now['details']['detail'], now['details']['before'], now['details']['after']))
+        for actor in ('+923335550177', '5550177', str(admin.pk)):
+            self.assertEqual(self.get(admin, actor=actor).data['count'], 1, actor)
+        self.assertEqual(self.get(admin, actor='0009998').data['count'], 0)
+        self.assertEqual(self.get(admin, target_type='user').data['count'], 1)       # any case, as before
+        self.assertEqual(self.get(admin, kind='gossip').status_code, 400)
+
+    def test_kinds_match_the_model(self):
+        from apps.core.audit_views import KINDS
+        self.assertEqual(KINDS, tuple(AuditLog.Action.values))
+
+    def test_an_organization_cannot_look_up_actors_by_phone(self):
+        self.assertEqual(self.get(self.owner, actor=self.owner.phone).data['count'], 0)
+        r = self.get(self.owner, actor=str(self.owner.pk)).data
+        self.assertEqual((r['count'], r['results'][0]['actor_phone']), (1, None))
 
     def test_organization_owner_sees_own_without_security_or_addresses(self):
         r = self.get(self.owner)

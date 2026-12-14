@@ -1092,3 +1092,22 @@
 ### Handoff → session 70 (replaces the one above)
 1. Session 69 is uncommitted on `2144a87`; new files `tests/test_ki158_platform_role_scope.py`, `tests/test_ki159_admin_data_roles.py`.
 2. Run the full suite once first. Then KI‑160 (small), then KI‑123: compare what `/admin/audit-log` and the privacy log show with `audit-events/`, move the readers, then gate the old tables (dropping them needs the owner).
+
+## 2026-12-14 — Session 70: KI‑160, KI‑161, KI‑162, KI‑123 part (master session 15)
+- **Starting state:** clean; the owner had committed session 69 (`25b6922` "session 115").
+- **Completed:** KI‑160; KI‑161 (High, found while closing it); KI‑162 (found while comparing the audit logs); the admin log half of KI‑123, with the frontend.
+- **Recorded:** KI‑163 (security events keep an erased person's address; owner or legal).
+- **Tests:** **3483 passed, 1 skipped, 0 failed** (1165 subtests, 1348 s). **Not committed.**
+
+### Handoff → session 71
+1. `git status`: session 70 uncommitted on `25b6922`; new files `apps/core/outbound.py`, `tests/test_ki160_system_admin_views.py`, `tests/test_ki161_outbound_addresses.py`. **Do not commit** unless the owner asks.
+2. KI‑123, rest: compare `compliance/privacy-audit/` (`apps/compliance/views.py` `PrivacyAuditLogView`) and `security/events/` with `audit-events/`, and move what can move without changing who reads it.
+
+## 2026-12-14 — Session 71: KI‑123, KI‑163, KI‑164, KI‑165 (master session 16)
+- **Starting state:** session 70 uncommitted on `25b6922`; its code read and found to match the trackers.
+- **Completed:** the privacy log half of KI‑123; KI‑164 and KI‑165 (both found while moving it). Then the owner decided KI‑163 (redact), so security events moved too: KI‑123 and KI‑163 are done.
+- **Tests:** **3497 passed, 1 skipped, 0 failed** (1165 subtests, 1167 s). **Not committed.**
+
+### Handoff → session 72
+1. `git status`: sessions 70 and 71 uncommitted on `25b6922`; new files also `tests/test_ki123_privacy_log_on_trail.py`, `tests/test_ki163_security_events_on_trail.py`. **Do not commit** unless the owner asks.
+2. No approved task is free of owner inputs. With a server: QA‑REL‑001. With credentials: INT‑PRV‑001. After the first production release: PROD‑MIG‑001, and ask the owner about dropping the three old log tables (writers would then call `audit.record` directly).
