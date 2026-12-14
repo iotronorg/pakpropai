@@ -137,7 +137,7 @@ def set_owner(organization, user) -> None:
                     .filter(organization_id=organization.pk, role=OWNER, is_active=True)
                     .exclude(user_id=getattr(user, 'pk', None)).values_list('user_id', flat=True))
     for uid in previous:
-        deactivate_membership(uid, organization.pk, keep_owner=False)
+        deactivate_membership(uid, organization.pk, keep_owner=False, next_owner_id=getattr(user, 'pk', None))
     if user is not None:
         ensure_membership(user.pk, organization.pk, role=OWNER, promote=True)
     sync_admin_projection(organization.pk)
@@ -150,8 +150,31 @@ def set_owner(organization, user) -> None:
     organization._membership_snapshot = (projected,)
 
 
-def deactivate_membership(user_id, organization_id, *, keep_owner=True) -> bool:
-    """Deactivate the user's active membership in the org. Returns True if one changed."""
+def hand_over_listings(user_id, organization_id, *, to=None) -> None:
+    """
+    KI-166: organization listings recorded under a member who may no longer manage them go to the
+    organization's owner (``Property.owner`` and ``listed_by_agent`` give edit rights). ``to``: the next
+    owner's user id, when ownership is changing. Their listings elsewhere, and private ones, stay theirs.
+    """
+    from apps.organizations.models import Organization
+    from apps.properties.models import Property
+    listings = Property.objects.filter(organization_id=organization_id,
+                                       listing_owner_type=Property.ListingOwnerType.ORGANIZATION)
+    if to is None:
+        owner = owner_of(Organization.objects.filter(pk=organization_id).first())
+        to = owner.pk if owner is not None and owner.pk != user_id else None
+    # Agent listings have no owner; one recorded under somebody else keeps that person.
+    listings.filter(listed_by_agent__user_id=user_id, owner__isnull=True).update(owner_id=to)
+    listings.filter(listed_by_agent__user_id=user_id).update(listed_by_agent=None)
+    listings.filter(owner_id=user_id).update(owner_id=to)
+
+
+@transaction.atomic
+def deactivate_membership(user_id, organization_id, *, keep_owner=True, next_owner_id=None) -> bool:
+    """
+    Deactivate the user's active membership in the org and hand over their listings there.
+    Returns True if one changed.
+    """
     Membership = _model()
     qs = Membership.objects.filter(
         user_id=user_id, organization_id=organization_id, is_active=True,
@@ -160,6 +183,7 @@ def deactivate_membership(user_id, organization_id, *, keep_owner=True) -> bool:
         qs = qs.exclude(role=OWNER)
     changed = qs.update(is_active=False, left_at=timezone.now())
     if changed:
+        hand_over_listings(user_id, organization_id, to=next_owner_id)
         logger.info('membership.deactivated user=%s org=%s', user_id, organization_id)
     return bool(changed)
 
@@ -194,7 +218,7 @@ def sync_owner_membership(organization, previous_admin_id) -> None:
         return
     if previous_admin_id:
         # The previous admin loses ownership, matching the legacy owned_organization path.
-        deactivate_membership(previous_admin_id, organization.pk, keep_owner=False)
+        deactivate_membership(previous_admin_id, organization.pk, keep_owner=False, next_owner_id=new_admin_id)
     if new_admin_id:
         ensure_membership(new_admin_id, organization.pk, role=OWNER, promote=True)
 
@@ -527,6 +551,8 @@ def change_role(actor, membership, role, employment_type=None, *, request=None):
     membership.role = role
     membership.employment_type = new_employment
     membership.save(update_fields=['role', 'employment_type'])
+    if role == 'viewer':
+        hand_over_listings(membership.user_id, membership.organization_id)
     _audit(actor, AuditLog.Action.UPDATE, membership, 'membership.role_changed',
            before=before, after=_snapshot(membership), request=request)
     logger.info('membership.role_changed id=%s %s→%s by=%s', membership.pk,
@@ -631,6 +657,7 @@ def remove_member(membership, *, actor=None, request=None) -> None:
 
     before = _snapshot(membership)
     membership.deactivate()
+    hand_over_listings(membership.user_id, membership.organization_id)
     _audit(actor, AuditLog.Action.DELETE, membership, 'membership.removed',
            before=before, after=_snapshot(membership), request=request)
     agent = Agent.objects.filter(

@@ -175,6 +175,26 @@ class CanManageListing(BasePermission):
         return can_manage(request.user, obj)
 
 
+class CanCreateListing(BasePermission):
+    """
+    KI-166: the membership role in the active organization decides, not the account type: every member
+    but a viewer may list (matrix ``listings.manage_own``). Clients without an organization list on WhatsApp.
+    """
+    message = 'Your role does not allow adding listings.'
+
+    def has_permission(self, request, view):
+        from apps.core.scope import AGENTS, STAFF, membership_context
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        if user.role == 'admin':
+            return True
+        _, role, _ = membership_context(user)
+        if role is None:                        # no organization: perform_create tells agents and developers so
+            return user.role in ('agent', 'developer')
+        return role in STAFF + AGENTS
+
+
 @extend_schema_view(list=extend_schema(parameters=_LIST_PARAMETERS))
 class PropertyViewSet(viewsets.ModelViewSet):
     # Visibility by status is applied in get_queryset (T-1080).
@@ -185,9 +205,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
 
     def get_permissions(self):
         if self.action == 'create':
-            # Only agents, developers, and admins may list properties.
-            # Clients (role=user) are WhatsApp-only and must not submit via API.
-            return [IsAgentOrAdmin()]
+            return [CanCreateListing()]
         if self.action in ('update', 'partial_update'):
             # KI-055 (owner decision 2026-11-30): editing follows lifecycle.can_manage (owner, listing
             # agent, staff), like status changes and photos. Deleting keeps the owner/admin rule.
@@ -363,34 +381,17 @@ class PropertyViewSet(viewsets.ModelViewSet):
 
         if user.role == 'admin':
             extra = _admin_ownership(self.request, serializer)        # FBG-048 (was: none → 500)
-        elif user.role == 'developer':
-            from rest_framework.exceptions import PermissionDenied
-            org = get_user_org(user)
-            if not org:
-                raise PermissionDenied("No organization found.")
-            _check_trial_limit(org)
-            extra = {
-                'owner': user,
-                'organization': org,
-                'listing_owner_type': _P.ListingOwnerType.ORGANIZATION,
-            }
-        elif user.role == 'agent':
-            from rest_framework.exceptions import PermissionDenied
-            org = get_user_org(user)
-            if not org:
-                raise PermissionDenied("No organization found.")
-            _check_trial_limit(org)
-            try:
-                agent_profile = user.agent_profile
-            except Exception:
-                agent_profile = None
-            extra = {
-                'organization': org,
-                'listed_by_agent': agent_profile,
-                'listing_owner_type': _P.ListingOwnerType.ORGANIZATION,
-            }
         else:
-            extra = {'owner': user, 'listing_owner_type': _P.ListingOwnerType.CLIENT}
+            # KI-166: the organization the caller acts for, whatever the account type (CanCreateListing).
+            from rest_framework.exceptions import PermissionDenied
+            org = get_user_org(user)
+            if not org:
+                raise PermissionDenied("No organization found.")
+            _check_trial_limit(org)
+            extra = {'organization': org, 'listing_owner_type': _P.ListingOwnerType.ORGANIZATION}
+            agent_profile = getattr(user, 'agent_profile', None) if user.role == 'agent' else None
+            # Whoever creates a listing can finish it (lifecycle.can_manage): as its agent, else as its owner.
+            extra.update({'listed_by_agent': agent_profile} if agent_profile else {'owner': user})
         from .lifecycle import TransitionError, initial_status, on_create
         try:
             from apps.markets.services import default_country, market_code_for_country

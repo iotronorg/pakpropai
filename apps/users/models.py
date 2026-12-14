@@ -31,6 +31,10 @@ class UserManager(BaseUserManager):
         return user
 
     def create_superuser(self, phone, password=None, **extra_fields):
+        # The web app and API decide access by role + platform_role, not by is_superuser: without these
+        # the account is a client and never sees the platform console.
+        extra_fields.setdefault('role', 'admin')
+        extra_fields.setdefault('platform_role', 'super_admin')
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
         extra_fields.setdefault('is_active', True)

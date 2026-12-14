@@ -137,7 +137,7 @@ curl http://localhost:8000/health/          # JSON with database / redis / AI ch
 **4. Load demo data and an admin user**
 
 ```bash
-docker compose exec web python manage.py seed_data          # admin, agent, developer, clients, 5 listings, 10 leads
+docker compose exec web python manage.py seed_data          # platform staff, one organization with its members, clients, 5 listings, 10 leads
 docker compose exec web python manage.py ingest_knowledge --market-packs   # AI knowledge base (needs an embedding provider)
 ```
 
@@ -389,7 +389,7 @@ Keep the ngrok terminal open while you test. When ngrok stops, Meta's deliveries
 
 ### Admin login
 
-There is **no default username or password**. The username is always a **phone number** (the user model has no separate username field). There are two ways to log in as admin.
+There is **no default username or password**. The username is always a **phone number** (the user model has no separate username field). There are two ways to log in as admin. `createsuperuser` makes a platform **super admin** (`role=admin`, `platform_role=super_admin`), the same access as the seeded one.
 
 **1. Django admin panel (`/admin/`): phone + password**
 
@@ -401,9 +401,9 @@ docker compose exec web python manage.py createsuperuser
 
 Then open http://localhost:8000/admin/ and log in with that phone number and password.
 
-**2. App / API as admin: phone + one-time code (OTP)**
+**2. App / API as admin: password or one-time code (OTP)**
 
-The frontend and the API don't use passwords. You request a code (`POST /api/v1/auth/otp/send/`) and then verify it (`POST /api/v1/auth/otp/verify/`). With `DEBUG=True`, **the code is printed in the web logs**, so you don't need WhatsApp:
+The frontend takes the phone number (or email) and password, or a one-time code. For a code, you request a code (`POST /api/v1/auth/otp/send/`) and then verify it (`POST /api/v1/auth/otp/verify/`). With `DEBUG=True`, **the code is printed in the web logs**, so you don't need WhatsApp:
 
 ```bash
 docker compose exec web python manage.py seed_data      # once: creates the demo users
@@ -414,18 +414,9 @@ docker compose logs web | grep "OTP for"                # copy the code
 
 Enter the code in the frontend, or send it to `/api/v1/auth/otp/verify/`. A superuser created with `createsuperuser` can log in this way too, using its phone number.
 
-`seed_data` creates these users:
+`seed_data` creates an account for every platform role, an organization with a member for each organization role, and two clients. Phones, emails, roles and the password are in [docs/DEMO_ACCOUNTS.md](docs/DEMO_ACCOUNTS.md).
 
-| Role | Phone |
-|---|---|
-| Admin (staff) | `+923000000001` |
-| Agent | `+923000000002` |
-| Developer | `+923000000003` |
-| Clients | `+923000000004`, `+923000000005` |
-
-Seeded users have **no usable password**, so they can't log in to `/admin/`. Use them for OTP login only, or use `createsuperuser` for the admin panel.
-
-In **production**, the steps are the same, but the code arrives by WhatsApp, which needs the `WA_*` settings and an approved OTP template. Create the superuser with a strong password (see [Post-deployment checklist](#post-deployment-checklist)). Don't run `seed_data` in production.
+In **production**, the steps are the same, but the code arrives by WhatsApp, which needs the `WA_*` settings and an approved OTP template. Create the superuser with a strong password (see [Post-deployment checklist](#post-deployment-checklist)). `seed_data` refuses to run in production (it needs `DEBUG`), because its password is public.
 
 ### Useful commands
 

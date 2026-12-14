@@ -278,11 +278,9 @@ class ListingV2ValidationMixin:
                 org = Organization.objects.filter(pk=uuid.UUID(str(raw))).first() if raw else None
             except ValueError:
                 org = None
-        elif user.role in ('developer', 'agent'):        # as perform_create decides the owner
+        else:                                            # as perform_create decides the owner
             from apps.core.permissions import get_user_org
             org = get_user_org(user)
-        else:
-            org = None
         return org
 
     def _target_market(self, attrs):
