@@ -48,12 +48,18 @@ class OTPService:
             raise ValueError('No OTP found. Request a new one.')
         if not otp.is_valid():
             raise ValueError('OTP expired or too many attempts.')
+        # QA-BE-002: every check spends one attempt in a single conditional UPDATE, before the code is
+        # compared. Reading ``attempts`` and adding one later let parallel guesses all pass the limit.
+        live = OTPCode.objects.filter(pk=otp.pk, is_used=False, attempts__lt=OTPCode.MAX_ATTEMPTS,
+                                      expires_at__gt=timezone.now())
+        if not live.update(attempts=F('attempts') + 1):
+            raise ValueError('OTP expired or too many attempts.')
         if not otp.check_code(code):
-            OTPCode.objects.filter(pk=otp.pk).update(attempts=F('attempts') + 1)
             raise ValueError('Invalid OTP code.')
-
+        # Single use: of two requests with the right code, only one marks it used.
+        if not OTPCode.objects.filter(pk=otp.pk, is_used=False).update(is_used=True):
+            raise ValueError('OTP expired or too many attempts.')
         otp.is_used = True
-        otp.save(update_fields=['is_used'])
         return otp
 
     @classmethod

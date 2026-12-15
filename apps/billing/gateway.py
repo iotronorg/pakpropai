@@ -222,6 +222,24 @@ def _order_terms(order_id: str) -> dict | None:
     return None
 
 
+def _paid_month_end(org_id: str) -> int:
+    """
+    QA-BE-012: a Safepay / bSecure payment buys one month (the checkout says "monthly"). Without an end the
+    plan never lapsed; with one, ``expire_manual_plans`` returns it to trial after the grace days like an
+    invoice‑paid plan. Paying again before the end adds a month to the end, so no paid days are lost.
+    Unix time, as ``_activate_plan`` takes it.
+    """
+    from django.utils import timezone
+    from .manual import _add_months
+    from .models import OrgSubscription
+    now = timezone.now()
+    end = (OrgSubscription.objects.filter(organization_id=org_id, status=OrgSubscription.Status.ACTIVE,
+                                          stripe_subscription_id='')
+           .values_list('current_period_end', flat=True).first())
+    start = end if end and end > now else now
+    return int(_add_months(start, 1).timestamp())
+
+
 def activate_from_order(order_id: str) -> bool:
     """Called by Safepay/bSecure billing webhooks on successful payment. False: nothing to activate."""
     from django.core.cache import cache
@@ -242,6 +260,7 @@ def activate_from_order(order_id: str) -> bool:
         sub_id='',
         customer_id='',
         status='active',
+        period_end=_paid_month_end(data['org_id']),
     )
     cache.delete(f'billing:pending:{order_id}')
     logger.info('activate_from_order: org %s activated plan %s via %s', data['org_id'], data['plan'], data['gateway'])

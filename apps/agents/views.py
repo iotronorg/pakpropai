@@ -336,7 +336,8 @@ class AgentAvailabilityView(APIView):
 
     @API.availability
     def patch(self, request, pk=None):
-        new_status = request.data.get('availability_status', '').strip()
+        from apps.core.body import text
+        new_status = text(request.data, 'availability_status')       # QA-BE-009
         if new_status not in Agent.AvailabilityStatus.values:
             return Response(
                 {'detail': f"availability_status must be one of: {Agent.AvailabilityStatus.values}"},
@@ -615,6 +616,8 @@ class AgentCompaniesHouseVerifyView(APIView):
         # organization: its own agents). Without it, the caller's own agent profile, as before.
         target = None
         if agent_id := request.data.get('agent_id'):
+            if isinstance(agent_id, bool) or not (isinstance(agent_id, int) or str(agent_id).isdigit()):
+                raise ValidationError({'agent_id': ['Must be an agent id.']})         # QA-BE-009
             target = Agent.objects.select_related('organization').filter(pk=agent_id).first()
             if target is None:
                 raise NotFound('Agent not found.')

@@ -35,6 +35,36 @@ def _price_id(plan: str) -> str:
     return getattr(settings, env_key, '') if env_key else ''
 
 
+# QA-BE-010: what a Stripe subscription status means for the plan. Only a paid (or trialling) subscription
+# grants it; past_due keeps it while Stripe retries the card; the ending states put the org back on trial.
+# Anything else (incomplete: first payment not made yet) is recorded without changing the plan.
+GRANTING_STATUSES = frozenset({'active', 'trialing'})
+ENDED_STATUSES = frozenset({'canceled', 'unpaid', 'incomplete_expired', 'paused'})
+# QA-BE-011: a Checkout session that has been paid for. Bank debits complete the session "unpaid" and pay later
+# (checkout.session.async_payment_succeeded).
+PAID_SESSION = frozenset({'paid', 'no_payment_required'})
+
+
+def plan_for_price(price_id: str) -> str | None:
+    """QA-BE-013: the plan a Stripe price sells (the price configured for it), or None."""
+    if not price_id:
+        return None
+    for plan in _PLAN_PRICE_KEY:
+        if _price_id(plan) == price_id:
+            return plan
+    return None
+
+
+def _subscription_plan(subscription: dict) -> str | None:
+    """The plan the subscription pays for now: from its price (changes in the Customer Portal), else the
+    plan written into its metadata at checkout. None when neither names a known plan."""
+    for item in ((subscription.get('items') or {}).get('data') or []):
+        if plan := plan_for_price(((item or {}).get('price') or {}).get('id', '')):
+            return plan
+    plan = (subscription.get('metadata') or {}).get('plan')
+    return plan if plan in _PLAN_PRICE_KEY else None
+
+
 def as_dict(obj) -> dict:
     """A verified Stripe object as plain data (StripeObject is no longer a dict)."""
     return obj.to_dict() if isinstance(obj, stripe.StripeObject) else dict(obj)
@@ -100,27 +130,38 @@ class StripeService:
 
     @classmethod
     def handle_checkout_completed(cls, session: dict) -> None:
+        """checkout.session.completed and checkout.session.async_payment_succeeded."""
         org_id   = session.get('metadata', {}).get('org_id')
-        plan     = session.get('metadata', {}).get('plan', 'basic')
+        plan     = session.get('metadata', {}).get('plan')
         sub_id   = session.get('subscription', '')
         customer = session.get('customer', '')
-        if not org_id:
+        if not org_id or plan not in _PLAN_PRICE_KEY:
+            return
+        if session.get('payment_status') not in PAID_SESSION:            # QA-BE-011: not paid (yet)
+            logger.info('StripeService: checkout for org %s completed unpaid (%s); plan waits for payment',
+                        org_id, session.get('payment_status'))
             return
         cls._activate_plan(org_id, plan, sub_id, customer, 'active')
 
     @classmethod
     def handle_subscription_updated(cls, subscription: dict) -> None:
         org_id = subscription.get('metadata', {}).get('org_id')
-        plan   = subscription.get('metadata', {}).get('plan', 'basic')
-        status = subscription.get('status', 'active')
+        status = subscription.get('status', '')
         sub_id = subscription.get('id', '')
         customer = subscription.get('customer', '')
         period_end = subscription.get('current_period_end')
         cancel_at  = subscription.get('cancel_at_period_end', False)
         if not org_id:
             return
-        cls._activate_plan(org_id, plan, sub_id, customer, status,
-                           period_end=period_end, cancel_at_period_end=cancel_at)
+        if status in ENDED_STATUSES:                                       # QA-BE-010
+            cls._downgrade_to_trial(org_id, sub_id)
+            return
+        plan = _subscription_plan(subscription)                            # QA-BE-013
+        if status in GRANTING_STATUSES and plan:
+            cls._activate_plan(org_id, plan, sub_id, customer, status,
+                               period_end=period_end, cancel_at_period_end=cancel_at)
+            return
+        cls._record_status(org_id, sub_id, customer, status, period_end, cancel_at)   # incomplete, past_due
 
     @classmethod
     def handle_subscription_deleted(cls, subscription: dict) -> None:
@@ -198,6 +239,27 @@ class StripeService:
             logger.info('StripeService: queued provisioning for org %s', org_id)
 
     @classmethod
+    def _record_status(cls, org_id, sub_id, customer_id, status, period_end, cancel_at_period_end) -> None:
+        """Keep the subscription row in step without granting or removing the plan (QA-BE-010)."""
+        from datetime import datetime, timezone
+        from apps.billing.models import OrgSubscription
+        from apps.organizations.models import Organization
+        org = Organization.objects.filter(pk=org_id).first()
+        if org is None:
+            return
+        sub, _ = OrgSubscription.objects.get_or_create(organization=org)
+        if sub.stripe_subscription_id and sub.stripe_subscription_id != sub_id:
+            return                    # another subscription is the org's current one: leave it alone
+        sub.stripe_subscription_id = sub_id
+        sub.stripe_customer_id = customer_id or sub.stripe_customer_id
+        sub.status = status[:20]
+        sub.cancel_at_period_end = cancel_at_period_end
+        if period_end:
+            sub.current_period_end = datetime.fromtimestamp(period_end, tz=timezone.utc)
+        sub.save()
+        logger.info('StripeService: org %s subscription %s is %s (plan unchanged)', org_id, sub_id, status)
+
+    @classmethod
     def _downgrade_to_trial(cls, org_id: str, sub_id: str) -> None:
         from apps.billing.models import OrgSubscription
         from apps.organizations.models import Organization
@@ -205,6 +267,12 @@ class StripeService:
         try:
             org = Organization.objects.get(id=org_id)
         except Organization.DoesNotExist:
+            return
+        current = OrgSubscription.objects.filter(organization=org).values_list('stripe_subscription_id', flat=True).first()
+        if current and sub_id and current != sub_id:
+            # QA-BE-013: an older subscription ended (e.g. an abandoned checkout expiring) while the org pays
+            # for a newer one: the plan stays.
+            logger.info('StripeService: org %s: ended subscription %s is not the current %s', org_id, sub_id, current)
             return
 
         OrgSubscription.objects.filter(organization=org).update(

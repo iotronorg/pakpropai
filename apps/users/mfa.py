@@ -305,6 +305,8 @@ def issue_challenge(user, scope: str) -> str:
 def read_challenge(token: str, scopes: tuple[str, ...], *, consume: bool):
     """User for a valid challenge of one of ``scopes``; ``consume`` makes it single-use."""
     from .models import User
+    if not isinstance(token, str):                                   # QA-BE-009: a JSON number or list
+        raise ChallengeInvalid('MFA session expired. Log in again.')
     try:
         data = signing.loads(token or '', salt=CHALLENGE_SALT, max_age=CHALLENGE_MAX_AGE)
     except signing.BadSignature:

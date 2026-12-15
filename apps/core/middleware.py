@@ -332,3 +332,53 @@ class TenantDomainMiddleware:
 
         cache.set(cache_key, str(org.pk) if org else self._SENTINEL, self._CACHE_TTL)
         return org
+
+
+class NulByteMiddleware:
+    """
+    QA-BE-008: refuse a NUL character in the path, query string or a JSON body with 400.
+
+    Postgres text and jsonb cannot hold NUL, so any such value that reached a filter or a save
+    raised ``DataError`` (500); found on 33 endpoints, public search among them. No real client
+    sends one. Multipart and form bodies are left to their parsers (files may contain NUL bytes).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if self._has_nul(request):
+            return JsonResponse({'detail': 'The request contains a NUL character.', 'code': 'bad_request'},
+                                status=400)
+        return self.get_response(request)
+
+    @staticmethod
+    def _has_nul(request) -> bool:
+        if '\x00' in request.path or '%00' in request.META.get('QUERY_STRING', ''):
+            return True
+        if any('\x00' in k or any('\x00' in v for v in vs) for k, vs in request.GET.lists()):
+            return True
+        if 'json' in (request.content_type or '') and request.method in ('POST', 'PUT', 'PATCH'):
+            try:
+                body = request.body
+            except Exception:
+                return False                       # too large etc.: Django answers that itself
+            if b'\x00' in body:
+                return True
+            if b'\\u0000' in body.lower():               # maybe an escaped NUL: decide on the parsed value
+                import json
+                try:
+                    return _contains_nul(json.loads(body))
+                except (ValueError, UnicodeDecodeError, RecursionError):
+                    return False                   # not JSON: the parser answers 400 itself
+        return False
+
+
+def _contains_nul(value) -> bool:
+    if isinstance(value, str):
+        return '\x00' in value
+    if isinstance(value, dict):
+        return any(_contains_nul(k) or _contains_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_contains_nul(v) for v in value)
+    return False

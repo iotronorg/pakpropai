@@ -11,6 +11,10 @@ the ADR-017 envelope reports as ``validation_error`` with ``fields``), never a
 """
 from rest_framework.exceptions import ValidationError
 
+# QA-BE-007: Postgres bigint. Beyond it a filter or an OFFSET is a DataError (500), so it is a 400 here.
+BIGINT_MAX = 2 ** 63 - 1
+MAX_OFFSET = 10 ** 9
+
 
 def _raw(params, name):
     raw = params.get(name)
@@ -34,6 +38,8 @@ def int_param(params, name, default=None, *, min_value=0, max_value=None, clamp=
         value = int(raw.replace(',', ''))
     except ValueError:
         raise ValidationError({name: 'Must be a whole number.'})
+    if abs(value) > BIGINT_MAX:
+        raise ValidationError({name: 'Too large.'})
     if min_value is not None and value < min_value:
         raise ValidationError({
             name: 'Must not be negative.' if min_value == 0 else f'Must be at least {min_value}.',
@@ -48,7 +54,7 @@ def int_param(params, name, default=None, *, min_value=0, max_value=None, clamp=
 def limit_offset(params, *, default=50, maximum=200):
     """``(limit, offset)``: limit in 1..maximum (clamped above), offset ≥ 0."""
     limit = int_param(params, 'limit', default, min_value=1, max_value=maximum)
-    offset = int_param(params, 'offset', 0, min_value=0)
+    offset = int_param(params, 'offset', 0, min_value=0, max_value=MAX_OFFSET, clamp=False)
     return limit, offset
 
 

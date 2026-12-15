@@ -1,0 +1,45 @@
+# Security Audit — QA engagement (from 2026‑12‑15)
+
+Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY_REVIEW.md` (KI‑144…165 fixed; endpoint permission matrix of 427 endpoint × method pairs in the suite). This file records what this engagement checked again, how, and the result. "Code" = read the implementation; "Test" = automated test; "Live" = against the local throw‑away stack (`scripts/dev/e2e.sh`, no published ports, stub model and Meta).
+
+## Findings this engagement
+
+| ID | Area | Sev | Result |
+|---|---|---|---|
+| QA‑BE‑001 | Anti‑automation (OTP limits per number bypassed by formatting; throttle 500 on list body) | P2 | Fixed + test |
+| QA‑BE‑002 | OTP attempt limit raced (parallel guesses), single use raced | P2 | Fixed + test |
+| QA‑BE‑003 | Reset signed in deactivated accounts | P3 | Fixed + test |
+| QA‑BE‑004 | Public webhook 500 on unsigned junk (pre‑signature parse) | P3 | Fixed + test |
+| QA‑BE‑005 | Non‑object JSON → 500 across 86 raw `request.data` reads | P3 | Fixed + test |
+| QA‑BE‑006 | Django 5.2.17: 9 CVEs | P1 | Pinned 5.2.20; `pip-audit` clean |
+| QA‑BE‑007 | Integer params beyond bigint → `DataError` 500 (`offset`, unbounded `int_param`) | P3 | Fixed + test |
+| QA‑BE‑010 | Business logic: Stripe subscription status ignored, so paid plan without payment (incomplete / unpaid / expired) | P1 | Fixed + test |
+| QA‑BE‑011 | Business logic: Checkout activated before `payment_status` was paid | P2 | Fixed + test |
+| QA‑BE‑012 | Business logic: one‑off Safepay / bSecure payment never lapsed | P2 | Fixed + test |
+| QA‑BE‑013 | Business logic: plan from metadata not price; stale subscription end downgraded current one | P2 | Fixed + test |
+| QA‑BE‑014 | Race (ASVS V2.3 business logic): duplicate deal‑lock deliveries both acted | P3 | Fixed + test |
+
+## Re‑checked, no defect found
+
+| ASVS area | What was checked | How | Result |
+|---|---|---|---|
+| V6 Authentication | Password login (generic 401, inactive 403 after correct password), validators on reset/change, reset revokes all refresh tokens, change revokes all sessions (frontend tells the user) | Code, Test | OK |
+| V6 / V7 Session | Refresh rotation + blacklist, `sessions.refused` (signed out elsewhere), MFA claim required to renew, inactive user refused on refresh, httpOnly cookies, CSRF enforced for cookie auth | Code | OK |
+| V6 OTP | Codes stored as keyed HMAC, constant‑time compare, 5‑minute life, 10/hour issue cap per number | Code, Test | OK after QA‑BE‑001/002 |
+| V8 Authorization | Enquiry threads: side resolved per user, non‑participants 404; responder scope by membership role (viewer none; agents only assigned leads) | Code | OK |
+| V5 Files | Listing images: sniffed, decoded under a pixel budget, re‑encoded (metadata stripped), SHA‑256 de‑dup, per‑listing cap under a row lock; `can_manage` on upload/edit/delete; image PATCH can change caption/alt only | Code | OK |
+| V1 Encoding / XSS | Frontend: only three raw‑HTML sinks: tenant CSS (hex‑validated, converted to numbers), JSON‑LD (`<` escaped), manuals (repo Markdown only) | Code | OK |
+| V1 Redirects | `safeNext()`: same origin, no `//` or `/\`, no control characters, never back to `/login` | Code | OK |
+| V4 API / webhooks | WhatsApp: HMAC‑SHA256 with per‑org secret, constant‑time compare, a payload mixing numbers with different secrets refused, no secret → reject (unless DEBUG) | Code, Test | OK after QA‑BE‑004 |
+| V4 Payment webhooks | Stripe (subscriptions, deal lock), Safepay, bSecure (billing, deal lock): signature first, secret required, constant‑time compare; idempotency by event / order id; amounts fixed server‑side at order creation with the merchant secret; deal‑lock signatures use the deal's own org secret (only the seller can sign for its own deal) | Code, Test | OK after QA‑BE‑010…014 |
+| V8 Billing authorization / V1 Redirects | Checkout, portal, invoices, payment settings need an org owner / admin; return URLs only from `ALLOWED_FRONTEND_ORIGINS`; `payments/return/` buyer or deal admin only | Code | OK |
+| V12 Search input | Public search: strict ints, pydantic `allow_inf_nan=False`, unknown sort/limit refused | Code | OK |
+| AI | Side‑effect tools behind `@guarded` confirmation; listing lookups scoped to the conversation's org; grounding checker re‑reads every listing fact from the DB; untrusted text neutralised | Code (existing offline evals) | OK in code; **not validated against a real model** (no key, owner deferred) |
+| V14 Dependencies | Frontend `npm audit --omit=dev`: 0; backend `pip-audit -r requirements/prod.txt`: 0 after QA‑BE‑006; `pip check` clean | Tool | OK |
+
+## Not done (needs an environment or the owner)
+
+- External penetration test (SEC‑PEN‑001): needs staging.
+- TLS, headers and proxy settings on a real host: needs a server (PROD‑ENV‑001). Local header/CSP specs pass (frontend `tests/security/csp.spec.ts`).
+- Prompt‑injection resistance against a real model (KI‑093): needs a model key.
+- Load and abuse testing beyond the local run: needs staging.

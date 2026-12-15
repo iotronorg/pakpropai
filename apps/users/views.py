@@ -561,6 +561,9 @@ class PasswordResetConfirmView(APIView):
         user = UserModel.objects.filter(phone=phone).first()
         if not user:
             return Response({'detail': 'User not found.'}, status=400)
+        if not user.is_active:
+            # QA-BE-003: like password and OTP sign-in. A reset must not hand a deactivated account a session.
+            raise ApiError('Your account has been deactivated. Please contact support.', 'auth.account_deactivated', 403)
 
         from django.utils import timezone
         from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken

@@ -99,7 +99,7 @@ class CallbackTest(TestCase):
         SystemConfig.objects.create(key='stripe_webhook_secret', value='whsec_test')
         org = make_org(name='Paying')
         r = self.stripe(self.event(metadata={'org_id': str(org.pk), 'plan': 'professional'}, subscription='sub_1',
-                                   customer='cus_1'))
+                                   customer='cus_1', payment_status='paid'))     # as Stripe sends it (QA-BE-011)
         self.assertEqual(r.status_code, 200, r.data)
         org.refresh_from_db()
         self.assertEqual(org.plan, 'professional')

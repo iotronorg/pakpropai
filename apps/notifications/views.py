@@ -80,7 +80,8 @@ class MarkReadView(APIView):
 
     @API.mark_read
     def post(self, request):
-        ids = request.data.get('ids')
+        from apps.core.body import uuid_list
+        ids = uuid_list(request.data, 'ids')                         # QA-BE-009
         qs = _in_workspace(Notification.objects.filter(user=request.user, is_read=False), request.user,
                            request.data.get('organization'))
         if ids:

@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.parsers import JSONParser
+from apps.core.parsers import ObjectJSONParser as JSONParser   # QA-BE-005
 
 from .models import Organization, OrganizationConfig, OrganizationInvite, OrganizationMembership
 from .serializers import (

@@ -86,6 +86,7 @@ MIDDLEWARE = [
     'django_prometheus.middleware.PrometheusBeforeMiddleware',
     'apps.core.middleware.RequestIdMiddleware',      # first app middleware: every log line + error carries it (ADR-017)
     'apps.core.errors.ErrorEnvelopeMiddleware',      # adds error_info/request_id to /api/ JSON errors (ADR-017)
+    'apps.core.middleware.NulByteMiddleware',        # QA-BE-008: Postgres cannot store NUL → 400, not 500
     'apps.core.middleware.ActiveOrganizationMiddleware',  # X-Organization-ID → active org context (ADR-020)
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -225,7 +226,7 @@ CSRF_TRUSTED_ORIGINS = [
 
 REST_FRAMEWORK = {
     'DEFAULT_PARSER_CLASSES': (                      # forms are masked like JSON (KI-094)
-        'rest_framework.parsers.JSONParser',
+        'apps.core.parsers.ObjectJSONParser',        # QA-BE-005: JSON bodies are objects
         'apps.compliance.parsers.MaskedFormParser',
         'apps.compliance.parsers.MaskedMultiPartParser',
     ),

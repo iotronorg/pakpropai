@@ -130,6 +130,8 @@ class OTPCode(models.Model):
     expires_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 
+    MAX_ATTEMPTS = 5          # wrong or right, each check spends one (OTPService.verify)
+
     class Meta:
         db_table = 'otp_codes'
         ordering = ['-created_at']
@@ -137,7 +139,7 @@ class OTPCode(models.Model):
     def is_valid(self):
         return (
             not self.is_used
-            and self.attempts < 5
+            and self.attempts < self.MAX_ATTEMPTS
             and timezone.now() < self.expires_at
         )
 

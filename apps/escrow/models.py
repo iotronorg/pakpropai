@@ -105,6 +105,23 @@ class EscrowDeal(models.Model):
             )
         ]
 
+    def claim_lock(self) -> bool:
+        """
+        QA-BE-014: start the lock only if the deal is still waiting for payment, in one conditional write.
+        A gateway sends more than one event for one payment (Stripe: the session and the payment intent), and
+        deliveries can arrive together: both used to see INITIATED, so the lock window restarted and buyer and
+        seller were messaged twice. False: another delivery locked (or closed) it first.
+        """
+        now = timezone.now()
+        fields = dict(status=self.Status.LOCKED, buyer_confirmed=True, lock_started_at=now,
+                      lock_expires_at=now + timedelta(hours=LOCK_DURATION_HOURS))
+        if not type(self).objects.filter(pk=self.pk, status=self.Status.INITIATED).update(**fields, updated_at=now):
+            return False
+        for name, value in fields.items():
+            setattr(self, name, value)
+        self.updated_at = now
+        return True
+
     def activate_lock(self):
         """Confirm payment and start the 48h exclusivity window."""
         now = timezone.now()

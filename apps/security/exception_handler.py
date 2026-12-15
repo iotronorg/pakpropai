@@ -15,6 +15,12 @@ def _is_internal_ip(ip: str) -> bool:
 
 
 def security_exception_handler(exc, context):
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    if isinstance(exc, DjangoValidationError):
+        # QA-BE-008: a model field refusing client input (e.g. "abc" for a UUID filter or id) is the
+        # client's error: 400 with the field's message, not an unhandled 500.
+        from rest_framework.exceptions import ValidationError
+        exc = ValidationError(exc.message_dict if hasattr(exc, 'error_dict') else {'detail': exc.messages})
     response = drf_default_handler(exc, context)
     if response is None:
         return response  # unhandled → Django handler500 (apps.core.errors.server_error)

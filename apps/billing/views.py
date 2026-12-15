@@ -161,7 +161,8 @@ class BillingCheckoutView(APIView):
     def post(self, request):
         org = _billing_admin_org(request.user)
 
-        plan = request.data.get('plan', '')
+        from apps.core.body import text
+        plan = text(request.data, 'plan')                           # QA-BE-009
         if plan not in _UPGRADEABLE_PLANS:
             raise ApiError(f"Invalid plan '{plan}'.", 'billing.invalid_plan', 400)
 
@@ -219,8 +220,8 @@ class StripeWebhookView(APIView):
 
         try:
             from .stripe_service import StripeService, as_dict
-            if event_type == 'checkout.session.completed':
-                StripeService.handle_checkout_completed(as_dict(obj))
+            if event_type in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
+                StripeService.handle_checkout_completed(as_dict(obj))           # QA-BE-011: paid sessions only
             elif event_type in ('customer.subscription.updated', 'customer.subscription.created'):
                 StripeService.handle_subscription_updated(as_dict(obj))
             elif event_type == 'customer.subscription.deleted':

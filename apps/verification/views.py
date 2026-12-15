@@ -68,7 +68,8 @@ class FraudCheckView(APIView):
 
     @API.fraud_check
     def post(self, request):
-        query = (request.data.get('query') or '').strip()
+        from apps.core.body import text
+        query = text(request.data, 'query')                          # QA-BE-009
         if not query:
             raise ApiError('query is required', 'verification.query_required', 400)
         if len(query) > 500:
@@ -618,8 +619,9 @@ class BulkRejectVerificationsView(APIView):
 
     @API.bulk_reject
     def post(self, request):
-        ids   = request.data.get('verification_ids', [])
-        notes = request.data.get('notes', '')
+        from apps.core.body import text, uuid_list                   # QA-BE-009
+        ids   = uuid_list(request.data, 'verification_ids')
+        notes = text(request.data, 'notes', strip=False)
 
         if not ids:
             raise ApiError('verification_ids (list) is required.', 'verification.ids_required', 400)

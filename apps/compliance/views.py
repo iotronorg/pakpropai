@@ -266,8 +266,9 @@ class RightToBeForgottenView(APIView):
     @API.rtbf
     def post(self, request):
         import re
-        phone = request.data.get('phone_e164', '').strip()
-        reason = request.data.get('reason', '')
+        from apps.core.body import text                              # QA-BE-009
+        phone = text(request.data, 'phone_e164')
+        reason = text(request.data, 'reason', strip=False)
 
         if not re.match(r'^\+\d{7,15}$', phone):
             return _refused('rtbf.invalid_phone', 'Invalid E.164 phone number.')
@@ -511,11 +512,12 @@ class ComplianceSanctionListView(APIView):
     @API.sanction_add
     def post(self, request):
         from apps.compliance.aml_gateway import hash_id
-        name       = (request.data.get('name') or '').strip()
-        id_number  = (request.data.get('id_number') or '').strip()
-        id_type    = request.data.get('id_type', '')
-        list_source = request.data.get('list_source', 'LOCAL')
-        risk_level = request.data.get('risk_level', 'high')
+        from apps.core.body import text                              # QA-BE-009
+        name       = text(request.data, 'name')
+        id_number  = text(request.data, 'id_number')
+        id_type    = text(request.data, 'id_type')
+        list_source = text(request.data, 'list_source', 'LOCAL')
+        risk_level = text(request.data, 'risk_level', 'high')
 
         if not name:
             return Response({'detail': 'name is required.'}, status=status.HTTP_400_BAD_REQUEST)

@@ -68,9 +68,18 @@ class WhatsAppWebhookView(APIView):
             webhook_events_total.labels(gateway='whatsapp', result='bad_payload').inc()
             return Response(status=400)
 
-        number_ids = list(dict.fromkeys(
-            pnid for entry in payload.get('entry', []) for change in entry.get('changes', [])
-            if (pnid := change.get('value', {}).get('metadata', {}).get('phone_number_id', ''))))
+        # QA-BE-004: this runs before the signature check, so anyone can send any JSON here. Meta's
+        # payload is an object of entries → changes → value objects; any other shape is refused (400),
+        # not left to raise (500, an error report per request).
+        try:
+            number_ids = list(dict.fromkeys(
+                pnid for entry in payload.get('entry', []) for change in entry.get('changes', [])
+                if (pnid := change.get('value', {}).get('metadata', {}).get('phone_number_id', ''))))
+            if not all(isinstance(p, str) for p in number_ids):
+                raise TypeError('phone_number_id')
+        except (AttributeError, TypeError):
+            webhook_events_total.labels(gateway='whatsapp', result='bad_payload').inc()
+            return Response(status=400)
         phone_number_id = number_ids[0] if number_ids else ''
 
         # Phase 2: Resolve per-org app_secret; fall back to global. FBG-070: only the organization

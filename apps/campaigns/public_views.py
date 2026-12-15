@@ -88,9 +88,10 @@ class PublicReferralConvertView(APIView):
 
     @API.referral_convert
     def post(self, request):
-        ref    = (request.data.get('ref')    or '').strip()[:40]
-        phone  = (request.data.get('phone')  or '').strip()
-        source = (request.data.get('source') or 'web').strip()[:20]
+        from apps.core.body import text                              # QA-BE-009
+        ref    = text(request.data, 'ref')[:40]
+        phone  = text(request.data, 'phone')
+        source = (text(request.data, 'source') or 'web')[:20]
 
         if not ref:
             return Response({'detail': 'ref is required.'}, status=status.HTTP_400_BAD_REQUEST)

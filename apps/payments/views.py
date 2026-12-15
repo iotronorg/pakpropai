@@ -278,6 +278,10 @@ class SafepayDealLockWebhookView(APIView):
             mark(request, PaymentService.closed_deal_result(deal, 'safepay'))
             return Response({'received': True, 'activated': False})
 
+        if not deal.claim_lock():                                    # QA-BE-014: one delivery wins
+            mark(request, 'duplicate')
+            return Response({'received': True, 'activated': False, 'detail': 'Already locked.'})
+
         Payment.objects.filter(escrow_deal=deal, gateway='safepay').update(
             status=Payment.Status.COMPLETED,
             reference=parsed.get('tracker', ''),
@@ -285,7 +289,6 @@ class SafepayDealLockWebhookView(APIView):
         )
         deal.payment_ref = parsed.get('tracker', '')
         deal.save(update_fields=['payment_ref', 'updated_at'])
-        deal.activate_lock()
         deal_locks_total.labels(status='locked').inc()
 
         from apps.escrow.views import _notify_buyer_lock_active, _notify_seller_deal_locked
@@ -354,6 +357,10 @@ class bSecureDealLockWebhookView(APIView):
             mark(request, PaymentService.closed_deal_result(deal, 'bsecure'))
             return Response({'received': True, 'activated': False})
 
+        if not deal.claim_lock():                                    # QA-BE-014: one delivery wins
+            mark(request, 'duplicate')
+            return Response({'received': True, 'activated': False, 'detail': 'Already locked.'})
+
         Payment.objects.filter(escrow_deal=deal, gateway='bsecure').update(
             status=Payment.Status.COMPLETED,
             reference=parsed.get('tracker', ''),
@@ -361,7 +368,6 @@ class bSecureDealLockWebhookView(APIView):
         )
         deal.payment_ref = parsed.get('tracker', '')
         deal.save(update_fields=['payment_ref', 'updated_at'])
-        deal.activate_lock()
         deal_locks_total.labels(status='locked').inc()
 
         from apps.escrow.views import _notify_buyer_lock_active, _notify_seller_deal_locked
@@ -441,6 +447,10 @@ class StripeDealLockWebhookView(APIView):
             mark(request, PaymentService.closed_deal_result(deal, 'stripe'))
             return Response({'received': True, 'activated': False})
 
+        if not deal.claim_lock():                                    # QA-BE-014: one delivery wins
+            mark(request, 'duplicate')
+            return Response({'received': True, 'activated': False, 'detail': 'Already locked.'})
+
         Payment.objects.filter(escrow_deal=deal, gateway='stripe').update(
             status=Payment.Status.COMPLETED,
             reference=parsed.get('tracker', ''),
@@ -448,7 +458,6 @@ class StripeDealLockWebhookView(APIView):
         )
         deal.payment_ref = parsed.get('tracker', '')
         deal.save(update_fields=['payment_ref', 'updated_at'])
-        deal.activate_lock()
         deal_locks_total.labels(status='locked').inc()
 
         from apps.escrow.views import _notify_buyer_lock_active, _notify_seller_deal_locked

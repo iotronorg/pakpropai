@@ -1,11 +1,29 @@
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 
+def _field(request, name) -> str:
+    """A text field of the request body, or ''. Throttles run before validation: the body may be a list."""
+    data = request.data
+    value = data.get(name) if hasattr(data, 'get') else None
+    return value.strip() if isinstance(value, str) else ''
+
+
+def otp_phone(request) -> str:
+    """
+    The phone number as the OTP serializers normalise it (QA-BE-001): spaces, dashes and a missing '+'
+    must not give the same number a fresh limit.
+    """
+    phone = _field(request, 'phone').replace(' ', '').replace('-', '')
+    if phone and not phone.startswith('+'):
+        phone = '+' + phone
+    return phone
+
+
 class OtpSendThrottle(AnonRateThrottle):
     scope = 'otp_send'
 
     def get_cache_key(self, request, view):
-        phone = request.data.get('phone', '')
+        phone = otp_phone(request)
         if phone:
             return f'throttle_otp_{phone}'
         return super().get_cache_key(request, view)
@@ -16,7 +34,7 @@ class OtpDailyThrottle(AnonRateThrottle):
     scope = 'otp_daily'
 
     def get_cache_key(self, request, view):
-        phone = request.data.get('phone', '')
+        phone = otp_phone(request)
         if phone:
             return f'throttle_otp_daily_{phone}'
         return super().get_cache_key(request, view)
@@ -27,7 +45,7 @@ class LoginAccountThrottle(AnonRateThrottle):
     scope = 'login_account'
 
     def get_cache_key(self, request, view):
-        ident = str(request.data.get('identifier') or '').strip().lower()
+        ident = _field(request, 'identifier').lower()
         if not ident:
             return super().get_cache_key(request, view)
         import hashlib

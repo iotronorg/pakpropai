@@ -557,6 +557,10 @@ class PaymentService:
             report(cls.closed_deal_result(deal, gateway))
             return False
 
+        if not deal.claim_lock():                                        # QA-BE-014: one delivery wins
+            report('duplicate')
+            return False
+
         # Update payment record
         Payment.objects.filter(escrow_deal=deal, gateway=gateway).update(
             status=Payment.Status.COMPLETED,
@@ -564,11 +568,10 @@ class PaymentService:
             webhook_payload=masked_payload(payload),
         )
 
-        # Activate the 48h lock
+        # Record the gateway (the 48h lock started above)
         deal.payment_gateway = gateway
         deal.payment_ref     = parsed.get('tracker', '')
         deal.save(update_fields=['payment_gateway', 'payment_ref', 'updated_at'])
-        deal.activate_lock()
         _notify_buyer_lock_active(deal)
 
         logger.info(f"Deal lock ACTIVATED via {gateway} webhook: deal={deal.id} property={deal.property.title}")

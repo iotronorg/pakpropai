@@ -1,0 +1,28 @@
+# Backend Test Results — QA engagement (from 2026‑12‑15)
+
+History before this engagement: `docs/development/TESTING_STATUS.md`.
+
+## QA session 1 — 2026‑12‑15
+
+| Check | Command | Code | Result |
+|---|---|---|---|
+| Full suite (baseline) | `scripts/dev/test.sh -q -p no:cacheprovider` (Docker: PostGIS + pgvector, Redis) | clean tree `cb9d1d3`, Django 5.2.17 | **3518 passed, 1 skipped, 0 failed**, 1204 subtests (17:38) |
+| `pip-audit -r requirements/prod.txt` | in the test image | Django 5.2.17 | **9 vulnerabilities, all Django** (QA‑BE‑006) |
+| New regression tests | `tests/test_qa_auth_hardening.py` (18), with `test_otp_hashing`, `test_auth_password`, `test_fbg_session48`, `test_whatsapp_multitenant` | fixes | all pass; each new test class fails on the old code (QA‑BE‑002 partly, see tracker) |
+| `manage.py check` | test settings | final | no issues |
+| `makemigrations --check --dry-run` | | final | no changes |
+| `spectacular --validate --fail-on-warn` | | final | clean; schema byte‑identical to the web app's `openapi/openapi.yaml` |
+| `pip-audit` + `pip check` | | Django 5.2.20 | **no known vulnerabilities**; no broken requirements |
+| Local journey | `KEEP=1 scripts/dev/e2e.sh` (daphne, Celery workers, Postgres, Redis; stub model and Meta) | final, 5.2.20 | **PASSED: 94 checks** |
+| API fuzz run 1 | `scripts/qa/api_fuzz.sh` (first version, daphne) | before QA‑BE‑007…009 | ≈100 failing operations; 692 server errors (435 environment, see API_TESTING) |
+| API fuzz run 2 | same, gunicorn gthread | final | 34,685 requests; **0 server errors**; 1 designed 502 |
+| Web app role suite against this backend | web app `E2E_ROLES=1 …` (isolated stack, `:8011`) | final | **375/375**; backend log 0 server errors |
+| Full suite (auth/fuzz fixes) | `scripts/dev/test.sh` | final, Django 5.2.20 | **3536 passed, 1 skipped, 0 failed**, 1204 subtests (18:38) |
+| Billing review: new tests on the old code | `tests/test_qa_billing.py` with billing / escrow / payments code stashed | old | **10 of 12 failed** as expected (2 positive controls passed) |
+| Billing + payments suites | `qt.sh` on billing, deal‑lock, escrow, payments, FBG‑170 tests | fixed | **126 passed** |
+| Full suite, first try | `scripts/dev/test.sh` | fixed | 3547 passed, **1 failed**: `test_form_masking` sent a checkout session without `payment_status` (real sessions always carry it); fixture corrected, not the rule. (An earlier attempt deadlocked against a stopped run's container: environment, discarded) |
+| **Full suite (final)** | `scripts/dev/test.sh` | billing fixes, Django 5.2.20 | **3548 passed, 1 skipped, 0 failed**, 1204 subtests (18:03) |
+
+## Not run
+
+- AI live evals (no model key), real Meta / Stripe / storage / email / push (no credentials), staging deploy and `check_release --strict` (no server), backend load test on the target host. All owner‑side (PRODUCTION_READINESS_STATUS).
