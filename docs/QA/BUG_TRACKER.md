@@ -81,7 +81,7 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - **Fix:** activate only when `payment_status` is `paid` or `no_payment_required`; handle `async_payment_succeeded` the same way. The plan must also be a known plan (it defaulted to `basic`).
 - **Tests:** `StripeCheckoutPaymentTest` (3). Old code: `unpaid` session gave `basic`; the async event was ignored.
 - **Status:** VERIFIED (full suite 3548 passed, 0 failed)
-- **Owner action:** subscribe the Stripe webhook endpoint to `checkout.session.async_payment_succeeded` (Stripe dashboard); no code change needed if bank debits are not enabled.
+- **Owner decision 2026‑12‑15:** cards only at launch, so no dashboard change. If bank debits are added later, subscribe the webhook to `checkout.session.async_payment_succeeded` (the code handles it).
 
 ### QA‑BE‑012 — A Safepay / bSecure payment bought a plan that never ended
 - **Severity:** P2 (revenue) · **Module:** `apps/billing/gateway.py`
@@ -105,6 +105,35 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - **Tests:** `DealLockRaceTest` (2). Old code: the second delivery answered `activated: true`.
 - **Status:** VERIFIED (full suite 3548 passed, 0 failed)
 
+### QA‑BE‑015 — Removed or demoted admins kept downloading the organization's live lead export
+- **Severity:** P2 (authorization, ASVS V8.2 / V8.3: access checked at each use) · **Module:** `apps/reports/exports.py`
+- **Root cause:** `leads_csv` / `listings_csv` are built from live data when downloaded, but the owner/admin rule ran only when the report was created; the download checked only that the same user asked. Report rows never expire, so an admin removed from the organization (or made an agent) could keep downloading its current leads, names and phone numbers included, with an old report id.
+- **Fix:** the download applies the creation rule again, for the report's own organization (as if selected by `X-Organization-ID`, so a member of several organizations is not refused because another one is active). Refused → 403 `permission_denied`.
+- **Tests:** `tests/test_qa_reports.py::ExportRightCheckedAtDownloadTest` (4). Old code: removed / demoted admin got 200 and the CSV.
+- **Status:** VERIFIED (full suite 3554 passed, 1 skipped, 0 failed)
+
+### QA‑BE‑016 — Compliance CSV exports wrote spreadsheet formulas as they were
+- **Severity:** P3 (CSV / formula injection, ASVS V1.2.10) · **Module:** `apps/compliance/views.py`
+- **Root cause:** `compliance/screenings/export/` and `compliance/privacy-audit/export/` wrote cells raw. The screened name is the buyer's own profile name, so a buyer named `=HYPERLINK(...)` ran a formula in the compliance officer's spreadsheet. The organization exports already neutralised this (FBG‑143).
+- **Fix:** the same `_safe()` for every cell (numbers, dates and phone numbers unchanged); `Cache-Control: private, no-store` as on the other personal‑data exports.
+- **Tests:** `ComplianceCsvFormulaTest`. Old code: `=HYPERLINK(...)` written as is.
+- **Status:** VERIFIED (full suite 3554 passed)
+
+### QA‑BE‑017 — Monthly report PDFs at a URL anyone who knew the organization id could build
+- **Severity:** P2 (confidential business data, ASVS V8 / V13) · **Module:** `apps/reports/tasks.py`
+- **Root cause:** report PDFs are public at their Cloudinary URL (the existing design, as for audit PDFs, which use an unguessable path). Monthly reports were stored at `monthly_reports/{org id}/{month}`: every member, past or present, knows the organization id and the cloud name is in every photo URL, so any month's figures and named top agents could be read without signing in.
+- **Fix:** a random part in the path, like audits: `monthly_reports/{org}/{uuid}/{month}`.
+- **Tests:** `MonthlyReportUrlTest` (upload arguments; the upload itself is not exercised: no Cloudinary credentials). Old code: the predictable path.
+- **Status:** VERIFIED (code); live upload not run (INT‑PRV‑001)
+- **Owner decision 2026‑12‑15: private files with signed, expiring links** (implemented as QA‑BE‑018).
+
+### QA‑BE‑018 — Confidential PDFs public for ever; links pasted into WhatsApp (owner decision)
+- **Severity:** P2 (ASVS V8 / V13: access to confidential files not checked at use) · **Modules:** `apps/core/private_files.py` (new), `apps/reports/tasks.py`, `apps/reports/views.py`, `apps/audit/gateway.py`, `apps/audit/tasks.py`, `apps/compliance/cloud_files.py`
+- **Before:** report, monthly report and property‑audit PDFs were public at their URL without expiry; the "report ready" message carried the URL; the audit fallback message promised "valid for 30 days" but the link never expired. Anyone who once had a link kept the file.
+- **Now:** uploaded with Cloudinary `type='authenticated'` (the stored URL opens nothing). The API gives each reader a signed download link: 1 h in report lists (status, mine, monthly), 5 min behind `reports/{id}/download/` and for the server's own fetch, 30 days in the audit WhatsApp fallback (the message's promise is now true). The "report ready" message says to open Reports and links to the page, not the file. Erasure recognises private URLs and deletes them with their type. Files stored before stay readable as they were. Trust certificates stay public (their QR code must open for anyone). The API shape is unchanged; the web app needs no change.
+- **Tests:** `tests/test_qa_reports.py::PrivatePdfTest` (7). Old code: all 7 failed (stored URL handed out, link in the message, erasure ignored private URLs, no expiry, public upload).
+- **Status:** FIXED — PENDING VERIFICATION until a live Cloudinary upload and download is run (INT‑PRV‑001; key pending). Code verified with the SDK's own signing, offline.
+
 ### Not defects (recorded so they are not re‑investigated)
 - Fuzz run 1: 435 `too many clients already`. The fuzz server ran HTTP on daphne (ASGI), which keeps a DB connection per request thread. Production serves HTTP on gunicorn gthread (bounded connections, ADR‑041 / KI‑132) and daphne only for `/ws/`. Run 2 on gunicorn: none.
 - `POST whatsapp/config/test-message/` → 502 when Meta refuses the send: designed (FBG‑060 `send_failed`).
@@ -112,4 +141,5 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - Checkout and portal redirect bases come from `ALLOWED_FRONTEND_ORIGINS` (`_safe_origin`); a foreign `Origin` is refused (400). No open redirect.
 - Checkout, portal, invoices and payment settings require an org owner / admin (`_billing_admin_org`, FBG‑170). `payments/return/` requires sign‑in and the deal's buyer or a deal admin.
 - Deal‑lock webhooks verify with the deal organization's own gateway secret. Only that organization (the seller) can sign a "paid" event for its own deal, which harms only itself; amounts are fixed server‑side when the gateway order is created with the merchant secret.
+- Reports review: lead, agent, property, deal, bot, monthly, agent‑performance and listing‑performance reports all scope to the caller's organization (platform admins need a reports role, KI‑158); agent filters apply inside the organization; non‑managers see only themselves.
 

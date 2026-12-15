@@ -10,7 +10,17 @@ permissions:
 jobs:
   journey:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: scripts/dev/e2e.sh
+      - name: Journey (stack kept for the fuzz)
+        run: KEEP=1 scripts/dev/e2e.sh
+      # QA engagement 2026-12-15: every operation of the schema x 4 roles with malformed input; fails on any
+      # 5xx except the designed ones listed in scripts/qa/api_fuzz.py.
+      - name: API fuzz
+        run: scripts/qa/api_fuzz.sh
+      - name: Remove the stack
+        if: always()
+        run: |
+          docker rm -f $(docker ps -aq --filter name=pakpropai-e2e-) 2>/dev/null || true
+          docker network rm pakpropai-e2e 2>/dev/null || true

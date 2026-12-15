@@ -21,7 +21,13 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | Billing review: new tests on the old code | `tests/test_qa_billing.py` with billing / escrow / payments code stashed | old | **10 of 12 failed** as expected (2 positive controls passed) |
 | Billing + payments suites | `qt.sh` on billing, deal‑lock, escrow, payments, FBG‑170 tests | fixed | **126 passed** |
 | Full suite, first try | `scripts/dev/test.sh` | fixed | 3547 passed, **1 failed**: `test_form_masking` sent a checkout session without `payment_status` (real sessions always carry it); fixture corrected, not the rule. (An earlier attempt deadlocked against a stopped run's container: environment, discarded) |
-| **Full suite (final)** | `scripts/dev/test.sh` | billing fixes, Django 5.2.20 | **3548 passed, 1 skipped, 0 failed**, 1204 subtests (18:03) |
+| Full suite (billing fixes) | `scripts/dev/test.sh` | billing fixes, Django 5.2.20 | 3548 passed, 1 skipped, 0 failed, 1204 subtests (18:03) |
+| Reports review: new tests on the old code | `tests/test_qa_reports.py`, each fix stashed in turn | old | the 4 defect tests failed (200 instead of 403; raw formula; predictable path); 2 positive controls passed |
+| Full suite (reports fixes) | `scripts/dev/test.sh` | reports fixes | 3554 passed, 1 skipped, 0 failed, 1204 subtests (18:20) |
+| Private PDFs: new tests on the old code | `PrivatePdfTest`, change stashed | old | **7/7 failed** |
+| Schema | `spectacular --validate --fail-on-warn`, compared with the web client's copy | private PDFs | clean; **byte‑identical** |
+| **Full suite (final)** | `scripts/dev/test.sh` | private PDFs (QA‑BE‑018) | **3561 passed, 1 skipped, 0 failed**, 1204 subtests (17:13) |
+| New CI steps run locally (`KEEP=1 scripts/dev/e2e.sh`, `scripts/qa/api_fuzz.sh`, removal) | as in `.github/workflows/e2e.yml` | reports fixes | journey **94/94**; fuzz 467 operations × 4 roles, **0 failing, 0 server errors**, exit 0; stack removed. Not run on GitHub Actions |
 
 ## Not run
 

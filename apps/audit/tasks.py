@@ -138,7 +138,8 @@ def send_audit_via_whatsapp_task(self, audit_id: int, phone: str, org_id: str) -
     failure_type = 'wa_upload'
 
     try:
-        pdf_bytes = _download_report(audit.cloudinary_url)
+        from apps.core.private_files import SERVER_TTL, signed_url
+        pdf_bytes = _download_report(signed_url(audit.cloudinary_url, SERVER_TTL))
 
         media_id = AuditMediaGateway.register_with_meta(pdf_bytes, filename, org)
 

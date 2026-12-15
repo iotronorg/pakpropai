@@ -32,12 +32,34 @@ def _org(user):
     return org if role in ADMINS or (user.role == 'admin' and org is not None) else None
 
 
+def _export_org(user, report_type):
+    """The organization ``user`` may export ``report_type`` from now, or None."""
+    from apps.core.scope import LEAD_ADMINS, is_admin_for
+    org = _org(user)
+    if user.role == 'admin' and report_type == 'leads_csv' and not is_admin_for(user, LEAD_ADMINS):
+        org = None                                           # KI-159
+    return org
+
+
+def _may_still_export(user, org, report_type) -> bool:
+    """
+    QA-BE-015: the rows are read at download, so the right to export is checked again then, for the
+    report's own organization (named as if by X-Organization-ID, whatever the request selected). Before,
+    an owner or admin who was removed or demoted kept downloading the organization's current leads with
+    an old report id: reports do not expire.
+    """
+    from apps.core.context import _requested_org
+    token = _requested_org.set(str(org.pk))
+    try:
+        now = _export_org(user, report_type)
+    finally:
+        _requested_org.reset(token)
+    return now is not None and now.pk == org.pk
+
+
 def start_export(request, report_type):
     from .models import Report
-    from apps.core.scope import LEAD_ADMINS, is_admin_for
-    org = _org(request.user)
-    if request.user.role == 'admin' and report_type == 'leads_csv' and not is_admin_for(request.user, LEAD_ADMINS):
-        org = None                                           # KI-159
+    org = _export_org(request.user, report_type)
     if org is None:
         return Response({'detail': "Only the organization's owners and admins export its data.",
                          'error_info': {'code': 'permission_denied'}}, status=status.HTTP_403_FORBIDDEN)
@@ -142,6 +164,9 @@ def stream_export(request, report):
     org = Organization.objects.filter(pk=(report.content or {}).get('organization_id')).first()
     if org is None or report.user_id != request.user.pk:
         return Response({'detail': 'Report not found.'}, status=status.HTTP_404_NOT_FOUND)
+    if not _may_still_export(request.user, org, report.report_type):                    # QA-BE-015
+        return Response({'detail': "Only the organization's owners and admins export its data.",
+                         'error_info': {'code': 'permission_denied'}}, status=status.HTTP_403_FORBIDDEN)
     filters = (report.content or {}).get('filters') or {}
     rows = _lead_rows(org, filters) if report.report_type == 'leads_csv' else _listing_rows(org, filters)
     writer = csv.writer(_Echo())

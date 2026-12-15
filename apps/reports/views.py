@@ -16,6 +16,7 @@ from apps.core.throttles import ReportGenerateThrottle
 from apps.core.permissions import (PlatformReports, PlatformBilling, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org,
                                    is_platform_role)
 from apps.core.scope import REPORT_ADMINS, IsOrgReportReader, report_org
+from apps.core.private_files import IN_APP_TTL, REDIRECT_TTL, signed_url
 from apps.markets.services import user_timezone
 from . import openapi as API
 from .models import Report, MonthlyReport
@@ -137,7 +138,7 @@ class ReportStatusView(APIView):
             'id':          str(report.id),
             'report_type': report.report_type,
             'status':      report.status,
-            'file_url':    report.file_url or None,
+            'file_url':    signed_url(report.file_url, IN_APP_TTL),          # owner 2026-12-15: private PDFs
             'created_at':  report.created_at.isoformat(),
             'ready_at':    report.ready_at.isoformat() if report.ready_at else None,
         })
@@ -172,7 +173,7 @@ class ReportDownloadView(APIView):
                             status=status.HTTP_404_NOT_FOUND)
 
         from django.http import HttpResponseRedirect
-        return HttpResponseRedirect(report.file_url)
+        return HttpResponseRedirect(signed_url(report.file_url, REDIRECT_TTL))
 
 
 class MyReportsView(APIView):
@@ -199,7 +200,7 @@ class MyReportsView(APIView):
             'report_type': r.report_type,
             'status':      r.status,
             'organization_id': str(r.organization_id) if r.organization_id else None,
-            'file_url':    r.file_url or None,
+            'file_url':    signed_url(r.file_url, IN_APP_TTL),
             'download':    f'/api/v1/reports/{r.id}/download/' if r.report_type in CSV_TYPES else None,
             'created_at':  r.created_at.isoformat(),
             'ready_at':    r.ready_at.isoformat() if r.ready_at else None,
@@ -671,7 +672,7 @@ class MonthlyReportListView(APIView):
                 'period_start': r.period_start.isoformat(),
                 'period_end':   r.period_end.isoformat(),
                 'status':       r.status,
-                'pdf_url':      r.pdf_url or None,
+                'pdf_url':      signed_url(r.pdf_url, IN_APP_TTL),
                 'created_at':   r.created_at.isoformat(),
                 'ready_at':     r.ready_at.isoformat() if r.ready_at else None,
             }

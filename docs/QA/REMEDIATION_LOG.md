@@ -20,3 +20,9 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑15 | QA‑BE‑013 | `apps/billing/stripe_service.py` | Plan from the subscription's price; an ended non‑current subscription leaves the org's plan |
 | 2026‑12‑15 | QA‑BE‑014 | `apps/escrow/models.py`, `apps/payments/views.py`, `apps/payments/services.py` | `EscrowDeal.claim_lock()`: one conditional write; duplicate deliveries send nothing |
 | 2026‑12‑15 | (test) | `tests/test_qa_billing.py` (new, 12 tests); `tests/test_form_masking.py` | Stripe fixture now carries `payment_status: paid`, as real sessions do |
+| 2026‑12‑15 | QA‑BE‑015 | `apps/reports/exports.py` | Export right checked again at download, for the report's organization |
+| 2026‑12‑15 | QA‑BE‑016 | `apps/compliance/views.py` | Compliance CSVs neutralise formulas; `no-store` |
+| 2026‑12‑15 | QA‑BE‑017 | `apps/reports/tasks.py` | Monthly report PDF path gets a random part |
+| 2026‑12‑15 | (CI) | `.github/workflows/e2e.yml`, `scripts/qa/api_fuzz.py` | Manual e2e workflow also runs the API fuzz; the one designed 502 is excused by name |
+| 2026‑12‑15 | QA‑BE‑018 | `apps/core/private_files.py` (new); reports tasks / views; audit gateway / tasks; `apps/compliance/cloud_files.py` | Confidential PDFs private; signed links 1 h / 5 min / 30 days; no file link in "report ready"; erasure deletes private files (owner decision) |
+

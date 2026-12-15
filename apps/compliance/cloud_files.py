@@ -26,8 +26,17 @@ class CloudFileError(Exception):
     """A file could not be deleted (the message never contains the URL)."""
 
 
+_DELIVERIES = ('upload', 'authenticated')       # public, and private (apps.core.private_files)
+
+
 def parse(url: str) -> tuple[str, str] | None:
     """``(resource_type, public_id)`` for one of our Cloudinary delivery URLs, else None."""
+    target = locate(url)
+    return None if target is None else (target[0], target[2])
+
+
+def locate(url: str) -> tuple[str, str, str] | None:
+    """``(resource_type, delivery type, public_id)`` for one of our Cloudinary delivery URLs, else None."""
     try:
         u = urlparse(url or '')
     except ValueError:
@@ -36,8 +45,8 @@ def parse(url: str) -> tuple[str, str] | None:
         return None
     parts = [unquote(p) for p in u.path.split('/') if p]
     cloud = settings.CLOUDINARY_STORAGE.get('CLOUD_NAME') or ''
-    # /<cloud>/<resource_type>/upload/[transformations/][v123/]<public_id>
-    if len(parts) < 4 or parts[1] not in _TYPES or parts[2] != 'upload' or (cloud and parts[0] != cloud):
+    # /<cloud>/<resource_type>/<upload|authenticated>/[s--signature--/][transformations/][v123/]<public_id>
+    if len(parts) < 4 or parts[1] not in _TYPES or parts[2] not in _DELIVERIES or (cloud and parts[0] != cloud):
         return None
     rest = parts[3:]
     for i, p in enumerate(rest):
@@ -46,7 +55,7 @@ def parse(url: str) -> tuple[str, str] | None:
             break
     if not rest:
         return None
-    return parts[1], '/'.join(rest)
+    return parts[1], parts[2], '/'.join(rest)
 
 
 def _candidates(resource_type: str, public_id: str) -> list[str]:
@@ -59,18 +68,18 @@ def _candidates(resource_type: str, public_id: str) -> list[str]:
 
 def delete(url: str) -> bool:
     """Delete one file. True when it is gone (or was never there); raises CloudFileError otherwise."""
-    target = parse(url)
+    target = locate(url)
     if target is None:
         return False
     conf = settings.CLOUDINARY_STORAGE
     if not (conf.get('CLOUD_NAME') and conf.get('API_KEY') and conf.get('API_SECRET')):
         raise CloudFileError('Cloudinary credentials are not configured')
     import cloudinary.uploader
-    resource_type, public_id = target
+    resource_type, delivery, public_id = target
     for pid in _candidates(resource_type, public_id):
         try:
             result = cloudinary.uploader.destroy(
-                pid, resource_type=resource_type, invalidate=True,
+                pid, resource_type=resource_type, type=delivery, invalidate=True,
                 cloud_name=conf['CLOUD_NAME'], api_key=conf['API_KEY'], api_secret=conf['API_SECRET'])
         except Exception as exc:
             raise CloudFileError(f'destroy failed: {type(exc).__name__}') from None

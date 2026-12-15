@@ -18,6 +18,10 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | QA‑BE‑012 | Business logic: one‑off Safepay / bSecure payment never lapsed | P2 | Fixed + test |
 | QA‑BE‑013 | Business logic: plan from metadata not price; stale subscription end downgraded current one | P2 | Fixed + test |
 | QA‑BE‑014 | Race (ASVS V2.3 business logic): duplicate deal‑lock deliveries both acted | P3 | Fixed + test |
+| QA‑BE‑015 | Authorization not re‑checked at export download (removed admins kept live lead data) | P2 | Fixed + test |
+| QA‑BE‑016 | CSV formula injection in compliance exports | P3 | Fixed + test |
+| QA‑BE‑017 | Predictable public URL of monthly report PDFs | P2 | Fixed + test |
+| QA‑BE‑018 | Confidential PDFs public without expiry; file links in WhatsApp | P2 | Private + signed expiring links (owner decision); live Cloudinary check pending |
 
 ## Re‑checked, no defect found
 

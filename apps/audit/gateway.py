@@ -18,16 +18,9 @@ class AuditMediaGateway:
         Path: audits/{org_id}/{uuid4}/{audit_id}.pdf
         Returns the secure CDN URL.
         """
-        import cloudinary.uploader
-        folder = f"audits/{org_id}/{uuid.uuid4().hex}"
-        result = cloudinary.uploader.upload(
-            io.BytesIO(pdf_bytes),
-            folder=folder,
-            public_id=f"audit_{audit_id}",
-            resource_type='raw',
-            overwrite=False,
-        )
-        return result['secure_url']
+        from apps.core.private_files import upload_pdf          # private, signed links (owner 2026-12-15)
+        return upload_pdf(io.BytesIO(pdf_bytes), folder=f"audits/{org_id}/{uuid.uuid4().hex}",
+                          public_id=f"audit_{audit_id}", overwrite=False)
 
     @classmethod
     def register_with_meta(cls, pdf_bytes: bytes, filename: str, org) -> str:
@@ -65,10 +58,11 @@ class AuditMediaGateway:
         except OrgWhatsAppNotConfigured:
             logger.warning('Audit fallback link not sent: organization %s has no WhatsApp number', org.pk)
             return
+        from apps.core.private_files import WHATSAPP_TTL, signed_url
         body = (
             "Your property audit report is ready.\n\n"
-            f"Download here: {cloudinary_url}\n\n"
-            "_Link is valid for 30 days._"
+            f"Download here: {signed_url(cloudinary_url, WHATSAPP_TTL)}\n\n"
+            "_Link is valid for 30 days._"                   # true since 2026-12-15: the signed link expires
         )
         try:
             client.send_text(phone, body, skip_window_check=True)

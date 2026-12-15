@@ -380,6 +380,13 @@ class RTBFStatusView(APIView):
         return Response(_erasure(req))
 
 
+def _csv_cell(value):
+    """QA-BE-016: names here are typed by users (a buyer's own name is screened); neutralise spreadsheet
+    formulas as the organization exports do (FBG-143)."""
+    from apps.reports.exports import _safe
+    return _safe(value)
+
+
 class PrivacyAuditExportView(APIView):
     permission_classes = [ComplianceOrOrgAdmin]
 
@@ -393,11 +400,12 @@ class PrivacyAuditExportView(APIView):
                          'regulation', 'is_sensitive', 'created_at'])
         for e in qs.iterator():
             row = _privacy_entry(e)
-            writer.writerow([row[k] for k in ('id', 'action', 'subject_identifier', 'jurisdiction', 'regulation',
-                                              'is_sensitive', 'created_at')])
+            writer.writerow([_csv_cell(row[k]) for k in ('id', 'action', 'subject_identifier', 'jurisdiction',
+                                                          'regulation', 'is_sensitive', 'created_at')])
 
         response = HttpResponse(buf.getvalue(), content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="privacy_audit.csv"'
+        response['Cache-Control'] = 'private, no-store'                              # personal data
         return response
 
 
@@ -588,8 +596,9 @@ class ComplianceReportExportView(APIView):
             'screening_id', 'screened_name', 'id_number_prefix',
             'list_source', 'match_type', 'risk_score', 'status', 'screened_at',
         ):
-            writer.writerow(row)
+            writer.writerow([_csv_cell(v) for v in row])
 
         response = HttpResponse(buf.getvalue(), content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="compliance_screenings.csv"'
+        response['Cache-Control'] = 'private, no-store'                              # personal data
         return response

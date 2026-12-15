@@ -110,6 +110,13 @@ with ThreadPoolExecutor(6) as pool:
         if n % 200 == 0:
             print(f'.. {n}/{len(jobs)} jobs, {len(found)} failing', flush=True)
 
+# Designed answers, not defects: only this operation and only this code are excused.
+#   502: Meta refused the test message (FBG-060 `send_failed`); the stand-in API refuses random numbers.
+DESIGNED = {'POST /api/v1/whatsapp/config/test-message/': '-> 502'}
+for key, tail in DESIGNED.items():
+    if key in found and all(d.endswith(tail) for d in found[key]):
+        print(f'designed: {key} ({len(found.pop(key))} × {tail[3:]})')
+
 print('\n==== FAILURES ====')
 for k, v in sorted(found.items()):
     print(k)

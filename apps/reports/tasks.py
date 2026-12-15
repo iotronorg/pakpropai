@@ -214,15 +214,14 @@ def _monthly_kv_table(rows: list):
 
 
 def _upload_monthly_pdf(report, pdf_bytes: bytes) -> str:
-    import cloudinary.uploader
-    result = cloudinary.uploader.upload(
-        pdf_bytes,
-        resource_type='raw',
-        public_id=f'monthly_reports/{report.organization_id}/{report.period_start}',
-        format='pdf',
-        overwrite=True,
-    )
-    return result['secure_url']
+    """QA-BE-017: the URL must not be guessable (the file used to be public at it). It was
+    ``monthly_reports/{org}/{month}``: anyone who knew the organization id (every member, past or present)
+    could read any month's figures and top agents. Now with a random part, like ``audits/{org}/{uuid}/``.
+    Private since 2026-12-15 (owner): read through short-lived signed links (``apps.core.private_files``)."""
+    import uuid
+    from apps.core.private_files import upload_pdf
+    return upload_pdf(pdf_bytes,
+                      public_id=f'monthly_reports/{report.organization_id}/{uuid.uuid4().hex}/{report.period_start}')
 
 
 @shared_task
@@ -623,16 +622,9 @@ def _content_to_story(content: dict, H2, BODY) -> list:
 # ─── File storage ─────────────────────────────────────────────────────────────
 
 def _save_pdf(report, pdf_bytes: bytes) -> str:
-    """Upload PDF bytes to Cloudinary and return the CDN URL."""
-    import cloudinary.uploader
-    result = cloudinary.uploader.upload(
-        pdf_bytes,
-        resource_type='raw',
-        public_id=f'reports/{report.id}',
-        format='pdf',
-        overwrite=True,
-    )
-    return result['secure_url']
+    """Upload the PDF privately (owner 2026-12-15); the API hands out short-lived signed links."""
+    from apps.core.private_files import upload_pdf
+    return upload_pdf(pdf_bytes, public_id=f'reports/{report.id}')
 
 
 # ─── Notification ─────────────────────────────────────────────────────────────
@@ -661,10 +653,10 @@ def _notify_user(report, failed: bool = False):
         notify_user(
             report.user,
             title=f"{label} Report Ready",
+            # Owner 2026-12-15: no file link in messages (they stay on phones); the notification opens Reports.
             message=(
                 f"✅ *Your {label} Report is Ready*\n\n"
-                f"Download your report from the link below:\n"
-                f"{report.file_url}"
+                f"Open Reports in RealTron AI to download it."
             ),
             event_type='report_ready',
             **common,
