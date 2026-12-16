@@ -1,7 +1,9 @@
 import logging
 from datetime import timedelta
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
+from django.utils import timezone
 from django.middleware.csrf import get_token as get_csrf_token
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -179,6 +181,40 @@ class MeView(APIView):
         return Response(serializer.data)
 
 
+#: How long after a rotation the replaced refresh token counts as "superseded" rather than reused (QA-BE-037).
+REFRESH_SUPERSEDED_GRACE = timedelta(seconds=60)
+
+
+def _superseded_by_rotation(raw) -> bool:
+    """A genuine refresh token, refused only because a refresh of the same live session rotated it moments ago.
+
+    That is the loser of two tabs refreshing at once. Signature and expiry are still checked; a token that was
+    signed out (its session ended), reused after the grace period, or belongs to no live session is not
+    superseded. Nothing is issued for it: the answer only spares the browser's newer cookies.
+    """
+    from rest_framework_simplejwt.exceptions import TokenBackendError
+    from rest_framework_simplejwt.settings import api_settings as jwt_settings
+    from rest_framework_simplejwt.state import token_backend
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+    from . import sessions
+    from .models import UserSession
+    try:
+        payload = token_backend.decode(raw, verify=True)
+    except TokenBackendError:
+        return False
+    jti, sid = payload.get(jwt_settings.JTI_CLAIM), payload.get(sessions.CLAIM)
+    if payload.get(jwt_settings.TOKEN_TYPE_CLAIM) != 'refresh' or not jti or not sid:
+        return False
+    recently = timezone.now() - REFRESH_SUPERSEDED_GRACE
+    if not BlacklistedToken.objects.filter(token__jti=jti, blacklisted_at__gte=recently).exists():
+        return False
+    try:
+        return UserSession.objects.filter(pk=sid, user_id=payload.get(jwt_settings.USER_ID_CLAIM),
+                                          ended_at__isnull=True).exclude(jti=jti).exists()
+    except (ValueError, DjangoValidationError):
+        return False
+
+
 class CookieTokenRefreshView(APIView):
     """POST /auth/token/refresh/ — issue a new access token from the httpOnly refresh cookie.
 
@@ -200,6 +236,11 @@ class CookieTokenRefreshView(APIView):
             refresh = RefreshToken(raw_refresh)
             new_access = str(refresh.access_token)
         except TokenError as exc:
+            if _superseded_by_rotation(raw_refresh):
+                # QA-BE-037: another tab won a concurrent refresh; its new cookies are in the browser.
+                # Clearing cookies here would delete them and sign the person out everywhere.
+                return Response({'error': 'This refresh token was just replaced.', 'code': 'auth.refresh_superseded'},
+                                status=status.HTTP_401_UNAUTHORIZED)
             response = Response({'error': str(exc), 'code': 'auth.refresh_invalid'}, status=status.HTTP_401_UNAUTHORIZED)
             _clear_auth_cookies(response)
             return response

@@ -26,7 +26,8 @@ def security_exception_handler(exc, context):
         return response  # unhandled → Django handler500 (apps.core.errors.server_error)
 
     from apps.core.errors import ApiError, attach_envelope
-    if response.status_code in (401, 403) and not isinstance(exc, ApiError):
+    if response.status_code in (401, 403) and not isinstance(exc, ApiError) \
+            and _is_credential_guess(exc, context.get('request')):
         _record_auth_failure(context.get('request'))
 
     from rest_framework.exceptions import Throttled
@@ -34,6 +35,45 @@ def security_exception_handler(exc, context):
         import math
         response.data['retry_after'] = max(1, math.ceil(exc.wait))   # FBG-088: readable without CORS headers
     return attach_envelope(response, exc)  # ADR-017
+
+
+def _is_credential_guess(exc, request) -> bool:
+    """Whether a refusal looks like someone trying credentials, which feeds the address block (QA-BE-038).
+
+    Only a presented credential that is not genuine: a wrong API key, or a JWT whose signature fails (forged,
+    tampered, malformed). Ordinary answers do not count, or every person whose access cookie lapsed (a page's
+    parallel requests all answer 401 before the refresh) and everyone behind their office address would be
+    blocked for five minutes: no credentials (``NotAuthenticated``), a genuine token that expired, a session
+    signed out elsewhere, a second factor due, a one-page link, an inactive account, any ``PermissionDenied``
+    (CSRF included). Wrong passwords and codes have their own limits (login and OTP throttles).
+    """
+    from rest_framework.exceptions import AuthenticationFailed
+    from rest_framework_simplejwt.exceptions import InvalidToken
+    if isinstance(exc, InvalidToken):
+        return not _genuine_jwt_presented(request)
+    if isinstance(exc, AuthenticationFailed):
+        return exc.get_codes() == 'invalid_api_key'
+    return False
+
+
+def _genuine_jwt_presented(request) -> bool:
+    """A JWT in the cookie or the bearer header carries our signature (expired or not)."""
+    if request is None:
+        return False
+    import jwt
+    from rest_framework_simplejwt.state import token_backend
+    raw = [request.COOKIES.get('access_token', '')]
+    header = request.META.get('HTTP_AUTHORIZATION', '')
+    if header.startswith('Bearer '):
+        raw.append(header[7:].strip())
+    for token in filter(None, raw):
+        try:
+            jwt.decode(token, token_backend.get_verifying_key(token), algorithms=[token_backend.algorithm],
+                       options={'verify_exp': False, 'verify_aud': False, 'verify_iss': False})
+            return True
+        except Exception:                                   # bad signature, malformed, wrong algorithm
+            continue
+    return False
 
 
 def _record_auth_failure(request):

@@ -198,8 +198,15 @@ class ApiErrorTest(TestCase):
         with patch('apps.security.exception_handler._record_auth_failure') as recorded:
             self.assertEqual(api.post(f'{PROPS}{prop.pk}/rescore/', REMOTE_ADDR='203.0.113.9').status_code, 403)
             self.assertFalse(recorded.called)
+            # QA-BE-038: a signed-out 401 is an ordinary answer, not a credential guess.
             self.assertEqual(APIClient().get(PROPS, REMOTE_ADDR='203.0.113.9').status_code, 401)
-            self.assertTrue(recorded.called)                    # DRF's own 401/403 still count
+            self.assertFalse(recorded.called)
+            # A forged token still counts.
+            from rest_framework_simplejwt.tokens import AccessToken
+            head, body, _sig = str(AccessToken.for_user(make_client())).split('.')
+            self.assertEqual(APIClient().get(PROPS, REMOTE_ADDR='203.0.113.9',
+                                             HTTP_AUTHORIZATION=f'Bearer {head}.{body}.AAAA').status_code, 401)
+            self.assertTrue(recorded.called)
 
     def test_token_refresh_codes(self):
         r = APIClient().post('/api/v1/auth/token/refresh/')

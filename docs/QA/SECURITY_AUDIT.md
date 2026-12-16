@@ -39,6 +39,9 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | QA‑BE‑034 | Stored names / texts interpreted as reportlab markup in PDFs (links on the public trust certificate; PDF build aborted) | P3 | Fixed + test |
 | QA‑BE‑035 | Sentry error events carried frame locals (phone numbers, message text, ID numbers); breadcrumbs and extra unmasked | P2 | Fixed + test |
 | QA‑BE‑036 | Per‑IP rate limits and the auth‑failure block keyed on client‑supplied `X-Forwarded-For` (`NUM_PROXIES` unset; leftmost entry read) | P2 | Fixed + test |
+| QA‑BE‑037 | Session (ASVS V7): concurrent refresh in two tabs — the loser's refusal cleared the winner's rotated cookies (signed out everywhere) | P2 | Fixed + test (backend and web) |
+| **QA‑BE‑038** | Anti‑automation misfire (availability): every 401/403 fed a 5‑minute address block (lapsed cookie, permission refusal, CSRF) | **P1** | Fixed + test (only forged JWTs, wrong API keys and threat hits count) |
+| QA‑BE‑039 | Authentication (ASVS V6.3): Django admin sign‑in without an attempt limit; right password confirmed before the second factor | P2 | Fixed + test |
 
 ## Re‑checked, no defect found
 
@@ -65,6 +68,9 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | V8 Mass assignment | Every write operation's request schema checked for ownership, organization, status, role, plan, rating and verification fields; each one traced to its guard (BUG_TRACKER "Not defects") | Schema, Code | OK after QA‑BE‑030/031 |
 | Background jobs | 41 beat entries resolve to registered tasks; no caller‑controlled ids; outbox idempotency keys for reminders and notices; compliance tasks idempotent; Celery task args redacted in Sentry (`send_default_pii=False`), not stored in results (`result_extended` off) | Tool, Code, SDK source | OK after QA‑BE‑033/035 |
 | V2 / V11 Anti‑automation | Public endpoints: dedicated limits on OTP, login, reset, search, enquiries, referral; account existence visible at registration by design (login message kept) | Code | OK after QA‑BE‑036 |
+| V7 Session (browser, multi‑tab) | Single‑flight refresh per tab; concurrent tabs after QA‑BE‑037; sign‑out and sign‑in reach other tabs (QA‑FE‑004); a different person signing in reloads the app | Code, Test | OK after QA‑BE‑037 / QA‑FE‑004 |
+| V1 Encoding (web, session 5) | Raw HTML sinks, Markdown renderers, `href`/`src` from stored URLs (React 19.2 neutralises `javascript:`), `window.open` targets | Code | OK |
+| Admin console (`/admin/`) | Second factor (T‑1011), `is_staff` only via `create_superuser`/seed, attempt limit after QA‑BE‑039 | Code, Test | OK after QA‑BE‑039 |
 | V14 Dependencies | Frontend `npm audit --omit=dev`: 0; backend `pip-audit -r requirements/prod.txt`: 0 after QA‑BE‑006; `pip check` clean | Tool | OK |
 
 ## Not done (needs an environment or the owner)
