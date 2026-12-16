@@ -34,4 +34,5 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑15 | QA‑BE‑025 | `apps/properties/serializers.py` | Listing private fields: listing staff, owner, the listing's organization |
 | 2026‑12‑15 | QA‑BE‑026 | `apps/agents/views.py`, `apps/properties/views.py`, `apps/marketplace/views.py` | Agent figures, verification requests, marketplace by sub‑role |
 | 2026‑12‑16 | QA‑BE‑027 | `apps/core/scope.py`, `apps/escrow/views.py`, `apps/properties/views.py`, `apps/whatsapp/control.py` | Developer accounts act with their membership role; escrow and verification requests by owner/org admin |
+| 2026‑12‑16 | QA‑BE‑028 | `apps/core/log_filters.py`, `config/settings/base.py`, `apps/whatsapp/router.py` | Phone numbers and emails masked in every log line and Sentry event; no message text in logs |
 

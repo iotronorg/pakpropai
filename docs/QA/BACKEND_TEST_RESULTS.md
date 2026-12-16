@@ -38,4 +38,5 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 - AI live evals (no model key), real Meta / Stripe / storage / email / push (no credentials), staging deploy and `check_release --strict` (no server), backend load test on the target host. All owner‑side (PRODUCTION_READINESS_STATUS).
 | After QA‑BE‑021…026 (verification, admin sub‑role sweep) | **3583 passed, 1 skipped, 0 failed** (23 min, under `caffeinate -i`). An intermediate run had 2 failures: old tests in `test_agent_dashboard.py` used a no‑role admin for agent figures; fixed to an ops admin (the rule stays). Schema identical to the web copy. New tests fail on old code (each checked with the old file restored). |
 | After QA‑BE‑027 (2026‑12‑16, in‑organization roles) | **3586 passed, 1 skipped, 0 failed** (18 min). First run: 1 failure, a viewer expectation 403 → 404 (stricter, consistent); updated. Schema identical. New tests fail on old code. |
+| After QA‑BE‑028 (2026‑12‑16, log masking) | **3592 passed, 1 skipped, 0 failed** (23 min). `check --deploy` on production settings: no issues. |
 

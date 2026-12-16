@@ -838,6 +838,10 @@ if SENTRY_DSN:
             for key in list(body):
                 if any(s in key.lower() for s in _SCRUB):
                     body[key] = '[Filtered]'
+        from apps.core.log_filters import mask_personal          # QA-BE-028: exception messages too
+        for exc in (event.get('exception') or {}).get('values') or []:
+            if isinstance(exc.get('value'), str):
+                exc['value'] = mask_personal(exc['value'])
         return event
 
     sentry_sdk.init(
@@ -869,6 +873,9 @@ LOGGING = {
         'trace_context': {
             '()': 'apps.core.log_filters.TraceContextFilter',
         },
+        'personal_data': {                          # QA-BE-028: phone numbers and emails masked
+            '()': 'apps.core.log_filters.PersonalDataFilter',
+        },
     },
     'formatters': {
         # Production: compact JSON consumed by log aggregators (Datadog, Loki, etc.)
@@ -888,7 +895,7 @@ LOGGING = {
         'console': {
             'class': 'logging.StreamHandler',
             'formatter': 'json' if not DEBUG else 'simple',
-            'filters': ['trace_context'],
+            'filters': ['trace_context', 'personal_data'],
         },
     },
     'root': {

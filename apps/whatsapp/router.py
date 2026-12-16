@@ -303,7 +303,7 @@ class MessageRouter:
                 text = _sanitize(raw_text)
             except ValueError:
                 cls._close_confirmation(phone, org)
-                logger.warning(f"Injection attempt from {phone}: {raw_text[:100]!r}")
+                logger.warning("Injection attempt from %s: %d characters", phone, len(raw_text))   # QA-BE-028: no message text
                 cls._send_and_log(
                     phone,
                     "I can't process that message. Please ask about properties, verification, or tax advice.",
@@ -375,7 +375,7 @@ class MessageRouter:
         try:
             from apps.ai.service import get_service_manager
             svc   = get_service_manager()
-            logger.debug("[MSG] phone=%s msg=%r", phone, text[:60])
+            logger.debug("[MSG] phone=%s len=%d", phone, len(text))                            # QA-BE-028: no message text
             reply = svc.process(phone, text, user, organization=org, platform=platform)
         except Exception:
             logger.exception(f"ServiceManager crashed for phone={phone}")
@@ -591,7 +591,7 @@ class MessageRouter:
                 logger.debug(f"[AUDIO] transcribed: {transcript[:80]!r}")
             else:
                 logger.debug("[AUDIO] transcription returned empty (no Gemini key in local mode?)")
-            logger.info(f"Voice transcribed phone={phone}: {transcript[:80] if transcript else '<empty>'}")
+            logger.info("Voice transcribed phone=%s: %d characters", phone, len(transcript or ""))  # QA-BE-028: no text
             return transcript
         except Exception as exc:
             logger.error(f"Voice transcription failed phone={phone}: {exc}", exc_info=True)

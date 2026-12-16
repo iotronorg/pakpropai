@@ -31,6 +31,7 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | QA‑BE‑025 | Listing private fields (seller phone, deeds, exact point) to any admin | P2 | Fixed + test |
 | QA‑BE‑026 | Agent figures, verification requests, marketplace ledger to any admin | P3 | Fixed + test |
 | QA‑BE‑027 | Demoted former owner kept owner rights without the organization header | P2 | Fixed + test |
+| QA‑BE‑028 | Phone numbers, emails and message text in production logs | P3 | Fixed + test (masking at the log record) |
 
 ## Re‑checked, no defect found
 
@@ -48,6 +49,10 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | V8 Billing authorization / V1 Redirects | Checkout, portal, invoices, payment settings need an org owner / admin; return URLs only from `ALLOWED_FRONTEND_ORIGINS`; `payments/return/` buyer or deal admin only | Code | OK |
 | V12 Search input | Public search: strict ints, pydantic `allow_inf_nan=False`, unknown sort/limit refused | Code | OK |
 | AI | Side‑effect tools behind `@guarded` confirmation; listing lookups scoped to the conversation's org; grounding checker re‑reads every listing fact from the DB; untrusted text neutralised | Code (existing offline evals) | OK in code; **not validated against a real model** (no key, owner deferred) |
+| V13 Configuration | `check --deploy` on production settings: no issues; fails closed without the field‑encryption key; HSTS preload, secure cookies, CORS/CSRF origins | Tool, Code | OK |
+| V12 SSRF | Customer URLs only through the socket‑level public‑address guard (KI‑161); all other calls to fixed provider hosts or operator settings | Code | OK |
+| V11 Cryptography | Field encryption: Fernet/MultiFernet, versioned `enc1:` prefix, newest key first, fails closed in production; OTPs, recovery codes, escrow codes and fraud tokens stored as keyed HMAC (blind index); release check and the rotation command require a fixed `FIELD_HASH_KEY` so rotation cannot break lookups | Code | OK |
+| V16 Logging | Personal data masked at the log record (QA‑BE‑028) | Code, Test | OK after QA‑BE‑028 |
 | V14 Dependencies | Frontend `npm audit --omit=dev`: 0; backend `pip-audit -r requirements/prod.txt`: 0 after QA‑BE‑006; `pip check` clean | Tool | OK |
 
 ## Not done (needs an environment or the owner)
