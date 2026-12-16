@@ -192,3 +192,114 @@ class PrivatePdfTest(TestCase):
             self.assertTrue(delete(PRIVATE))
             self.assertTrue(delete(PUBLIC))
         self.assertEqual([c.kwargs['type'] for c in destroy.call_args_list], ['authenticated', 'upload'])
+
+
+# ── QA-BE-019: an AI property audit's PDF could not be opened in production ─────────────────────────────
+
+class AuditPdfReachableTest(TestCase):
+    """The reply linked to the signed-in download (401 from WhatsApp), which redirected to /media/ (404 in
+    production). Now: private at Cloudinary with a 30-day signed link; the download answers the file."""
+
+    AUDIT = dict(city='Lahore', location='DHA Phase 5', estimated_value_pkr=30_000_000,
+                 property_type='residential', area_marla=10)
+
+    def setUp(self):
+        from tests.factories import make_client
+        self.user = make_client(phone='+923001234596')
+
+    def _confirmed_audit(self):
+        from apps.ai import confirmation
+        from apps.ai._tools_context import set_context
+        from apps.ai.models import PendingAction
+        from apps.ai.tools import generate_property_audit
+        from tests.test_ai_side_effect_guards import _turn
+        _turn(self.user, 'audit it')
+        set_context(self.user, '+923001234596', org=None, message='audit it')
+        with patch('apps.audit.pdf.generate_audit_pdf_bytes', return_value=b'%PDF-1.4 audit'):
+            proposal = generate_property_audit(**self.AUDIT)
+            return confirmation.confirm(PendingAction.objects.get(pk=proposal['pending_action_id']), 'message')
+
+    @override_settings(CLOUDINARY_STORAGE=CLOUD)
+    def test_whatsapp_reply_carries_a_30_day_signed_link(self):
+        import time
+        from apps.audit.models import PropertyAudit
+        with patch('cloudinary.uploader.upload', return_value={'secure_url': PRIVATE}) as up:
+            result = self._confirmed_audit()
+        self.assertTrue(result['success'], result)
+        self.assertEqual(up.call_args.kwargs['type'], 'authenticated')
+        audit = PropertyAudit.objects.get()
+        self.assertEqual(audit.cloudinary_url, PRIVATE)
+        self.assertFalse(audit.pdf_file)
+        link = result['whatsapp_summary'].split('(link valid for 30 days): ')[1].split()[0]
+        u, q = _query(link)
+        self.assertEqual(u.hostname, 'api.cloudinary.com')
+        self.assertAlmostEqual(int(q['expires_at']), int(time.time()) + 30 * 86400, delta=5)
+        self.assertNotIn('/api/v1/audit/download/', result['whatsapp_summary'])
+
+    @override_settings(CLOUDINARY_STORAGE={'CLOUD_NAME': '', 'API_KEY': '', 'API_SECRET': ''})
+    def test_without_cloudinary_the_team_download_answers_the_file(self):
+        from apps.audit.models import PropertyAudit
+        result = self._confirmed_audit()
+        self.assertTrue(result['success'], result)
+        audit = PropertyAudit.objects.get()
+        self.assertTrue(audit.pdf_file)
+        try:
+            r = api(self.user).get(f'{V1}/audit/download/{audit.pk}/')
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r['Content-Type'], 'application/pdf')
+            self.assertEqual(r.content, b'%PDF-1.4 audit')
+            self.assertEqual(r['Cache-Control'], 'private, no-store')
+        finally:
+            audit.pdf_file.delete(save=False)
+
+    @override_settings(CLOUDINARY_STORAGE=CLOUD)
+    def test_download_reads_the_private_file_through_a_short_link(self):
+        from apps.audit.models import PropertyAudit
+        audit = PropertyAudit.objects.create(user=self.user, city='Lahore', location='DHA', property_type='house',
+                                             estimated_value=1_000_000, cloudinary_url=PRIVATE)
+        with patch('apps.audit.tasks._download_report', return_value=b'%PDF-1.4 private') as fetch:
+            r = api(self.user).get(f'{V1}/audit/download/{audit.pk}/')
+        self.assertEqual((r.status_code, r.content), (200, b'%PDF-1.4 private'))
+        u, q = _query(fetch.call_args.args[0])
+        self.assertEqual(u.hostname, 'api.cloudinary.com')
+        self.assertLessEqual(int(q['expires_at']) - __import__('time').time(), 305)
+        with patch('apps.audit.tasks._download_report', side_effect=OSError):
+            r = api(self.user).get(f'{V1}/audit/download/{audit.pk}/')
+        self.assertEqual((r.status_code, r.data['error_info']['code']), (502, 'audit.pdf_unavailable'))
+
+
+# ── Owner 2026-12-15: client WhatsApp media private, staff read it through signed links ────────────────
+
+PRIVATE_IMG = 'https://res.cloudinary.com/democloud/image/authenticated/s--Xy12Ab34--/v1700000000/wa-media/9876543210.jpg'
+
+
+@override_settings(CLOUDINARY_STORAGE=CLOUD)
+class PrivateClientMediaTest(TestCase):
+    def test_media_is_uploaded_private(self):
+        from apps.whatsapp.media_services import WhatsAppMediaDownloader
+        with patch('cloudinary.uploader.upload', return_value={'secure_url': PRIVATE_IMG}) as up:
+            self.assertEqual(WhatsAppMediaDownloader._upload_to_cloudinary(b'\xff\xd8', '9876543210', 'image/jpeg'),
+                             PRIVATE_IMG)
+        self.assertEqual((up.call_args.kwargs['type'], up.call_args.kwargs['resource_type']), ('authenticated', 'image'))
+
+    def test_image_link_names_id_and_format(self):
+        from apps.core.private_files import signed_url
+        u, q = _query(signed_url(PRIVATE_IMG, 3600))
+        self.assertEqual(u.path, '/v1_1/democloud/image/download')
+        self.assertEqual((q['public_id'], q['format'], q['type']), ('wa-media/9876543210', 'jpg', 'authenticated'))
+
+    def test_thread_api_returns_a_signed_link(self):
+        from apps.leads.models import Lead                                                   # noqa: F401
+        from apps.whatsapp.history import record
+        from apps.whatsapp.models import WhatsAppSession
+        from tests.factories import make_client
+        owner, org = make_developer()
+        person = make_client()
+        s = WhatsAppSession.objects.create(phone=person.phone.lstrip('+'), user=person, organization=org)
+        record(s, direction='inbound', body='', msg_type='image', wa_message_id='img1', media_url=PRIVATE_IMG)
+        r = api(owner, org).get(f'{V1}/whatsapp/history/{s.pk}/')
+        self.assertEqual(r.status_code, 200, getattr(r, 'data', None))
+        link = next(m['media_url'] for m in r.data['messages']['results'] if m['wa_message_id'] == 'img1')
+        u, q = _query(link)
+        self.assertEqual(u.hostname, 'api.cloudinary.com')
+        self.assertIn('expires_at', q)

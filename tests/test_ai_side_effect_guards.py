@@ -146,7 +146,7 @@ class AuditToolGuardAndDisclaimerTest(TestCase):
     def _generate(self):
         from unittest.mock import patch
         from apps.ai.tools import generate_property_audit
-        with patch('apps.audit.pdf.generate_audit_pdf'):
+        with patch('apps.audit.pdf.generate_audit_pdf_bytes', return_value=b'%PDF-1.4'):
             return generate_property_audit(**self.AUDIT)
 
     def test_llm_call_requires_confirmation(self):
@@ -162,7 +162,7 @@ class AuditToolGuardAndDisclaimerTest(TestCase):
         from apps.ai.models import PendingAction
         _turn(self.user, 'audit it')
         proposal = self._generate()
-        with patch('apps.audit.pdf.generate_audit_pdf'):
+        with patch('apps.audit.pdf.generate_audit_pdf_bytes', return_value=b'%PDF-1.4'):
             result = confirmation.confirm(PendingAction.objects.get(pk=proposal['pending_action_id']), 'message')
         self.assertTrue(result['success'], result)
         summary = result['whatsapp_summary']

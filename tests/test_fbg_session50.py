@@ -205,11 +205,15 @@ class AuditDownloadTest(TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn(api().get(f'{V1}/audit/download/{self.audit.pk}/').status_code, (401, 403))
 
-    def test_redirect_when_pdf(self):
+    def test_file_when_pdf(self):
+        # QA-BE-019: answers the file itself (the 302 went to /media/, which production does not serve).
         from django.core.files.base import ContentFile
         self.audit.pdf_file.save('a.pdf', ContentFile(b'%PDF-1.4'), save=True)
-        r = api(admin('super_admin')).get(f'{V1}/audit/download/{self.audit.pk}/')
-        self.assertEqual(r.status_code, 302)
+        try:
+            r = api(admin('super_admin')).get(f'{V1}/audit/download/{self.audit.pk}/')
+            self.assertEqual((r.status_code, r.content), (200, b'%PDF-1.4'))
+        finally:
+            self.audit.pdf_file.delete(save=False)
 
 
 class BenchmarkValidationTest(TestCase):

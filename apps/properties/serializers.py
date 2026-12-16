@@ -154,7 +154,10 @@ def viewer_sees_exact_point(context, prop) -> bool:
     user = getattr(request, 'user', None)
     if user is None or not user.is_authenticated:
         return False
-    if user.is_staff or getattr(user, 'role', None) == 'admin' or prop.owner_id == user.pk:
+    from .lifecycle import is_staff
+    # QA-BE-025: listing staff (super, ops: FBG-109). Any admin account, or any account with Django's
+    # ``is_staff`` flag, used to see the seller's phone, raw documents, AI analysis and exact point.
+    if is_staff(user) or prop.owner_id == user.pk:
         return True
     if not prop.organization_id:
         return False

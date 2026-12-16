@@ -198,6 +198,8 @@ class DocumentScanListView(APIView):
         role = request.user.role
         if role not in ('admin', 'agent', 'developer'):
             raise ApiError('Not authorized.', 'verification.not_authorized', 403)
+        if role == 'admin' and not IsAdmin().has_permission(request, None):     # QA-BE-022: as the queue (KI-159)
+            raise ApiError('Not authorized.', 'verification.not_authorized', 403)
 
         qs = DocumentScan.objects.select_related('user', 'verification').all()
 
@@ -242,6 +244,8 @@ class DocumentScanDetailView(APIView):
     def get(self, request, pk):
         role = request.user.role
         if role not in ('admin', 'agent', 'developer'):
+            raise ApiError('Not authorized.', 'verification.not_authorized', 403)
+        if role == 'admin' and not IsAdmin().has_permission(request, None):     # QA-BE-022: as the queue (KI-159)
             raise ApiError('Not authorized.', 'verification.not_authorized', 403)
         try:
             scan = DocumentScan.objects.select_related('user', 'verification').get(pk=pk)

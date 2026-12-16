@@ -146,7 +146,7 @@ class AgentStatsViewTests(TestCase):
 
     def test_admin_sees_any_agent(self):
         admin = make_client()
-        admin.role = 'admin'; admin.save()
+        admin.role, admin.platform_role = 'admin', 'ops_admin'; admin.save()   # QA-BE-026: people readers
         self.api.force_authenticate(user=admin)
         r = self.api.get(f'/api/v1/agents/{self.agent2.id}/stats/')
         self.assertEqual(r.status_code, 200)
@@ -220,7 +220,7 @@ class LeaderboardViewTests(TestCase):
 
     def test_admin_sees_all_orgs(self):
         admin = make_client()
-        admin.role = 'admin'
+        admin.role, admin.platform_role = 'admin', 'ops_admin'   # QA-BE-026: people readers
         admin.save()
         self.api.force_authenticate(user=admin)
         r = self.api.get('/api/v1/agents/leaderboard/')

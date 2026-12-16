@@ -26,9 +26,16 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | Full suite (reports fixes) | `scripts/dev/test.sh` | reports fixes | 3554 passed, 1 skipped, 0 failed, 1204 subtests (18:20) |
 | Private PDFs: new tests on the old code | `PrivatePdfTest`, change stashed | old | **7/7 failed** |
 | Schema | `spectacular --validate --fail-on-warn`, compared with the web client's copy | private PDFs | clean; **byte‑identical** |
-| **Full suite (final)** | `scripts/dev/test.sh` | private PDFs (QA‑BE‑018) | **3561 passed, 1 skipped, 0 failed**, 1204 subtests (17:13) |
+| Full suite (private PDFs) | `scripts/dev/test.sh` | private PDFs (QA‑BE‑018) | 3561 passed, 1 skipped, 0 failed, 1204 subtests (17:13) |
+| Audit PDF (QA‑BE‑019) reproduced before the fix | probe with `DEBUG` off | old | signed in: 302 → `/media/audits/…` → **404**; WhatsApp tap: **401** |
+| QA‑BE‑019 / ‑020 new tests on the old code | `AuditPdfReachableTest`, `PrivateClientMediaTest` | old | **3/3** and **3/3 failed** |
+| Schema | `spectacular --validate --fail-on-warn`; web copy and generated client updated | QA‑BE‑019 | clean; web `api:check` matches (1009 files) |
+| **Full suite (final)** | `scripts/dev/test.sh` | QA‑BE‑019, ‑020 | **3567 passed, 1 skipped, 0 failed**, 1204 subtests (17:49) |
 | New CI steps run locally (`KEEP=1 scripts/dev/e2e.sh`, `scripts/qa/api_fuzz.sh`, removal) | as in `.github/workflows/e2e.yml` | reports fixes | journey **94/94**; fuzz 467 operations × 4 roles, **0 failing, 0 server errors**, exit 0; stack removed. Not run on GitHub Actions |
 
 ## Not run
 
 - AI live evals (no model key), real Meta / Stripe / storage / email / push (no credentials), staging deploy and `check_release --strict` (no server), backend load test on the target host. All owner‑side (PRODUCTION_READINESS_STATUS).
+| After QA‑BE‑021…026 (verification, admin sub‑role sweep) | **3583 passed, 1 skipped, 0 failed** (23 min, under `caffeinate -i`). An intermediate run had 2 failures: old tests in `test_agent_dashboard.py` used a no‑role admin for agent figures; fixed to an ops admin (the rule stays). Schema identical to the web copy. New tests fail on old code (each checked with the old file restored). |
+| After QA‑BE‑027 (2026‑12‑16, in‑organization roles) | **3586 passed, 1 skipped, 0 failed** (18 min). First run: 1 failure, a viewer expectation 403 → 404 (stricter, consistent); updated. Schema identical. New tests fail on old code. |
+

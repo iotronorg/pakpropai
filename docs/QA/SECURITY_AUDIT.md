@@ -22,6 +22,15 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | QA‑BE‑016 | CSV formula injection in compliance exports | P3 | Fixed + test |
 | QA‑BE‑017 | Predictable public URL of monthly report PDFs | P2 | Fixed + test |
 | QA‑BE‑018 | Confidential PDFs public without expiry; file links in WhatsApp | P2 | Private + signed expiring links (owner decision); live Cloudinary check pending |
+| QA‑BE‑019 | Audit PDF unreachable in production (401 from WhatsApp, 404 signed in) | P2 | Fixed + test (functional, found in the file review) |
+| QA‑BE‑020 | Client WhatsApp media (ID documents) at public URLs | P2 | Private + signed links (owner decision) |
+| QA‑BE‑021 | Reviewer phone number on the public trust certificate | P3 | Fixed + test |
+| QA‑BE‑022 | Document scans readable by any admin account (no platform‑role check) | P2 | Fixed + test |
+| QA‑BE‑023 | Any admin account deleted any organization's listing | P2 | Fixed + test |
+| QA‑BE‑024 | Any admin account transferred any organization's ownership (takeover) | **P1** | Fixed + test (view and membership rule) |
+| QA‑BE‑025 | Listing private fields (seller phone, deeds, exact point) to any admin | P2 | Fixed + test |
+| QA‑BE‑026 | Agent figures, verification requests, marketplace ledger to any admin | P3 | Fixed + test |
+| QA‑BE‑027 | Demoted former owner kept owner rights without the organization header | P2 | Fixed + test |
 
 ## Re‑checked, no defect found
 
@@ -47,3 +56,10 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 - TLS, headers and proxy settings on a real host: needs a server (PROD‑ENV‑001). Local header/CSP specs pass (frontend `tests/security/csp.spec.ts`).
 - Prompt‑injection resistance against a real model (KI‑093): needs a model key.
 - Load and abuse testing beyond the local run: needs staging.
+
+### Admin sub‑role sweep (2026‑12‑15, ASVS V8.2 / V8.3)
+Every schema operation that could be filled with a real id (353 of 467) was called as a client, an AI admin and an admin with no platform role; the other 88 were read. Four defects (QA‑BE‑023…026), one of them P1. Root pattern: `role == 'admin'` treated as "platform admin" without the sub‑role the matrix requires (the same pattern as KI‑159). Remaining `role == 'admin'` checks were each traced to a sub‑role gate or a harmless answer (BUG_TRACKER, "Not defects").
+
+### In‑organization role sweep (2026‑12‑16, ASVS V8.2)
+Every operation with organization A's ids, as its owner, a viewer and a CRM operator, each with a client account and with a developer account. Client‑account staff: membership rules held everywhere. Developer‑account staff: owner rights without the header (QA‑BE‑027). After the fix the remaining 2xx/400 answers for viewers are self‑service, public, or refused further in.
+

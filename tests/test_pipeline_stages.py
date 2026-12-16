@@ -184,8 +184,9 @@ class ApiTest(TestCase):
                                                     {'stage': rival_stage}, format='json').status_code, 404)
         viewer = make_user(role='developer')
         make_membership(viewer, self.org, role=OrganizationMembership.Role.VIEWER)
+        # QA-BE-027: a viewer does not see the organization's leads at all (as with a client account), so 404
         self.assertEqual(api(viewer).post(f'/api/v1/leads/{self.other.pk}/move-stage/', {'stage': stages['offer']},
-                                          format='json').status_code, 403)
+                                          format='json').status_code, 404)
 
     def test_platform_admin_names_the_organization(self):
         admin = make_user(role='admin')

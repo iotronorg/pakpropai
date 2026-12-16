@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 
 from django.shortcuts import get_object_or_404
 from apps.core.throttles import WhatsAppWebhookThrottle
+from apps.core.private_files import IN_APP_TTL, signed_url
 from apps.core.permissions import IsAgentOrAdmin, get_user_org
 from apps.observability.decorators import trace_whatsapp_webhook, _trace_context
 import requests as _http_requests
@@ -324,7 +325,7 @@ class NotificationDetailView(APIView):
                 'direction':    m.direction,
                 'msg_type':     m.msg_type,
                 'body':         m.body,
-                'media_url':    m.media_url,
+                'media_url':    signed_url(m.media_url, IN_APP_TTL),          # owner 2026-12-15: private media
                 'created_at':   m.created_at.isoformat(),
                 'status':       statuses.get(m.row_id, ('', None))[0] or None,      # FBG-018
                 'sender_id':    statuses.get(m.row_id, ('', None, None))[2],

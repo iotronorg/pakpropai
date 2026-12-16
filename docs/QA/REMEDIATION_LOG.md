@@ -25,4 +25,13 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑15 | QA‑BE‑017 | `apps/reports/tasks.py` | Monthly report PDF path gets a random part |
 | 2026‑12‑15 | (CI) | `.github/workflows/e2e.yml`, `scripts/qa/api_fuzz.py` | Manual e2e workflow also runs the API fuzz; the one designed 502 is excused by name |
 | 2026‑12‑15 | QA‑BE‑018 | `apps/core/private_files.py` (new); reports tasks / views; audit gateway / tasks; `apps/compliance/cloud_files.py` | Confidential PDFs private; signed links 1 h / 5 min / 30 days; no file link in "report ready"; erasure deletes private files (owner decision) |
+| 2026‑12‑15 | QA‑BE‑019 | `apps/ai/tools.py`, `apps/audit/views.py`, `apps/audit/openapi.py` (+ web `openapi/openapi.yaml`, generated `audit.ts`) | AI audit PDF stored privately with a 30‑day signed link; download answers the file |
+| 2026‑12‑15 | QA‑BE‑020 | `apps/whatsapp/media_services.py`, `apps/whatsapp/views.py`, `apps/core/private_files.py` | Client media private; 1 h signed links in the thread API (owner decision) |
+| 2026‑12‑15 | QA‑BE‑021 | `apps/verification/certificate.py` | Unnamed reviewer shown by role, not phone, on the public certificate |
+| 2026‑12‑15 | QA‑BE‑022 | `apps/verification/views.py` | Document scans: admins need the verification desk role, as for the queue |
+| 2026‑12‑15 | QA‑BE‑023 | `apps/core/permissions.py`, `apps/properties/views.py` | Listing delete/create/photos: listing staff only, was any admin |
+| 2026‑12‑15 | QA‑BE‑024 | `apps/organizations/views.py`, `apps/organizations/membership.py` | Ownership transfer: super/ops only; `actor_role` counts only them as platform admins |
+| 2026‑12‑15 | QA‑BE‑025 | `apps/properties/serializers.py` | Listing private fields: listing staff, owner, the listing's organization |
+| 2026‑12‑15 | QA‑BE‑026 | `apps/agents/views.py`, `apps/properties/views.py`, `apps/marketplace/views.py` | Agent figures, verification requests, marketplace by sub‑role |
+| 2026‑12‑16 | QA‑BE‑027 | `apps/core/scope.py`, `apps/escrow/views.py`, `apps/properties/views.py`, `apps/whatsapp/control.py` | Developer accounts act with their membership role; escrow and verification requests by owner/org admin |
 

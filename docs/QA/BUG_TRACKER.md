@@ -134,6 +134,72 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - **Tests:** `tests/test_qa_reports.py::PrivatePdfTest` (7). Old code: all 7 failed (stored URL handed out, link in the message, erasure ignored private URLs, no expiry, public upload).
 - **Status:** FIXED — PENDING VERIFICATION until a live Cloudinary upload and download is run (INT‑PRV‑001; key pending). Code verified with the SDK's own signing, offline.
 
+### QA‑BE‑019 — A property audit's PDF could not be opened in production
+- **Severity:** P2 (advertised feature broken; found reviewing file storage) · **Modules:** `apps/ai/tools.py`, `apps/audit/views.py`, `apps/audit/openapi.py`
+- **Root cause:** the live audit path (the AI tool; `generate_audit_pdf_task` is never called) wrote the PDF to the local disk and replied on WhatsApp with a link to `audit/download/{id}/`. That endpoint needs the app's sign‑in, so a tap from WhatsApp got 401; signed in, it redirected to `/media/audits/…`, which production does not serve (only `DEBUG` does) → 404. With Cloudinary as default storage the recorded name was never uploaded either.
+- **Fix:** the tool stores the PDF privately at Cloudinary and replies with a signed link valid 30 days (owner decision); without Cloudinary (development) it saves to the default storage. `audit/download/{id}/` answers the file itself (200 `application/pdf`, `no-store`; 502 `audit.pdf_unavailable` if the store cannot be read), so it works when opened as a link and by script, without a redirect to another origin. Schema and web client regenerated (only `auditDownloadPdf` typing changed; not used by a screen).
+- **Tests:** `tests/test_qa_reports.py::AuditPdfReachableTest` (3); `test_fbg_session50.AuditDownloadTest.test_file_when_pdf` now asserts the file (was: a 302 to the unserved URL). Old code: 302 / 404, and the reply linked the signed‑in endpoint.
+- **Status:** VERIFIED for the production failure (full suite 3567 passed, 0 failed); the live Cloudinary upload is checked with QA‑BE‑018
+
+### QA‑BE‑020 — Client WhatsApp media archived at public URLs (owner decision)
+- **Severity:** P2 (personal data: clients send ID cards, deeds) · **Modules:** `apps/whatsapp/media_services.py`, `apps/whatsapp/views.py`, `apps/core/private_files.py`
+- **Before:** photos, voice notes and documents were copied to `wa-media/{Meta media id}` with public delivery, no expiry.
+- **Now:** uploaded private; the staff thread API (`whatsapp/history/{id}/`) returns a 1‑hour signed link; images and audio are signed with their format. Erasure deletes them (QA‑BE‑018 parser). No screen shows these links today.
+- **Tests:** `PrivateClientMediaTest` (3). Old code: public upload; stored URL returned; no format.
+- **Status:** FIXED — PENDING VERIFICATION until the live Cloudinary check (code: full suite 3567 passed, 0 failed)
+
+### QA‑BE‑021 — The public trust certificate printed a reviewer's phone number
+- **Severity:** P3 (personal data on a public, permanent document) · **Module:** `apps/verification/certificate.py`
+- **Root cause:** "Reviewed By" was `reviewer.name or reviewer.phone`; a staff reviewer with no display name had their phone number printed on a certificate anyone can open through its QR code.
+- **Fix:** an unnamed reviewer is shown as "RealTron AI reviewer".
+- **Tests:** `tests/test_qa_verification.py::PublicCertificateNoPhoneTest` (2, read with `pypdf` from the real PDF). Old code: "Reviewed By +923001112233".
+- **Status:** VERIFIED (full suite 3583 passed, 0 failed)
+
+### QA‑BE‑022 — Any admin account read every organization's document scans
+- **Severity:** P2 (authorization, KI‑159 decision) · **Module:** `apps/verification/views.py`
+- **Root cause:** `verification/documents/` (list and detail) let every `role=admin` account through, including AI admins and admins with no platform role; the scans hold owner names, addresses and registration numbers. The verification queue already required the verification desk (super, ops, compliance), and the console offers these pages only to those roles.
+- **Fix:** the same check as the queue.
+- **Tests:** `DocumentScanAdminRoleTest` (2). Old code: an AI admin got 200.
+- **Status:** VERIFIED (full suite 3583 passed, 0 failed)
+
+### QA‑BE‑023 — Any admin account could delete any organization's listing, and pass the create check
+- **Severity:** P2 (authorization, destructive) · **Module:** `apps/core/permissions.py` (`IsOwnerOrReadOnly`), `apps/properties/views.py` (`CanCreateListing`)
+- **Root cause:** both let every `role=admin` account through. Editing already followed the listing‑staff rule (super, ops: FBG‑109); deleting, creating and photo changes did not. Found by the role sweep (below); an AI admin's `DELETE /properties/{id}/` answered 204 and the listing was gone.
+- **Fix:** admins need the listing‑staff role for these too.
+- **Tests:** `tests/test_qa_verification.py::ListingWritesAdminRoleTest` (2). Old code: 204 for an AI admin.
+- **Status:** VERIFIED (full suite 3583 passed, 0 failed)
+
+### QA‑BE‑024 — Any admin account could hand any organization to another owner
+- **Severity:** P1 (account and data takeover) · **Module:** `apps/organizations/views.py` (`OrgOwnershipTransferView`), `apps/organizations/membership.py` (`actor_role`)
+- **Root cause:** `POST /organizations/{id}/ownership/transfer/` only checked `role == 'admin'`, and `actor_role()` counted every admin account as a platform admin. An AI admin, a billing admin or an admin with no platform role made any org admin the owner (200, ownership moved). With an org admin they control, that is a takeover of the organization, its leads and its billing.
+- **Fix:** the transfer needs `admin.orgs.write` (super, ops), and `actor_role()` counts only those roles as platform admins, so no other membership change can be reached by other admins either.
+- **Tests:** `OwnershipTransferAdminRoleTest` (3). Old code: 200 for an AI admin; `actor_role` gave `platform_admin`.
+- **Status:** VERIFIED (full suite 3583 passed, 0 failed)
+
+### QA‑BE‑025 — Any admin account saw a listing's private fields
+- **Severity:** P2 (personal data) · **Module:** `apps/properties/serializers.py` (`viewer_sees_exact_point`)
+- **Root cause:** any admin, or any account with Django's `is_staff` flag, counted as staff: seller phone, raw documents (deeds), AI analysis and exact coordinates.
+- **Fix:** listing staff (super, ops), the owner and the listing's organization, as `can_manage` already decides. The console's listing detail page is offered to the same roles.
+- **Tests:** `ListingPrivateFieldsAdminRoleTest` (2). Old code: an AI admin got the raw documents.
+- **Status:** VERIFIED (full suite 3583 passed, 0 failed)
+
+### QA‑BE‑026 — Smaller admin‑role gaps (agent figures, verification requests, marketplace)
+- **Severity:** P3 · **Modules:** `apps/agents/views.py`, `apps/properties/views.py`, `apps/marketplace/views.py`
+- **Found:** any admin account read every agent's figures and the platform leaderboard; opened a verification request on any listing (marking it "pending"); read every organization's syndication leads and commission ledger (frozen feature, empty at launch); set any agent's availability (`PATCH agents/{id}/availability/`).
+- **Fix:** agent figures for the people readers (super, ops, compliance, support: FBG‑108, the roles the console shows the agents pages to); verification requests by admins for the verification desk (super, ops, compliance); marketplace for super and ops (deals rule, KI‑159); another agent's availability for super and ops (people write, FBG‑108).
+- **Tests:** `AgentFiguresAdminRoleTest` (4), `MarketplaceAdminRoleTest` (1). Old code: 200 / True for an AI admin. Two older tests used an admin with no platform role for agent figures; they now use an ops admin (`tests/test_agent_dashboard.py`).
+- **Status:** VERIFIED (full suite 3583 passed, 0 failed)
+
+**How these were found (2026‑12‑15):** an in‑process role sweep built an organization with a listing, lead, agent, member, scan and deal, then called every schema operation it could fill with a real id (353 of 467) as a client, an AI admin and an admin with no platform role, each call rolled back. It listed every answer an admin got that a client did not. The 88 operations it could not fill were classified by their permission classes and read. Writes that validate the body before checking permission answer 400 to everyone, which hides a gap; the 35 such writes were listed and read (one found: agent availability). A second pass called every operation with organization A's ids as organization B's owner and agent: nothing answered 2xx (tenant isolation holds for the 353 operations reached). The sweep script is kept outside the repo; re‑run on request.
+
+### QA‑BE‑027 — A demoted former owner kept owner rights by leaving out the organization header
+- **Severity:** P2 (privilege retention after demotion; same class as QA‑BE‑015) · **Modules:** `apps/core/scope.py` (`LEGACY_DASHBOARD`, `org_role`), `apps/escrow/views.py`, `apps/properties/views.py` (`request_verification`), `apps/whatsapp/control.py` (`release`)
+- **Root cause:** with no `X-Organization-ID`, a `developer` account was treated as full staff (`org_role` → `'owner'`) of its active organization, whatever its membership role, and several views checked `role == 'developer'` plus "any membership in the organization". The previous owner keeps a developer account after an ownership transfer (ADR‑021: new owners must have one too); demoted to viewer or CRM operator, they could still change billing payment settings, start checkout and the billing portal, create API keys, cancel/confirm/release deal locks, read and edit every lead, and request verification. Client‑account staff were correctly refused (membership rules) — the in‑organization sweep showed the difference.
+- **Fix:** `developer` is no longer a legacy dashboard type: developer accounts always act with their membership's role (an owner's is `owner`, no change for owners); `org_role` returns the membership role; escrow and verification‑request branches use `get_admin_org` (owner/org admin); the chat‑release "any developer" shortcut is removed (`is_manager` already covers owners).
+- **Tests:** `tests/test_qa_membership.py::DemotedOwnerTest` (3: demoted owner refused, the new owner still allowed without the header, helper role). Old code: billing settings 200, helper `owner`.
+- **How found:** in‑organization sweep — every operation with organization A's ids as its viewer and CRM operator (client and developer accounts) against its owner.
+- **Status:** VERIFIED (full suite 3586 passed, 0 failed). One older test expected 403 for a developer‑account viewer moving a lead's stage; viewers no longer see the lead, so 404, as for client‑account viewers (`tests/test_pipeline_stages.py`).
+
 ### Not defects (recorded so they are not re‑investigated)
 - Fuzz run 1: 435 `too many clients already`. The fuzz server ran HTTP on daphne (ASGI), which keeps a DB connection per request thread. Production serves HTTP on gunicorn gthread (bounded connections, ADR‑041 / KI‑132) and daphne only for `/ws/`. Run 2 on gunicorn: none.
 - `POST whatsapp/config/test-message/` → 502 when Meta refuses the send: designed (FBG‑060 `send_failed`).
@@ -142,4 +208,8 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - Checkout, portal, invoices and payment settings require an org owner / admin (`_billing_admin_org`, FBG‑170). `payments/return/` requires sign‑in and the deal's buyer or a deal admin.
 - Deal‑lock webhooks verify with the deal organization's own gateway secret. Only that organization (the seller) can sign a "paid" event for its own deal, which harms only itself; amounts are fixed server‑side when the gateway order is created with the merchant secret.
 - Reports review: lead, agent, property, deal, bot, monthly, agent‑performance and listing‑performance reports all scope to the caller's organization (platform admins need a reports role, KI‑158); agent filters apply inside the organization; non‑managers see only themselves.
+- `/media/` is served only with `DEBUG` (`config/urls.py`) and no proxy in the repo serves it, so local media files (audit PDFs from tests or development) are not public in production.
+- Identity webhooks: Stripe Identity (the Stripe library refuses an empty secret, checked offline), Onfido (HMAC with a required token), Jumio (unsigned callback only triggers reading the result from Jumio's API with our credentials, KI‑097).
+- Thread photos: decoded and re‑encoded on intake, size‑capped, served with a fixed image type, `nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`; the other side's photos only while both share contacts.
+- Admin‑role sweep, remaining answers: AI admins reach exactly their AI pages (ops, kill switch, costs); `billing/usage` gives admins a fixed empty answer; `campaigns/templates` gives an admin outside an organization an empty list; agent reject validates the reason before the ops gate, which then refuses; Companies House with no `agent_id` checks the caller's own (absent) agent profile; voice config gives admins 400 "No organization"; the WhatsApp socket admits only the chat roles (KI‑159); global search scopes leads and chats by KI‑159, only listing titles are searchable by any admin (accepted, low).
 

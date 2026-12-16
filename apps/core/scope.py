@@ -17,7 +17,11 @@ ADMINS = ('owner', 'org_admin')
 AGENTS = ('agent', 'freelance_agent')
 VIEWER = 'viewer'
 ALL_ROLES = STAFF + AGENTS + (VIEWER,)
-LEGACY_DASHBOARD = ('admin', 'agent', 'developer')
+# QA-BE-027: 'developer' is no longer a legacy dashboard type. Its legacy rule made any developer account
+# full staff of its organization when the request named none, so a former owner demoted to viewer (the old
+# owner keeps a developer account, ADR-021) kept owner rights by leaving out X-Organization-ID. Developer
+# accounts now always act with their membership's role (an owner's membership is 'owner': no change for them).
+LEGACY_DASHBOARD = ('admin', 'agent')
 
 
 def selector_given() -> bool:
@@ -58,9 +62,11 @@ def org_role(user):
     if use_membership(user):
         org, role, _ = membership_context(user)
         return org, role
-    from apps.core.permissions import get_user_org
     if user.role == 'developer':
-        return get_user_org(user), 'owner'
+        # QA-BE-027: the membership's own role. It used to be 'owner' for any developer account, so a former
+        # owner demoted to viewer (the old owner keeps a developer account) kept owner rights without the header.
+        org, role, _ = membership_context(user)
+        return org, role
     if user.role == 'agent':
         org, role, _ = membership_context(user)
         return org, role or 'agent'

@@ -4,6 +4,7 @@ OpenAPI descriptions of the property-audit admin endpoints (T-1091, KI-037).
 Plain ``APIView``s answering with hand-built dicts; these describe them for the
 schema only. Keep them in step with ``views.py``.
 """
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import serializers as s
 
@@ -49,7 +50,9 @@ benchmark_update = extend_schema(request=inline_serializer('AuditBenchmarkUpdate
                                              'yield 0–100 %, appreciation −100–100 %, 0–600 months.')
 download = extend_schema(                                                     # FBG-133
     operation_id='audit_download_pdf',
-    responses={302: OpenApiResponse(description="Redirect to the audit's PDF"), 403: ERROR,
-               404: OpenApiResponse(description='`audit.not_found` or `audit.no_pdf`')},
-    description="The audit's own user or an admin; signs in like every API route (cookies included).")
+    responses={(200, 'application/pdf'): OpenApiResponse(OpenApiTypes.BINARY, description="The audit's PDF"),
+               403: ERROR, 404: OpenApiResponse(description='`audit.not_found` or `audit.no_pdf`'),
+               502: OpenApiResponse(description='`audit.pdf_unavailable`: the stored file could not be read')},
+    description="The audit's own user or an admin; signs in like every API route (cookies included). "
+                "QA-BE-019: answers the file itself (it is private; it used to redirect).")
 benchmark_delete = extend_schema(responses={204: None, 404: ERROR})

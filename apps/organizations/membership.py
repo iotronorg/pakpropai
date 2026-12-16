@@ -260,7 +260,10 @@ def actor_role(actor, organization_id) -> str | None:
     if actor is None:
         return None
     if getattr(actor, 'role', None) == 'admin':
-        return PLATFORM_ADMIN
+        # QA-BE-024: only admins who may change organizations (super, ops: admin.orgs.write); any admin
+        # account used to count, so an AI or billing admin could hand an organization to someone else.
+        from apps.core.permissions import is_platform_role
+        return PLATFORM_ADMIN if is_platform_role(actor, 'ops_admin') else None
     return (_model().objects
             .filter(user_id=actor.pk, organization_id=organization_id, is_active=True)
             .values_list('role', flat=True).first())

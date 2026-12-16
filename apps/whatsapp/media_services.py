@@ -226,20 +226,13 @@ class WhatsAppMediaDownloader:
           image/* → 'image'
           application/pdf and other documents → 'raw'
         """
-        import cloudinary.uploader
-
         category      = mime_type.split('/')[0]
         resource_type = {'audio': 'video', 'image': 'image'}.get(category, 'raw')
 
+        # Owner 2026-12-15: private (clients send ID cards, deeds); staff read it through signed links.
+        from apps.core.private_files import upload_private
         try:
-            result = cloudinary.uploader.upload(
-                io.BytesIO(data),
-                folder='wa-media',
-                public_id=media_id,
-                resource_type=resource_type,
-                overwrite=True,
-            )
+            return upload_private(io.BytesIO(data), resource_type=resource_type, folder='wa-media',
+                                  public_id=media_id, overwrite=True) or ''
         except Exception as exc:
             raise MediaError(f"Cloudinary upload failed: {exc}") from exc
-
-        return result.get('secure_url', '')

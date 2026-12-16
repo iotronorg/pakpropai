@@ -65,10 +65,9 @@ def generate_property_audit(
         area_sqft: Size in square feet outside Pakistan (0 if not known)
     """
     try:
-        import os
-        from django.conf import settings as django_settings
+        import uuid
         from apps.audit.services import AUDIT_DISCLAIMER, AuditEngine, provenance_label
-        from apps.audit.pdf import generate_audit_pdf
+        from apps.audit.pdf import generate_audit_pdf_bytes
         from apps.audit.models import PropertyAudit
 
         phone = _ctx_phone.get() or ''
@@ -110,20 +109,23 @@ def generate_property_audit(
             audit_data=audit_data,
         )
 
-        # Generate PDF
-        media_root = django_settings.MEDIA_ROOT
-        audits_dir = os.path.join(str(media_root), 'audits')
-        os.makedirs(audits_dir, exist_ok=True)
-        pdf_filename = f"audit_{audit.id}.pdf"
-        pdf_path     = os.path.join(audits_dir, pdf_filename)
-
+        # Generate PDF. QA-BE-019: it used to be written to the local disk and the reply linked to the API's
+        # signed-in download, which redirected to /media/ (not served in production): a 401 from WhatsApp, a
+        # 404 when signed in. Now stored privately at Cloudinary and the reply carries a signed link valid
+        # 30 days (owner 2026-12-15); without Cloudinary (development) kept in the default storage, for the
+        # team's signed-in download only.
         pdf_url = None
         try:
-            generate_audit_pdf(audit_data, pdf_path)
-            audit.pdf_file = f"audits/{pdf_filename}"
-            audit.save(update_fields=['pdf_file'])
-            base_url = getattr(django_settings, 'BASE_URL', 'http://127.0.0.1:8000')
-            pdf_url  = f"{base_url}/api/v1/audit/download/{audit.id}/"
+            pdf_bytes = generate_audit_pdf_bytes(audit_data)
+            from apps.core.private_files import WHATSAPP_TTL, configured, signed_url, upload_pdf
+            if configured():
+                audit.cloudinary_url = upload_pdf(pdf_bytes, folder=f"audits/{getattr(_ctx_org.get(), 'pk', None) or 'platform'}/"
+                                                  f"{uuid.uuid4().hex}", public_id=f"audit_{audit.id}", overwrite=False)
+                audit.save(update_fields=['cloudinary_url'])
+                pdf_url = signed_url(audit.cloudinary_url, WHATSAPP_TTL)
+            else:
+                from django.core.files.base import ContentFile
+                audit.pdf_file.save(f"audit_{audit.id}.pdf", ContentFile(pdf_bytes), save=True)
         except Exception as pdf_exc:
             import logging as _log
             _log.getLogger(__name__).warning('Audit PDF generation failed for %s: %s', audit.id, pdf_exc)
@@ -190,8 +192,10 @@ def generate_property_audit(
             summary_lines.append(f"{i}. {action}")
 
         pdf_line = (
-            f"📄 *Full PDF Report:* {pdf_url}"
+            f"📄 *Full PDF Report* (link valid for 30 days): {pdf_url}"
             if pdf_url else
+            "📄 *PDF report:* saved; your agent can share it with you."
+            if audit.pdf_file else
             "📄 *PDF report:* generation failed — all data available in your dashboard"
         )
         summary_lines += [

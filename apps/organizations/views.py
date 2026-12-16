@@ -1059,6 +1059,8 @@ class OrgOwnershipTransferView(APIView):
         if pk is not None:
             if request.user.role != 'admin':
                 raise PermissionDenied()
+            if refused := _platform_refusal(request.user, 'ops_admin'):     # QA-BE-024: admin.orgs.write, was any admin
+                return refused
             try:
                 org = Organization.objects.get(pk=pk)
             except Organization.DoesNotExist:

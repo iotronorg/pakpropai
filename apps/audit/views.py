@@ -1,4 +1,6 @@
-from django.http import HttpResponseRedirect
+import logging
+
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
@@ -9,6 +11,8 @@ from . import openapi as API
 from .models import AuditBenchmark, PropertyAudit
 from apps.core.errors import ApiError
 from apps.core.permissions import PlatformSystem, is_platform_role
+
+logger = logging.getLogger(__name__)
 
 
 class IsAdmin(PlatformSystem):
@@ -55,9 +59,27 @@ class AuditPdfDownloadView(APIView):
             raise ApiError('Audit not found.', 'audit.not_found', 404)
         if audit.user_id != request.user.pk and not is_platform_role(request.user, 'ops_admin'):
             raise ApiError('Not authorized.', 'audit.not_authorized', 403)
-        if not audit.pdf_file:
-            raise ApiError('This audit has no PDF.', 'audit.no_pdf', 404)
-        return HttpResponseRedirect(audit.pdf_file.url)
+        # QA-BE-019: the file itself, not a redirect. The redirect went to /media/ (not served in production)
+        # or to a public URL; the PDF is now private at Cloudinary (owner 2026-12-15) or in the default storage.
+        try:
+            if audit.cloudinary_url:
+                from apps.audit.tasks import _download_report
+                from apps.core.private_files import SERVER_TTL, signed_url
+                data = _download_report(signed_url(audit.cloudinary_url, SERVER_TTL))
+            elif audit.pdf_file:
+                with audit.pdf_file.open('rb') as f:
+                    data = f.read()
+            else:
+                raise ApiError('This audit has no PDF.', 'audit.no_pdf', 404)
+        except ApiError:
+            raise
+        except Exception as exc:
+            logger.warning('audit %s PDF could not be read: %s', audit.pk, type(exc).__name__)
+            raise ApiError('The PDF is not available right now. Please try again.', 'audit.pdf_unavailable', 502)
+        resp = HttpResponse(data, content_type='application/pdf')
+        resp['Content-Disposition'] = f'attachment; filename="property-audit-{audit.pk}.pdf"'
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
 
 
 

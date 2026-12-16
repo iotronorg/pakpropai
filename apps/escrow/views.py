@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 
 from apps.properties.models import Property
 from apps.core.metrics import deal_locks_total
-from apps.core.permissions import get_user_org
+from apps.core.permissions import get_admin_org, get_user_org
 from apps.core.scope import DEAL_ADMINS, is_admin_for
 from . import openapi as API
 from .models import EscrowDeal
@@ -242,7 +242,7 @@ class DealLockConfirmView(APIView):
     def patch(self, request, pk):
         deal = get_object_or_404(EscrowDeal, pk=pk)
         if request.user.role == 'developer':
-            org = get_user_org(request.user)
+            org = get_admin_org(request.user)   # QA-BE-027: owner/org admin, was any member
             if not org or deal.property.organization != org:
                 return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
         elif not is_admin_for(request.user, DEAL_ADMINS):
@@ -282,7 +282,7 @@ class DealLockCancelView(APIView):
         is_buyer = deal.buyer_id == request.user.pk
         is_org_admin = False
         if request.user.role == 'developer':
-            org = get_user_org(request.user)
+            org = get_admin_org(request.user)   # QA-BE-027: owner/org admin, was any member
             is_org_admin = bool(org and deal.property.organization == org)
 
         if not (is_admin or is_buyer or is_org_admin):
@@ -324,7 +324,7 @@ class DealLockListView(generics.ListAPIView):
             except Exception:
                 return qs.none()
         if user.role == 'developer':
-            org = get_user_org(user)
+            org = get_admin_org(user)   # QA-BE-027: owner/org admin, was any member
             if not org:
                 return qs.none()
             return qs.filter(property__organization=org)
@@ -358,7 +358,7 @@ class DealLockDetailView(generics.RetrieveAPIView):
             except Exception:
                 return base.none()
         if user.role == 'developer':
-            org = get_user_org(user)
+            org = get_admin_org(user)   # QA-BE-027: owner/org admin, was any member
             if not org:
                 return base.none()
             return base.filter(property__organization=org)
@@ -376,7 +376,7 @@ class DealLockSellerConfirmView(APIView):
 
         # Allow: the seller themselves, the assigned agent, or admin
         is_admin  = is_admin_for(request.user, DEAL_ADMINS)
-        _dev_org = get_user_org(request.user) if request.user.role == 'developer' else None
+        _dev_org = get_admin_org(request.user) if request.user.role == 'developer' else None   # QA-BE-027: owner/org admin, was any member
         is_seller = (
             deal.property.owner_id == request.user.pk
             or (
@@ -424,7 +424,7 @@ class DealLockReleaseView(APIView):
     def patch(self, request, pk):
         deal = get_object_or_404(EscrowDeal, pk=pk)
         if request.user.role == 'developer':
-            org = get_user_org(request.user)
+            org = get_admin_org(request.user)   # QA-BE-027: owner/org admin, was any member
             if not org or deal.property.organization != org:
                 return Response({'detail': 'Not authorized.'}, status=status.HTTP_403_FORBIDDEN)
         elif not is_admin_for(request.user, DEAL_ADMINS):

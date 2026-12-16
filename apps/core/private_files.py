@@ -2,7 +2,7 @@
 Confidential PDFs at Cloudinary: stored private, read through short-lived signed links (owner 2026-12-15,
 QA-BE-017 follow-up).
 
-Report PDFs, monthly reports and property-audit PDFs used to be public at their URL for ever, and the
+Report PDFs, monthly reports, property-audit PDFs and the media clients send on WhatsApp used to be public at their URL for ever, and the
 "report ready" message carried that URL. Now they are uploaded with ``type='authenticated'``: the stored
 delivery URL opens nothing by itself. Whoever the API lets read the file gets ``signed_url()``, a
 Cloudinary download link that stops working after ``ttl`` seconds.
@@ -31,16 +31,29 @@ def _creds() -> dict:
             'api_secret': conf.get('API_SECRET')}
 
 
-def upload_pdf(data, *, public_id: str | None = None, folder: str | None = None, overwrite: bool = True) -> str:
-    """Upload a PDF as a private raw file; returns its delivery URL (kept, never shown)."""
+def configured() -> bool:
+    """Cloudinary credentials are set (production); without them files stay in the default storage."""
+    c = _creds()
+    return bool(c['cloud_name'] and c['api_key'] and c['api_secret'])
+
+
+def upload_private(data, *, resource_type: str, public_id: str | None = None, folder: str | None = None,
+                   overwrite: bool = True, **extra) -> str:
+    """Upload a private file (image, video/audio or raw); returns its delivery URL (kept, never shown)."""
     import cloudinary.uploader
-    options = {'resource_type': 'raw', 'type': DELIVERY, 'overwrite': overwrite, **_creds()}
+    options = {'resource_type': resource_type, 'type': DELIVERY, 'overwrite': overwrite, **extra, **_creds()}
     if public_id is not None:
         options['public_id'] = public_id
-        options['format'] = 'pdf'
     if folder is not None:
         options['folder'] = folder
     return cloudinary.uploader.upload(data, **options)['secure_url']
+
+
+def upload_pdf(data, *, public_id: str | None = None, folder: str | None = None, overwrite: bool = True) -> str:
+    """Upload a PDF as a private raw file; returns its delivery URL (kept, never shown)."""
+    extra = {'format': 'pdf'} if public_id is not None else {}
+    return upload_private(data, resource_type='raw', public_id=public_id, folder=folder, overwrite=overwrite,
+                          **extra)
 
 
 def signed_url(url: str | None, ttl: int) -> str | None:
@@ -52,6 +65,11 @@ def signed_url(url: str | None, ttl: int) -> str | None:
     if target is None or target[1] != DELIVERY:
         return url
     resource_type, delivery, public_id = target
+    fmt = ''
+    if resource_type != 'raw':                  # image / video ids have no extension: it is the format
+        stem, dot, ext = public_id.rpartition('.')
+        if dot and '/' not in ext:
+            public_id, fmt = stem, ext
     from cloudinary.utils import private_download_url
-    return private_download_url(public_id, '', resource_type=resource_type, type=delivery,
+    return private_download_url(public_id, fmt, resource_type=resource_type, type=delivery,
                                 expires_at=int(time.time()) + ttl, **_creds())

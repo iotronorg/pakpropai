@@ -354,6 +354,7 @@ class AgentAvailabilityView(APIView):
             # Admin updating any agent
             if request.user.role != 'admin':
                 raise PermissionDenied("Admin access required.")
+            _platform_gate(request, 'ops_admin')                                       # QA-BE-026: was any admin
             try:
                 agent = Agent.objects.get(pk=pk)
             except Agent.DoesNotExist:
@@ -389,6 +390,7 @@ class AgentStatsView(APIView):
             raise NotFound("Agent not found.")
         user = request.user
         if user.role == 'admin':
+            _platform_gate(request, *_AGENT_READ_ROLES)                                # QA-BE-026: was any admin
             raw = request.query_params.get('organization')
             org = None
             if raw:
@@ -422,6 +424,7 @@ class AgentLeaderboardView(APIView):
     def get(self, request):
         from .stats import compute_leaderboard
 
+        _platform_gate(request, *_AGENT_READ_ROLES)                                    # QA-BE-026: was any admin
         role = request.user.role
 
         base = Agent.objects.filter(

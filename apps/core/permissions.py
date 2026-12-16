@@ -18,8 +18,8 @@ class IsOwnerOrReadOnly(BasePermission):
     def has_object_permission(self, request, view, obj):
         if request.method in SAFE_METHODS:
             return True
-        if getattr(request.user, 'role', None) == 'admin':
-            return True
+        if getattr(request.user, 'role', None) == 'admin':     # QA-BE-023: listing staff only (FBG-109), was any admin
+            return is_platform_role(request.user, 'ops_admin')
         return getattr(obj, 'owner_id', None) == request.user.id
 
 

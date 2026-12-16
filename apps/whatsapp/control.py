@@ -173,8 +173,8 @@ def release(session, user):
     from .models import WhatsAppSession as S
     holder = cache.get(lock_key(session.pk))
     took_it = session.controlled_by_id == user.pk or (session.controlled_by_id is None and str(holder) == str(user.pk))
-    legacy_owner = getattr(user, 'role', None) == 'developer'
-    if not (took_it or is_manager(user, session) or legacy_owner):
+    # QA-BE-027: managers by membership (owners included); any developer account used to count as the owner.
+    if not (took_it or is_manager(user, session)):
         raise ControlError('Only the team member handling this conversation or a manager can hand it back.',
                            'whatsapp.not_controller', status=403)
     cache.delete(lock_key(session.pk))

@@ -16,7 +16,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema
 from rest_framework import serializers as drf_serializers
 
 from apps.core.errors import ApiError
-from apps.core.permissions import IsOwnerOrReadOnly, IsAgentOrAdmin, get_user_org
+from apps.core.permissions import IsOwnerOrReadOnly, IsAgentOrAdmin, get_admin_org, get_user_org
 from apps.core.query_params import choice_param, int_param
 from apps.core.throttles import PropertySearchThrottle, ScorePropertyThrottle
 from . import openapi as API
@@ -187,8 +187,9 @@ class CanCreateListing(BasePermission):
         user = request.user
         if not (user and user.is_authenticated):
             return False
-        if user.role == 'admin':
-            return True
+        if user.role == 'admin':                # QA-BE-023: listing staff only (FBG-109), was any admin
+            from apps.properties.lifecycle import is_staff
+            return is_staff(user)
         _, role, _ = membership_context(user)
         if role is None:                        # no organization: perform_create tells agents and developers so
             return user.role in ('agent', 'developer')
@@ -423,14 +424,16 @@ class PropertyViewSet(viewsets.ModelViewSet):
         is_org_admin = (
             request.user.role == 'developer'
             and prop.organization is not None
-            and get_user_org(request.user) == prop.organization
+            and get_admin_org(request.user) == prop.organization       # QA-BE-027: owner/org admin, was any member
         )
         is_agent_of_prop = (
             request.user.role == 'agent'
             and prop.listed_by_agent is not None
             and getattr(request.user, 'agent_profile', None) == prop.listed_by_agent
         )
-        if not is_owner and not is_org_admin and not is_agent_of_prop and request.user.role != 'admin':
+        from apps.core.permissions import is_platform_role                  # QA-BE-026: verification desk, was any admin
+        desk = is_platform_role(request.user, 'ops_admin', 'compliance_admin')
+        if not is_owner and not is_org_admin and not is_agent_of_prop and not desk:
             return Response(
                 {'detail': 'Not authorized to request verification for this property.'},
                 status=status.HTTP_403_FORBIDDEN,

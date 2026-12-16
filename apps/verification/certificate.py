@@ -46,8 +46,10 @@ def generate_trust_certificate(verification, qr_url: str = '') -> bytes:
         format_local(verification.verified_at, org, '%d %B %Y')  # market-local date (T-1050c)
         if verification.verified_at else 'N/A'
     )
+    # QA-BE-021: the certificate is public (its QR code opens for anyone, for good): a reviewer without a
+    # name is named by role, never by phone number.
     reviewer_name = (
-        verification.reviewer.name or verification.reviewer.phone
+        (verification.reviewer.name or '').strip() or 'RealTron AI reviewer'
         if verification.reviewer else 'RealTron AI System'
     )
     score = verification.signal_score if verification.signal_score is not None else '—'

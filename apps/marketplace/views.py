@@ -39,7 +39,10 @@ def _is_agent(user):
 
 
 def _is_admin(user):
-    return user.is_authenticated and user.role == 'admin'
+    # QA-BE-026: deals and their money are for super and ops admins (KI-159 owner decision 2026-12-14);
+    # any admin account used to read every organization's syndication leads and commission ledger.
+    from apps.core.permissions import is_platform_role
+    return is_platform_role(user, 'ops_admin')
 
 
 class SyndicationListingViewSet(ModelViewSet):
