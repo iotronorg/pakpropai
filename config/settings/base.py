@@ -93,6 +93,7 @@ INSTALLED_APPS = ['daphne'] + DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 MIDDLEWARE = [
     'django_prometheus.middleware.PrometheusBeforeMiddleware',
     'apps.core.middleware.RequestIdMiddleware',      # first app middleware: every log line + error carries it (ADR-017)
+    'apps.core.middleware.ApiNoStoreMiddleware',     # QA-BE-041: personal API answers are not cached
     'apps.core.errors.ErrorEnvelopeMiddleware',      # adds error_info/request_id to /api/ JSON errors (ADR-017)
     'apps.core.middleware.NulByteMiddleware',        # QA-BE-008: Postgres cannot store NUL → 400, not 500
     'apps.core.middleware.ActiveOrganizationMiddleware',  # X-Organization-ID → active org context (ADR-020)

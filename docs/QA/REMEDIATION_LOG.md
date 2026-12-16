@@ -50,3 +50,6 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑16 | QA‑BE‑038 | `apps/security/exception_handler.py` | Address block fed only by forged / tampered JWTs (signature re‑checked with expiry ignored) and wrong API keys; no longer by lapsed cookies, expired genuine tokens, session states or permission / CSRF refusals |
 | 2026‑12‑16 | QA‑BE‑039 | `apps/users/admin_mfa.py` | Django admin sign‑in: 10 failures per account, 30 per address in 15 min; at the limit refused before the password check |
 | 2026‑12‑16 | (test) | `tests/test_qa_session_refresh.py` (7), `tests/test_qa_auth_block.py` (9), `tests/test_qa_admin_login.py` (5) | Regression tests for QA‑BE‑037…039 |
+| 2026‑12‑16 | QA‑BE‑040 | `apps/security/threat_detection.py`, `tests/test_mfa.py` | SQL patterns replaced by high‑confidence signatures (UNION SELECT, quoted tautology, quote + stacked statement / trailing comment, time delays incl. `pg_sleep`, catalogue names); password / secret fields not scanned |
+| 2026‑12‑16 | QA‑BE‑041 | `apps/core/middleware.py`, `config/settings/base.py` | `ApiNoStoreMiddleware`: `private, no-store` on `/api/` answers without their own policy |
+| 2026‑12‑16 | (test) | `tests/test_qa_threat_detection.py` (7), `tests/test_qa_cache_headers.py` (3) | Regression tests for QA‑BE‑040 / 041 |

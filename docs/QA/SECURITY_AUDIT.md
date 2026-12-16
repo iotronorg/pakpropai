@@ -42,6 +42,8 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | QA‑BE‑037 | Session (ASVS V7): concurrent refresh in two tabs — the loser's refusal cleared the winner's rotated cookies (signed out everywhere) | P2 | Fixed + test (backend and web) |
 | **QA‑BE‑038** | Anti‑automation misfire (availability): every 401/403 fed a 5‑minute address block (lapsed cookie, permission refusal, CSRF) | **P1** | Fixed + test (only forged JWTs, wrong API keys and threat hits count) |
 | QA‑BE‑039 | Authentication (ASVS V6.3): Django admin sign‑in without an attempt limit; right password confirmed before the second factor | P2 | Fixed + test |
+| **QA‑BE‑040** | Anti‑automation misfire (availability): threat detector's SQL patterns matched ordinary text (`;`, `--`, "select … from", "and (") → 403 and the address block; passwords scanned | **P1** | Fixed + test (high‑confidence signatures only; secret fields skipped) |
+| QA‑BE‑041 | V14.3 Data protection: personal API answers without `Cache-Control` (browser disk cache after sign‑out) | P3 | Fixed + test (`private, no-store` default on `/api/`) |
 
 ## Re‑checked, no defect found
 
@@ -71,6 +73,8 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | V7 Session (browser, multi‑tab) | Single‑flight refresh per tab; concurrent tabs after QA‑BE‑037; sign‑out and sign‑in reach other tabs (QA‑FE‑004); a different person signing in reloads the app | Code, Test | OK after QA‑BE‑037 / QA‑FE‑004 |
 | V1 Encoding (web, session 5) | Raw HTML sinks, Markdown renderers, `href`/`src` from stored URLs (React 19.2 neutralises `javascript:`), `window.open` targets | Code | OK |
 | Admin console (`/admin/`) | Second factor (T‑1011), `is_staff` only via `create_superuser`/seed, attempt limit after QA‑BE‑039 | Code, Test | OK after QA‑BE‑039 |
+| Threat detector (session 6) | SQL patterns vs. 5,452 strings of product text (old 702 hits, new 0) and 16 attack payloads; tampering rule inert for API users (DRF authenticates after the middleware); header and JWT rules vs. our own tokens and `rtk_` keys | Tool, Code, Test | OK after QA‑BE‑040 |
+| Client‑side storage (web, session 6) | localStorage / sessionStorage / IndexedDB / Cache Storage / service worker / React Query persistence / cookies; sign‑out cleanup; browser Sentry replay masking | Code | OK; API caching gap QA‑BE‑041 |
 | V14 Dependencies | Frontend `npm audit --omit=dev`: 0; backend `pip-audit -r requirements/prod.txt`: 0 after QA‑BE‑006; `pip check` clean | Tool | OK |
 
 ## Not done (needs an environment or the owner)

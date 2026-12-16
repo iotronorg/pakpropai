@@ -14,26 +14,37 @@ class ThreatResult:
     matched_patterns: list = field(default_factory=list)
 
 
+# QA-BE-040: only signatures that do not occur in ordinary writing. Every query
+# goes through the ORM (raw SQL interpolates module constants only), so this is
+# an anti-automation signal against scanners, not the injection defence. The
+# old patterns matched any ";", "--", "select … from", "update … set",
+# "and (", "cast (" in listing descriptions, messages, notes and passwords:
+# 403, and three in a minute blocked the sender's address for five minutes.
 _SQL_PATTERNS = [
-    re.compile(r"(?i)\b(union\s+select|select\s+.+\s+from|insert\s+into|drop\s+table"
-               r"|delete\s+from|update\s+.+\s+set|exec\s*\(|execute\s*\(|xp_cmdshell"
-               r"|information_schema|sysobjects|syscolumns)\b"),
-    re.compile(r"(?i)(-{2}|\bor\b\s+[\d'\"(]+\s*=\s*[\d'\"]+|\band\b\s+[\d'\"(]+\s*=\s*[\d'\"]+)"),
-    re.compile(r"(?i)(;|\bwaitfor\b|\bsleep\b\s*\(|\bbenchmark\b\s*\()"),
-    re.compile(r"(?:'|%27)\s*(or|and)\s*(?:'|%27)?[\d]"),
-    re.compile(r"(?i)\b(char|nchar|varchar|convert|cast)\s*\("),
-    re.compile(r"(?i)\bor\b\s*\(|\band\b\s*\("),
+    # UNION-based extraction
+    re.compile(r"(?i)\bunion(?:\s+all|\s+distinct)?\s+select\b"),
+    # quoted tautology: ' or '1'='1 · " or 1=1 · ' and 'a'='a · ') or ('1'='1
+    re.compile(r"""(?i)['"]\s*\)?\s*\b(?:or|and)\b\s*\(?\s*(['"]?)(\w+)\1\s*=\s*\1\2\b"""),
+    # stacked statement after a closed quote: '; drop table · '; delete from
+    re.compile(r"""(?i)['"]\s*\)?\s*;\s*(?:drop|delete|insert|update|alter|truncate|create|exec|execute|shutdown)\b"""),
+    # closed quote, then a comment that ends the value: admin'-- · admin') #
+    re.compile(r"""['"]\s*\)?\s*(?:--|#)\s*$"""),
+    # time-based blind probes
+    re.compile(r"(?i)\bwaitfor\s+delay\b|\bpg_sleep\s*\(|\bsleep\s*\(\s*\d+\s*\)|\bbenchmark\s*\(\s*\d+\s*,"),
+    # catalogue / procedure names nobody types in a property listing
+    re.compile(r"(?i)\b(?:information_schema|pg_catalog|pg_shadow|xp_cmdshell|sysobjects|syscolumns)\b"),
 ]
 
+# Secrets are never put in SQL (passwords are hashed) and may contain anything.
+_SECRET_KEY_PARTS = ('password', 'passphrase', 'secret')
 
-# Signed and random tokens (base64url) contain "--" by chance. Without spaces,
-# quotes, brackets or ";" they cannot carry SQL.
-_OPAQUE_TOKEN = re.compile(r'[A-Za-z0-9_.:=-]{32,}')
+
+def _is_secret_key(key) -> bool:
+    k = str(key).lower()
+    return any(part in k for part in _SECRET_KEY_PARTS)
 
 
 def _check_sql_injection(value: str) -> Optional[ThreatResult]:
-    if _OPAQUE_TOKEN.fullmatch(value):
-        return None
     matched = [p.pattern for p in _SQL_PATTERNS if p.search(value)]
     if matched:
         return ThreatResult(
@@ -196,7 +207,9 @@ class ThreatDetectionEngine:
         if not isinstance(body_data, dict):      # a JSON array or scalar body (KI-067)
             body_data = {'': body_data}
 
-        for val in list(query_params.values()) + list(body_data.values()):
+        values = [v for k, v in list(query_params.items()) + list(body_data.items())
+                  if not _is_secret_key(k)]
+        for val in values:
             if isinstance(val, str):
                 r = _check_sql_injection(val)
                 if r:

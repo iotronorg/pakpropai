@@ -13,6 +13,25 @@ audit_logger = logging.getLogger('api.audit')
 _REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9._-]{8,64}$')
 
 
+class ApiNoStoreMiddleware:
+    """
+    QA-BE-041: API answers carry personal data (the user, leads, client messages)
+    and must not stay in a browser's or proxy's cache after sign-out (ASVS V14.3).
+    Every /api/ answer without a policy of its own gets ``private, no-store``;
+    public answers that choose ``public, max-age`` keep it. Placed outside the
+    error and security middleware so their short-circuit answers get it too.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.path_info.startswith('/api/') and not response.has_header('Cache-Control'):
+            response['Cache-Control'] = 'private, no-store'
+        return response
+
+
 class RequestIdMiddleware:
     """
     ADR-017: one id per request, for support tickets and log correlation.

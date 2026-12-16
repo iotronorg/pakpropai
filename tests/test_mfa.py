@@ -131,8 +131,11 @@ class LoginSecondStepTest(_Base):
         self.assertIsNone(_check_sql_injection('eyJ1IjoiMSJ9:1wTx--a' + 'b' * 30 + ':sig--nature'))
         r = self._verify('eyJ1IjoiMSJ9:1wTx--a' + 'b' * 30 + ':sig--nature', '000000')
         self.assertNotEqual(r.status_code, 403)
-        for attack in ("admin'--", '1--', "' OR 1=1--" + 'a' * 40, 'a' * 40 + ';', 'a' * 40 + " --", 'a' * 40 + "'--"):
+        for attack in ("admin'--", "admin') #", "' OR 1=1--" + 'a' * 40, 'a' * 40 + "'--"):
             self.assertIsNotNone(_check_sql_injection(attack), attack)
+        # QA-BE-040: a bare ";" or "--" is ordinary writing, not an attack
+        for text in ('1--', 'a' * 40 + ';', 'a' * 40 + ' --'):
+            self.assertIsNone(_check_sql_injection(text), text)
 
     def test_totp_replay_and_single_use_challenge(self):
         token = self._challenge()
