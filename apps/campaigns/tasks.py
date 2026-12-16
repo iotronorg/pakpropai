@@ -78,12 +78,15 @@ def dispatch_scheduled_campaigns():
     due = Campaign.objects.filter(
         status=Campaign.Status.SCHEDULED,
         scheduled_at__lte=now,
-    )
+    ).values_list('pk', flat=True)
     count = 0
-    for campaign in due:
-        campaign.status = Campaign.Status.SENDING
-        campaign.save(update_fields=['status'])
-        dispatch_campaign_to_recipients.delay(str(campaign.id))
+    for pk in list(due):
+        # QA-BE-033: one conditional write. A cancel or a "send now" between the read and this write wins:
+        # a cancelled campaign is not sent, and a campaign is never dispatched twice.
+        if not Campaign.objects.filter(pk=pk, status=Campaign.Status.SCHEDULED).update(
+                status=Campaign.Status.SENDING):
+            continue
+        dispatch_campaign_to_recipients.delay(str(pk))
         count += 1
 
     if count:

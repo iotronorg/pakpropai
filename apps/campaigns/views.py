@@ -105,10 +105,12 @@ class CampaignViewSet(ModelViewSet):
     def cancel(self, request, pk=None):
         """POST /campaigns/{id}/cancel/ — cancel a scheduled campaign."""
         campaign = self.get_object()
-        if campaign.status != Campaign.Status.SCHEDULED:
+        # QA-BE-033: conditional, so a cancel that loses to the scheduled dispatch says so instead of
+        # reporting "cancelled" for a campaign that is already going out.
+        if not Campaign.objects.filter(pk=campaign.pk, status=Campaign.Status.SCHEDULED).update(
+                status=Campaign.Status.CANCELLED):
             raise _state_error('Only scheduled campaigns can be cancelled.', 'campaigns.not_cancellable')
         campaign.status = Campaign.Status.CANCELLED
-        campaign.save(update_fields=['status'])
         return Response({"detail": "Campaign cancelled.", "id": str(campaign.id)})
 
     @API.schedule

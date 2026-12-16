@@ -5,10 +5,8 @@ from rest_framework.exceptions import Throttled
 class BlockedIPThrottle(BaseThrottle):
 
     def get_client_ip(self, request) -> str:
-        xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-        if xff:
-            return xff.split(',')[0].strip()
-        return request.META.get('REMOTE_ADDR', '')
+        from apps.core.client_ip import client_ip          # QA-BE-036: not the client-supplied leftmost entry
+        return client_ip(request)
 
     def allow_request(self, request, view) -> bool:
         ip = self.get_client_ip(request)

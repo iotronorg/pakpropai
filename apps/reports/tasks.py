@@ -9,6 +9,12 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+def _esc(value) -> str:
+    """QA-BE-034: text for a reportlab Paragraph, which parses markup (<a href>, <img src>, <font>)."""
+    from xml.sax.saxutils import escape
+    return escape(str(value))
+
+
 def _local_date_str(org) -> str:
     from apps.markets.services import format_local
     return format_local(timezone.now(), org, '%d %B %Y')
@@ -122,7 +128,7 @@ def _build_monthly_pdf(org, content: dict, month_label: str) -> bytes:
         Paragraph(f'Monthly Report — {month_label}', H1),
         HRFlowable(width='100%', color=BRAND_BLUE, thickness=1.5),
         Spacer(1, 0.15 * inch),
-        Paragraph(f'Organization: {org.name}', BODY),
+        Paragraph(f'Organization: {_esc(org.name)}', BODY),     # QA-BE-034: stored text is not markup
         Paragraph(f'Period: {month_label}', BODY),
         Spacer(1, 0.25 * inch),
     ]
@@ -540,7 +546,7 @@ def _build_pdf(report, content: dict) -> bytes:
         Paragraph(title_map.get(report.report_type, 'Report'), H1),
         HRFlowable(width='100%', color=BRAND_BLUE, thickness=1.5),
         Spacer(1, 0.15 * inch),
-        Paragraph(f"Prepared for: {report.user.phone}", BODY),
+        Paragraph(f"Prepared for: {_esc(report.user.phone)}", BODY),
         Paragraph(f"Date: {_local_date_str(_subject_org(report.user))}", BODY),
         Spacer(1, 0.25 * inch),
     ]
@@ -601,21 +607,21 @@ def _content_to_story(content: dict, H2, BODY) -> list:
     story = []
     for key, val in content.items():
         if key in ('error',):
-            story.append(Paragraph(f"⚠ {val}", BODY))
+            story.append(Paragraph(f"⚠ {_esc(val)}", BODY))
             continue
         if isinstance(val, dict):
-            story.append(Paragraph(key.replace('_', ' ').title(), H2))
+            story.append(Paragraph(_esc(key.replace('_', ' ').title()), H2))
             rows = [(k.replace('_', ' ').title(), str(v)) for k, v in val.items()]
             story.append(_kv_table(rows))
             story.append(Spacer(1, 0.15 * inch))
         elif isinstance(val, list):
-            story.append(Paragraph(key.replace('_', ' ').title(), H2))
+            story.append(Paragraph(_esc(key.replace('_', ' ').title()), H2))
             for item in val:
-                story.append(Paragraph(f"• {item}", BODY))
+                story.append(Paragraph(f"• {_esc(item)}", BODY))
             story.append(Spacer(1, 0.1 * inch))
         else:
             label = key.replace('_', ' ').title()
-            story.append(Paragraph(f"<b>{label}:</b> {val}", BODY))
+            story.append(Paragraph(f"<b>{_esc(label)}:</b> {_esc(val)}", BODY))
     return story
 
 

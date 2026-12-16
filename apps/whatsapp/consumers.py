@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 
 from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
@@ -9,11 +10,29 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+def _visible_in_room(user, org_id, qs=None):
+    """``visible_sessions`` for the room's organization: the socket carries no X-Organization-ID, so the
+    room's organization is selected as the header would (a member of two organizations, FBG-092)."""
+    from apps.core.context import _requested_org
+    from apps.whatsapp.control import visible_sessions
+    token = _requested_org.set(str(org_id))
+    try:
+        return list(visible_sessions(user, qs).filter(organization_id=org_id).values("id", "phone"))
+    finally:
+        _requested_org.reset(token)
+
+
 class AgentRoomConsumer(AsyncWebsocketConsumer):
     """
     Real-time agent room for one organisation.
     Group name: org_{org_id}_agent_room
+
+    QA-BE-029: chat events (``agent_message``, the chat list sent on connect) reach only those who may
+    see the chat (``visible_sessions``: staff, the lead's agent, chat admins), as the HTTP inbox does;
+    an open socket is checked again every ``RECHECK_SECONDS`` (account active, sign-in not ended, still
+    a member) and closed with 4003 when that no longer holds.
     """
+    RECHECK_SECONDS = 30
 
     # ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -34,6 +53,8 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
         self.user = user
         self.member_role = await self._member_role(user, url_org_id)
         self.user_group = f"user_{user.pk}"                # FBG-006: personal events (notifications)
+        self.auth_token = self.scope.get("auth_token")
+        self.checked_at = time.monotonic()
 
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.channel_layer.group_add(self.user_group, self.channel_name)
@@ -47,9 +68,13 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
         }))
 
     async def receive(self, text_data):
+        if not await self._still_allowed():
+            return
         try:
             data = json.loads(text_data)
         except json.JSONDecodeError:
+            return
+        if not isinstance(data, dict):
             return
 
         msg_type = data.get("type")
@@ -81,11 +106,18 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
     # ── Group message handler (called by channel_layer.group_send) ─────────────
 
     async def agent_message(self, event):
+        if not await self._still_allowed():
+            return
+        session_id = event.get("session_id")              # QA-BE-029: was sent to every member
+        if not session_id or not await self._may_see_session(session_id):
+            return
         await self.send(text_data=json.dumps(event))
 
     async def realtime_event(self, message):
         """FBG-006: ``{type, org_id, at, data}`` for the listed users and, when ``staff``, the org's STAFF."""
         from apps.core.scope import STAFF
+        if not await self._still_allowed():
+            return
         user_id = str(self.user.pk)
         allowed = (self.user.role == "admin" or user_id in message.get("users", ())
                    or (message.get("staff") and self.member_role in STAFF))
@@ -115,8 +147,13 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
 
     @sync_to_async
     def _may_see_session(self, session_id):
-        from apps.whatsapp.control import visible_sessions
-        return visible_sessions(self.user).filter(pk=session_id, organization_id=self.org_id).exists()
+        import uuid
+        from apps.whatsapp.models import WhatsAppSession
+        try:
+            uuid.UUID(str(session_id))
+        except ValueError:
+            return False
+        return bool(_visible_in_room(self.user, self.org_id, WhatsAppSession.objects.filter(pk=session_id)))
 
     @sync_to_async
     def _member_role(self, user, org_id):
@@ -125,6 +162,29 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
                 .values_list("role", flat=True).first())
 
     # ── Private helpers ────────────────────────────────────────────────────────
+
+    async def _still_allowed(self) -> bool:
+        """QA-BE-029: at most every ``RECHECK_SECONDS``; closes the socket (4003) when access ended."""
+        if not hasattr(self, "org_id"):
+            return False
+        if time.monotonic() - self.checked_at < self.RECHECK_SECONDS:
+            return True
+        self.checked_at = time.monotonic()
+        user = await self._reload_user()
+        if user is None or not await self._is_allowed(user, self.org_id):
+            await self.close(code=4003)
+            return False
+        self.user = user
+        self.member_role = await self._member_role(user, self.org_id)
+        return True
+
+    @sync_to_async
+    def _reload_user(self):
+        from django.contrib.auth import get_user_model
+        from apps.whatsapp.middleware import session_still_open
+        if not session_still_open(self.user.pk, self.auth_token):
+            return None
+        return get_user_model().objects.filter(pk=self.user.pk).first()
 
     @sync_to_async
     def _is_allowed(self, user, org_id):
@@ -144,10 +204,8 @@ class AgentRoomConsumer(AsyncWebsocketConsumer):
     def _get_active_sessions(self):
         from apps.leads.privacy import hidden_session_phones
         from apps.whatsapp.models import WhatsAppSession
-        qs = list(WhatsAppSession.objects.filter(
-            organization_id=self.org_id,
-            conversation_mode="AGENT_MANAGED",
-        ).values("id", "phone"))
+        qs = _visible_in_room(self.user, self.org_id, WhatsAppSession.objects.filter(     # QA-BE-029
+            conversation_mode="AGENT_MANAGED"))
         hidden = hidden_session_phones([s["phone"] for s in qs], self.org_id)    # KI-083
         return [{"session_id": str(s["id"]), "phone": None if s["phone"] in hidden else s["phone"]} for s in qs]
 

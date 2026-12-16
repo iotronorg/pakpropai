@@ -347,5 +347,24 @@ class ExternalInventoryView(APIView):
             context={'request': request, 'organization': api_key.organization},
         )
         ser.is_valid(raise_exception=True)
-        prop = ser.save(organization=api_key.organization)
+        # QA-BE-031: the listing API's create path (trial-plan cap, review markets, publication and expiry
+        # stamps, audit, location link, scoring). Was a bare save: a trial organization passed its 10-listing
+        # cap, a listing went live unreviewed in a market that reviews listings, and published listings got
+        # no expiry date.
+        from django.db import IntegrityError, transaction
+        from apps.properties.models import Property
+        from .models import Organization
+        from apps.properties.views import _check_trial_limit, save_new_listing
+        org = api_key.organization
+        user = request.user if getattr(request.user, 'pk', None) else None
+        try:
+            with transaction.atomic():
+                Organization.objects.select_for_update().filter(pk=org.pk).first()    # cap: one push at a time
+                _check_trial_limit(org)
+                extra = {'organization': org, 'listing_owner_type': Property.ListingOwnerType.ORGANIZATION}
+                if user is not None:
+                    extra['owner'] = user
+                prop = save_new_listing(ser, user, extra)
+        except IntegrityError:
+            raise ApiError('This listing could not be saved.', 'listing.ownership_invalid', 400)
         return Response({'id': str(prop.pk)}, status=status.HTTP_201_CREATED)

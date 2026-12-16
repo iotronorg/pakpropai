@@ -72,3 +72,57 @@ class PersonalDataFilter(logging.Filter):
         elif record.exc_text:
             record.exc_text = mask_personal(record.exc_text)
         return True
+
+
+# ── QA-BE-035: Sentry events ─────────────────────────────────────────────────
+# QA-BE-028 masked log records and exception messages. A Sentry error event also carries the local
+# variables of every frame (the SDK's default), and in this product those are phone numbers, client
+# message text and document fields: ``include_local_variables`` is off in settings, and every string left
+# in the event (breadcrumbs, extra, tags, request) goes through the same masking as the logs.
+SENTRY_SCRUB_KEYS = ('password', 'token', 'otp', 'secret', 'api_key', 'access_token', 'code', 'cnic',
+                     'national_id', 'tax_id', 'ntn')
+
+
+def _mask_tree(value, depth=0):
+    if depth > 12:
+        return value
+    if isinstance(value, str):
+        return mask_personal(value)
+    if isinstance(value, dict):
+        return {k: _mask_tree(v, depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_mask_tree(v, depth + 1) for v in value]
+    return value
+
+
+def sentry_before_send(event, hint=None):
+    req = event.get('request') or {}
+    body = req.get('data')
+    if isinstance(body, dict):
+        for key in list(body):
+            if any(s in str(key).lower() for s in SENTRY_SCRUB_KEYS):
+                body[key] = '[Filtered]'
+    for exc in (event.get('exception') or {}).get('values') or []:
+        for frame in ((exc.get('stacktrace') or {}).get('frames') or []):
+            frame.pop('vars', None)                  # belt and braces: off in settings already
+    for thread in (event.get('threads') or {}).get('values') or []:
+        for frame in ((thread.get('stacktrace') or {}).get('frames') or []):
+            frame.pop('vars', None)
+    for key in ('exception', 'logentry', 'message', 'extra', 'breadcrumbs', 'request', 'tags', 'contexts'):
+        if key in event:
+            event[key] = _mask_tree(event[key])
+    return event
+
+
+def sentry_before_breadcrumb(crumb, hint=None):
+    return _mask_tree(crumb)
+
+
+def sentry_privacy_options() -> dict:
+    """The Sentry options that decide what personal data leaves the server (settings and the test use these)."""
+    return {
+        'send_default_pii': False,                  # also redacts Celery task args in events
+        'include_local_variables': False,           # frame locals: phone numbers, message text
+        'before_send': sentry_before_send,
+        'before_breadcrumb': sentry_before_breadcrumb,
+    }

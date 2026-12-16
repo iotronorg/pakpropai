@@ -95,8 +95,9 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
     msg_type = message.get('type', 'text')
 
     if not msg_id or not phone:
-        logger.warning(
-            "process_incoming_whatsapp_task: missing id or from — %r", message
+        logger.warning(                       # QA-BE-035: the shape, never the client's text
+            "process_incoming_whatsapp_task: missing id or from — type=%s keys=%s",
+            msg_type, sorted(message) if isinstance(message, dict) else type(message).__name__,
         )
         return
 

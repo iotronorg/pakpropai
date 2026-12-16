@@ -40,8 +40,8 @@ def _record_auth_failure(request):
     if not request:
         return
 
-    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    ip = xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR', '')
+    from apps.core.client_ip import client_ip              # QA-BE-036: a spoofed header cannot block someone else
+    ip = client_ip(request)
 
     if not ip or _is_internal_ip(ip):
         return

@@ -81,10 +81,8 @@ class AuditLog(models.Model):
 
     @staticmethod
     def _get_ip(request):
-        forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
-        if forwarded:
-            return forwarded.split(',')[0].strip()
-        return request.META.get('REMOTE_ADDR')
+        from apps.core.client_ip import client_ip          # QA-BE-036
+        return client_ip(request) or None
 
 
 class AuditEvent(models.Model):

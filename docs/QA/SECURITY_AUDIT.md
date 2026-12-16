@@ -32,6 +32,13 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | QA‑BE‑026 | Agent figures, verification requests, marketplace ledger to any admin | P3 | Fixed + test |
 | QA‑BE‑027 | Demoted former owner kept owner rights without the organization header | P2 | Fixed + test |
 | QA‑BE‑028 | Phone numbers, emails and message text in production logs | P3 | Fixed + test (masking at the log record) |
+| QA‑BE‑029 | WebSocket: handshake skipped sign‑out / MFA / link‑scope / inactive checks; chat events to every member (viewers included); open sockets never re‑checked | P2 | Fixed + test |
+| QA‑BE‑030 | Org owners got the platform agent serializer: agents' national / tax ids, move an agent into another organization, set ratings | P2 | Fixed + test |
+| QA‑BE‑031 | API‑key inventory push skipped review markets, trial cap and listing expiry | P2 | Fixed + test |
+| QA‑BE‑033 | Scheduled campaign dispatch overwrote a cancel; duplicated dispatch sent every message twice | P2 | Fixed + test |
+| QA‑BE‑034 | Stored names / texts interpreted as reportlab markup in PDFs (links on the public trust certificate; PDF build aborted) | P3 | Fixed + test |
+| QA‑BE‑035 | Sentry error events carried frame locals (phone numbers, message text, ID numbers); breadcrumbs and extra unmasked | P2 | Fixed + test |
+| QA‑BE‑036 | Per‑IP rate limits and the auth‑failure block keyed on client‑supplied `X-Forwarded-For` (`NUM_PROXIES` unset; leftmost entry read) | P2 | Fixed + test |
 
 ## Re‑checked, no defect found
 
@@ -53,6 +60,11 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 | V12 SSRF | Customer URLs only through the socket‑level public‑address guard (KI‑161); all other calls to fixed provider hosts or operator settings | Code | OK |
 | V11 Cryptography | Field encryption: Fernet/MultiFernet, versioned `enc1:` prefix, newest key first, fails closed in production; OTPs, recovery codes, escrow codes and fraud tokens stored as keyed HMAC (blind index); release check and the rotation command require a fixed `FIELD_HASH_KEY` so rotation cannot break lookups | Code | OK |
 | V16 Logging | Personal data masked at the log record (QA‑BE‑028) | Code, Test | OK after QA‑BE‑028 |
+| V5 Files (all upload paths) | Organization logo and agent photo (`SanitizedImageField`), listing images and enquiry photos (`sanitize_image`: decode, pixel budget, re‑encode), knowledge PDFs and WhatsApp documents (`sanitize_document`: type sniffing, active content, ClamAV; pypdf within page and character budgets); no other `FileField` or `request.FILES` reader | Code | OK |
+| V4 WebSockets | Origin allow‑list (API hosts + web‑app origins); copilot socket: chat holder only, re‑checked per update (FBG‑154); agent room after QA‑BE‑029 | Code, Test | OK after QA‑BE‑029 |
+| V8 Mass assignment | Every write operation's request schema checked for ownership, organization, status, role, plan, rating and verification fields; each one traced to its guard (BUG_TRACKER "Not defects") | Schema, Code | OK after QA‑BE‑030/031 |
+| Background jobs | 41 beat entries resolve to registered tasks; no caller‑controlled ids; outbox idempotency keys for reminders and notices; compliance tasks idempotent; Celery task args redacted in Sentry (`send_default_pii=False`), not stored in results (`result_extended` off) | Tool, Code, SDK source | OK after QA‑BE‑033/035 |
+| V2 / V11 Anti‑automation | Public endpoints: dedicated limits on OTP, login, reset, search, enquiries, referral; account existence visible at registration by design (login message kept) | Code | OK after QA‑BE‑036 |
 | V14 Dependencies | Frontend `npm audit --omit=dev`: 0; backend `pip-audit -r requirements/prod.txt`: 0 after QA‑BE‑006; `pip check` clean | Tool | OK |
 
 ## Not done (needs an environment or the owner)
@@ -61,6 +73,7 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 - TLS, headers and proxy settings on a real host: needs a server (PROD‑ENV‑001). Local header/CSP specs pass (frontend `tests/security/csp.spec.ts`).
 - Prompt‑injection resistance against a real model (KI‑093): needs a model key.
 - Load and abuse testing beyond the local run: needs staging.
+- **Before the voice freeze is lifted:** `ws/voice/stream/{call_sid}/` admits any signed‑in user who knows a call id and cannot authenticate Twilio (no JWT); `ws/voice/room/{org}/` admits any member, viewers included. Inert while `feature_voice_calls` is off (no call rows); needs its own design.
 
 ### Admin sub‑role sweep (2026‑12‑15, ASVS V8.2 / V8.3)
 Every schema operation that could be filled with a real id (353 of 467) was called as a client, an AI admin and an admin with no platform role; the other 88 were read. Four defects (QA‑BE‑023…026), one of them P1. Root pattern: `role == 'admin'` treated as "platform admin" without the sub‑role the matrix requires (the same pattern as KI‑159). Remaining `role == 'admin'` checks were each traced to a sub‑role gate or a harmless answer (BUG_TRACKER, "Not defects").

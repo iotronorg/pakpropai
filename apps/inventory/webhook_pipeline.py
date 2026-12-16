@@ -13,7 +13,7 @@ _IDEMPOTENCY_TTL = 86400  # 24 hours
 
 def _verify_hmac(payload_bytes: bytes, signature_header: str, secret: str) -> bool:
     if not secret:
-        return True  # skip verification if no secret configured
+        return False  # QA (background-jobs review 2026-12-16): no secret, nothing can be verified: refuse
     expected = hmac.new(
         secret.encode(),
         payload_bytes,

@@ -166,6 +166,44 @@ def apply_geo_filters(qs, params):
     return qs
 
 
+def _check_trial_limit(org):
+    """TRIAL plan gate: at most 10 listings per organization."""
+    from apps.organizations.models import Organization
+    if org and org.plan == Organization.Plan.TRIAL and Property.objects.filter(organization=org).count() >= 10:
+        from rest_framework.exceptions import PermissionDenied
+        raise PermissionDenied("Trial plan limit reached (10 properties). Upgrade to add more listings.")
+
+
+def save_new_listing(serializer, user, extra: dict):
+    """Insert a validated new listing with its lifecycle (status rules, publication stamps and audit,
+    location link, scoring). The listing API and the API-key inventory push both come here (QA-BE-031)."""
+    from .lifecycle import TransitionError, initial_status, on_create
+    _P = Property
+    try:
+        from apps.markets.services import default_country, market_code_for_country
+        names = {f.name for f in _P._meta.concrete_fields} | {f.attname for f in _P._meta.concrete_fields}
+        like = _P(**{k: v for k, v in {**serializer.validated_data, **extra}.items() if k in names},
+                  **({} if serializer.validated_data.get('market') else {'market_id': market_code_for_country(
+                      serializer.validated_data.get('country') or default_country())}))
+        like._normalise_size_and_taxonomy()
+        extra['status'] = initial_status(serializer.validated_data.pop('status', None), like, user)
+    except TransitionError as exc:
+        raise _transition_api_error(exc)
+    from .price_history import price_change_context
+    with price_change_context(user=user, source='api'):
+        prop = serializer.save(**extra)
+    on_create(prop, user)
+    if 'location_ref' not in serializer.validated_data:
+        from apps.locations.matching import link_listing
+        link_listing(prop)
+    try:
+        from apps.properties.tasks import score_property_task
+        score_property_task.delay(str(prop.id))
+    except ImportError:
+        pass
+    return prop
+
+
 class CanManageListing(BasePermission):
     """Object rule for listing edits: ``lifecycle.can_manage`` (KI-055)."""
     message = 'Only the owner or the listing agent can edit this listing.'
@@ -367,18 +405,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         from .models import Property as _P
-        from apps.organizations.models import Organization
         user = self.request.user
-
-        # TRIAL plan gate — max 10 active properties per org
-        def _check_trial_limit(org):
-            if org and org.plan == Organization.Plan.TRIAL:
-                count = _P.objects.filter(organization=org).count()
-                if count >= 10:
-                    from rest_framework.exceptions import PermissionDenied
-                    raise PermissionDenied(
-                        "Trial plan limit reached (10 properties). Upgrade to add more listings."
-                    )
 
         if user.role == 'admin':
             extra = _admin_ownership(self.request, serializer)        # FBG-048 (was: none → 500)
@@ -393,29 +420,7 @@ class PropertyViewSet(viewsets.ModelViewSet):
             agent_profile = getattr(user, 'agent_profile', None) if user.role == 'agent' else None
             # Whoever creates a listing can finish it (lifecycle.can_manage): as its agent, else as its owner.
             extra.update({'listed_by_agent': agent_profile} if agent_profile else {'owner': user})
-        from .lifecycle import TransitionError, initial_status, on_create
-        try:
-            from apps.markets.services import default_country, market_code_for_country
-            names = {f.name for f in _P._meta.concrete_fields} | {f.attname for f in _P._meta.concrete_fields}
-            like = _P(**{k: v for k, v in {**serializer.validated_data, **extra}.items() if k in names},
-                      **({} if serializer.validated_data.get('market') else {'market_id': market_code_for_country(
-                          serializer.validated_data.get('country') or default_country())}))
-            like._normalise_size_and_taxonomy()
-            extra['status'] = initial_status(serializer.validated_data.pop('status', None), like, user)
-        except TransitionError as exc:
-            raise _transition_api_error(exc)
-        from .price_history import price_change_context
-        with price_change_context(user=user, source='api'):
-            prop = serializer.save(**extra)
-        on_create(prop, user)
-        if 'location_ref' not in serializer.validated_data:
-            from apps.locations.matching import link_listing
-            link_listing(prop)
-        try:
-            from apps.properties.tasks import score_property_task
-            score_property_task.delay(str(prop.id))
-        except ImportError:
-            pass
+        save_new_listing(serializer, user, extra)
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
     def request_verification(self, request, pk=None):

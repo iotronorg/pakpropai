@@ -588,7 +588,7 @@ class MessageRouter:
                 fallback_fn=WhisperLocalFallback.transcribe,
             )
             if transcript:
-                logger.debug(f"[AUDIO] transcribed: {transcript[:80]!r}")
+                logger.debug("[AUDIO] transcribed: %d characters", len(transcript))   # QA-BE-035
             else:
                 logger.debug("[AUDIO] transcription returned empty (no Gemini key in local mode?)")
             logger.info("Voice transcribed phone=%s: %d characters", phone, len(transcript or ""))  # QA-BE-028: no text

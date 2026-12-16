@@ -1,10 +1,18 @@
+import os
+
 import environ
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env(DEBUG=(bool, False))
-environ.Env.read_env(BASE_DIR / '.env')
+# QA-BE-032: the throw-away settings (test suite, local journey, API fuzz) never read a developer's .env.
+# With real provider keys in it the suite ran against them (Cloudinary uploads and deletions with the
+# owner's account) and failed where tests expect local storage. CI has no .env; keys a workflow needs come
+# as real environment variables, as before.
+_THROWAWAY_SETTINGS = ('config.settings.test', 'config.settings.e2e', 'fuzz_settings')
+if os.environ.get('DJANGO_SETTINGS_MODULE', '') not in _THROWAWAY_SETTINGS:
+    environ.Env.read_env(BASE_DIR / '.env')
 
 SECRET_KEY = env('SECRET_KEY')
 DEBUG = env('DEBUG')
@@ -243,6 +251,10 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
     'EXCEPTION_HANDLER': 'apps.security.exception_handler.security_exception_handler',
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # QA-BE-036: how many reverse proxies append to X-Forwarded-For in front of the app. Every per-IP limit,
+    # the auth-failure block, audit rows and sessions read the client address through this (apps.core.client_ip).
+    # 0 = no proxy: the socket address. Unset, DRF keyed limits on the whole client-supplied header.
+    'NUM_PROXIES': env.int('NUM_PROXIES', default=0),
     'DEFAULT_THROTTLE_CLASSES': (
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
@@ -829,20 +841,7 @@ if SENTRY_DSN:
     from sentry_sdk.integrations.logging import LoggingIntegration
     import logging as _logging
 
-    def _before_send(event, hint):
-        # Strip sensitive fields from request bodies before they leave the server
-        _SCRUB = {'password', 'token', 'otp', 'secret', 'api_key', 'access_token'}
-        req = event.get('request', {})
-        body = req.get('data') or {}
-        if isinstance(body, dict):
-            for key in list(body):
-                if any(s in key.lower() for s in _SCRUB):
-                    body[key] = '[Filtered]'
-        from apps.core.log_filters import mask_personal          # QA-BE-028: exception messages too
-        for exc in (event.get('exception') or {}).get('values') or []:
-            if isinstance(exc.get('value'), str):
-                exc['value'] = mask_personal(exc['value'])
-        return event
+    from apps.core.log_filters import sentry_privacy_options   # QA-BE-028 / QA-BE-035
 
     sentry_sdk.init(
         dsn=SENTRY_DSN,
@@ -857,10 +856,9 @@ if SENTRY_DSN:
         ],
         traces_sample_rate=0.1,
         profiles_sample_rate=0.1,
-        send_default_pii=False,
         attach_stacktrace=True,
         environment='production' if not DEBUG else 'development',
-        before_send=_before_send,
+        **sentry_privacy_options(),   # no PII, no frame locals, every string masked (QA-BE-035)
         ignore_errors=[KeyboardInterrupt],
     )
 

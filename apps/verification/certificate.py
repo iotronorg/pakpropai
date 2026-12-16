@@ -40,6 +40,9 @@ def generate_trust_certificate(verification, qr_url: str = '') -> bytes:
     from apps.markets.services import format_local
     prop     = verification.property
     org      = getattr(prop, 'organization', None)
+    from xml.sax.saxutils import escape
+    # QA-BE-034: Paragraph parses markup; a stored name could add a link to this public, platform-branded
+    # certificate, or stop it from being built.
     org_name = org.name if org else 'RealTron AI'
 
     verified_date = (
@@ -97,7 +100,7 @@ def generate_trust_certificate(verification, qr_url: str = '') -> bytes:
     else:
         story.append(Paragraph(f'⚠ {len(fraud_flags)} flag(s) noted during review.', BODY))
         for flag in fraud_flags:
-            story.append(Paragraph(f'  • {flag}', BODY))
+            story.append(Paragraph(f'  • {escape(str(flag))}', BODY))
 
     story.append(Spacer(1, 0.25 * inch))
 
@@ -115,7 +118,7 @@ def generate_trust_certificate(verification, qr_url: str = '') -> bytes:
     story += [
         HRFlowable(width='100%', color=HexColor('#BDC3C7'), thickness=0.5),
         Paragraph(
-            f'Issued by {org_name} via RealTron AI. '
+            f'Issued by {escape(org_name)} via RealTron AI. '
             'This certificate is for informational purposes only and does not '
             'constitute a legal guarantee of title or ownership.',
             SMALL,

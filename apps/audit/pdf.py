@@ -194,7 +194,7 @@ def _header(s, brand_context=None):
             pass
 
     elements += [
-        Paragraph(org_name, s['brand_title']),
+        Paragraph(escape(org_name), s['brand_title']),     # QA-BE-034: a name is not markup
         Paragraph('Property Audit Report', s['brand_subtitle']),
         HRFlowable(width='100%', thickness=1.5, color=hr_color, spaceAfter=8),
     ]
@@ -370,9 +370,9 @@ def _page1_executive_summary(audit: dict, s: dict, measurement_system: str = 'pk
             Paragraph(f'<font size="14"><b>{_liquidity_bar(liq)}</b></font>', s['body']),
         ],
         [
-            Paragraph(f'<b>Risk Score</b><br/>{sc.get("risk_label", "")}', s['small']),
+            Paragraph(f'<b>Risk Score</b><br/>{escape(str(sc.get("risk_label", "")))}', s['small']),
             Paragraph(f'<b>Investment Grade</b><br/>Excellent → Poor', s['small']),
-            Paragraph(f'<b>Liquidity Score</b><br/>{sc.get("liquidity_label", "")}', s['small']),
+            Paragraph(f'<b>Liquidity Score</b><br/>{escape(str(sc.get("liquidity_label", "")))}', s['small']),
         ],
     ]
     badge_tbl = Table(badge_data, colWidths=[5 * cm, 3 * cm, 7 * cm])
@@ -393,7 +393,7 @@ def _page1_executive_summary(audit: dict, s: dict, measurement_system: str = 'pk
     v_color = _verdict_color(verdict)
     verdict_data = [
         [Paragraph(f'<font color="{v_color.hexval()}" size="26"><b>{verdict}</b></font>', s['body'])],
-        [Paragraph(sc.get('verdict_reason', ''), s['body'])],
+        [Paragraph(escape(str(sc.get('verdict_reason', ''))), s['body'])],
     ]
     verdict_tbl = Table(verdict_data, colWidths=[15 * cm])
     verdict_tbl.setStyle(TableStyle([
@@ -408,7 +408,7 @@ def _page1_executive_summary(audit: dict, s: dict, measurement_system: str = 'pk
     elements.append(verdict_tbl)
     elements.append(Spacer(1, 6))
     elements.append(Paragraph(
-        f"Investment Grade: <b>{grade}</b> — {sc.get('investment_grade_label', '')}",
+        f"Investment Grade: <b>{escape(str(grade))}</b> — {escape(str(sc.get('investment_grade_label', '')))}",
         s['body'],
     ))
     elements.append(PageBreak())
@@ -689,12 +689,12 @@ def _page4_legal(audit: dict, s: dict) -> list:
     # Required Documents
     elements.append(Paragraph('Documents Required — Buyer', s['sub_heading']))
     for doc in lc.get('required_documents_buyer', []):
-        elements.append(Paragraph(f"•  {doc}", s['body']))
+        elements.append(Paragraph(f"•  {escape(str(doc))}", s['body']))
     elements.append(Spacer(1, 6))
 
     elements.append(Paragraph('Documents Required — Seller', s['sub_heading']))
     for doc in lc.get('required_documents_seller', []):
-        elements.append(Paragraph(f"•  {doc}", s['body']))
+        elements.append(Paragraph(f"•  {escape(str(doc))}", s['body']))
 
     elements.append(PageBreak())
     return elements
@@ -844,7 +844,7 @@ def _page6_roles(audit: dict, s: dict) -> list:
 
         if box_rows:
             tbl_data = [[Paragraph(f"<b>{k}</b>" if k else '', s['body']),
-                         Paragraph(str(v), s['body'])] for k, v in box_rows]
+                         Paragraph(escape(str(v)), s['body'])] for k, v in box_rows]
             role_tbl = Table(tbl_data, colWidths=[4 * cm, 11 * cm])
             role_tbl.setStyle(TableStyle([
                 ('BACKGROUND',   (0, 0), (-1, -1), LIGHT_GREY),
@@ -882,7 +882,7 @@ def _page7_recommendations(audit: dict, s: dict) -> list:
     # Top 3 Actions
     elements.append(Paragraph('Top 3 Actions', s['sub_heading']))
     for i, action in enumerate(rec.get('top_3_actions', []), 1):
-        elements.append(Paragraph(f"<b>{i}.</b>  {action}", s['body']))
+        elements.append(Paragraph(f"<b>{i}.</b>  {escape(str(action))}", s['body']))
     elements.append(Spacer(1, 8))
 
     # Green Flags
@@ -891,7 +891,7 @@ def _page7_recommendations(audit: dict, s: dict) -> list:
         elements.append(Paragraph('Green Flags', s['sub_heading']))
         for flag in green_flags:
             elements.append(Paragraph(
-                f'<font color="{GREEN.hexval()}">✓</font>  {flag}',
+                f'<font color="{GREEN.hexval()}">✓</font>  {escape(str(flag))}',
                 s['body'],
             ))
         elements.append(Spacer(1, 6))
@@ -902,7 +902,7 @@ def _page7_recommendations(audit: dict, s: dict) -> list:
         elements.append(Paragraph('Red Flags', s['sub_heading']))
         for flag in red_flags:
             elements.append(Paragraph(
-                f'<font color="{RED.hexval()}">⚠</font>  {flag}',
+                f'<font color="{RED.hexval()}">⚠</font>  {escape(str(flag))}',
                 s['body'],
             ))
         elements.append(Spacer(1, 6))
@@ -917,7 +917,7 @@ def _page7_recommendations(audit: dict, s: dict) -> list:
         s['body'],
     ))
     for flag in fi.get('flags', []):
-        elements.append(Paragraph(f"⚠  {flag}", s['body']))
+        elements.append(Paragraph(f"⚠  {escape(str(flag))}", s['body']))
 
     elements.append(Spacer(1, 16))
     elements.append(HRFlowable(width='100%', thickness=0.8, color=MID_GREY))

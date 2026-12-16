@@ -278,6 +278,17 @@ class CampaignOrchestrator:
                 f"Token bucket empty for org {campaign.organization_id} tier {tier}"
             )
 
+        # QA-BE-033: claim the row before sending. Two runs of the dispatch task (a duplicate or redelivered
+        # message, or a second dispatch) must not both send: the row moves out of PENDING in one conditional
+        # write and only the run that moved it sends. A crash after the claim leaves it SENT with no message
+        # id: a missed marketing message, never a doubled one.
+        claimed_at = timezone.now()
+        if not CampaignRecipient.objects.filter(
+            pk=recipient.pk, delivery_status=CampaignRecipient.DeliveryStatus.PENDING,
+        ).update(delivery_status=CampaignRecipient.DeliveryStatus.SENT, sent_at=claimed_at):
+            return
+        recipient.delivery_status, recipient.sent_at = CampaignRecipient.DeliveryStatus.SENT, claimed_at
+
         try:
             if campaign.meta_template_name:
                 resp = wa_client.send_template(
@@ -306,6 +317,9 @@ class CampaignOrchestrator:
 
         except requests.exceptions.HTTPError as exc:
             if exc.response is not None and exc.response.status_code == 429:
+                # Not sent: back to PENDING so the retried task sends it.
+                recipient.delivery_status, recipient.sent_at = CampaignRecipient.DeliveryStatus.PENDING, None
+                recipient.save(update_fields=['delivery_status', 'sent_at'])
                 raise MetaRateLimitError("Meta returned 429") from exc
             recipient.delivery_status = CampaignRecipient.DeliveryStatus.FAILED
             recipient.error_message   = str(exc)[:500]

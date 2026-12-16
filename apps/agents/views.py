@@ -72,6 +72,25 @@ class AgentAdminSerializer(AgentSerializer):
         )
 
 
+class AgentOrgSerializer(AgentSerializer):
+    """QA-BE-030: an organization's owners and admins on ``agents/`` and ``agents/{id}/``.
+
+    No national or tax ids (KI-145 / ADR-100: the agent and platform admins only), and the fields the
+    platform or the application flow owns stay read only: the organization (an agent could be moved into
+    another organization, which then routes its leads to them), rating, verification, registration status
+    (``approve/`` and ``reject/`` decide it) and employment. Was: the platform admin serializer.
+    """
+    class Meta(AgentSerializer.Meta):
+        read_only_fields = AgentSerializer.Meta.read_only_fields + ('organization', 'employment_type')
+
+
+def _agent_serializer_for(view):
+    """The schema documents the admin shape (unchanged); org staff get a subset of it."""
+    if getattr(view, 'swagger_fake_view', False) or getattr(view.request.user, 'role', None) == 'admin':
+        return AgentAdminSerializer
+    return AgentOrgSerializer
+
+
 class AgentListView(generics.ListCreateAPIView):
     """
     GET  /agents/           — admin: all agents; developer: own org agents.
@@ -80,6 +99,9 @@ class AgentListView(generics.ListCreateAPIView):
     """
     serializer_class   = AgentAdminSerializer
     permission_classes = [IsAdminOrDeveloper, WithinAgentSeatLimit]
+
+    def get_serializer_class(self):
+        return _agent_serializer_for(self)                                     # QA-BE-030
 
     @extend_schema(parameters=[OpenApiParameter('status', str, enum=Agent.RegistrationStatus.values,   # FBG-105
                                                 description='Registration status')])
@@ -152,6 +174,9 @@ class AgentAdminDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class   = AgentAdminSerializer
     permission_classes = [IsAdminOrDeveloper]
     queryset           = Agent.objects.select_related('user', 'organization').all()
+
+    def get_serializer_class(self):
+        return _agent_serializer_for(self)                                     # QA-BE-030
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)

@@ -26,10 +26,8 @@ _API_PREFIX = '/api/'
 
 
 def _get_client_ip(request) -> str:
-    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if xff:
-        return xff.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR', '')
+    from apps.core.client_ip import client_ip              # QA-BE-036
+    return client_ip(request)
 
 
 def _extract_body_data(request) -> dict:

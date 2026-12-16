@@ -11,6 +11,12 @@ SECURE_SSL_REDIRECT = True
 # script and Prometheus. Without this they get a 301 to https://web:8000 and fail (KI-117).
 SECURE_REDIRECT_EXEMPT = [r'^health/$', r'^metrics/$']
 
+# QA-BE-036: the documented deployment has one reverse proxy (nginx `$proxy_add_x_forwarded_for` or Caddy)
+# in front of gunicorn/daphne. Set NUM_PROXIES to the real number of proxies (e.g. 2 behind a CDN or load
+# balancer that also appends). Too low takes a proxy's own address (everyone shares one rate-limit bucket);
+# too high takes an entry the client wrote (limits and blocks bypassable again).
+REST_FRAMEWORK['NUM_PROXIES'] = env.int('NUM_PROXIES', default=1)   # noqa: F405
+
 # ── HSTS ──────────────────────────────────────────────────────────────────────
 # 1-year duration. Only enable once you are certain the domain is HTTPS-only.
 SECURE_HSTS_SECONDS = 31536000

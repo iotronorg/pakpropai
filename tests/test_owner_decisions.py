@@ -180,6 +180,7 @@ class WithheldTest(TestCase):
                                                conversation_mode='AGENT_MANAGED')
         room = AgentRoomConsumer()
         room.org_id = str(self.org.pk)
+        room.user = self.dev            # QA-BE-029: the list is per viewer; the owner (staff) sees every chat
 
         def streamed():
             layer = MagicMock(group_send=AsyncMock())

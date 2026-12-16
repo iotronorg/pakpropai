@@ -19,3 +19,9 @@ Django 5.2 LTS + DRF; Channels/daphne for `/ws/` only, HTTP on gunicorn gthread 
 ## Areas not re‑audited in depth this session
 
 Billing and payment provider flows (beyond fuzzing), reports, voice (frozen), escrow/deal lock (frozen), portal sync. Prior coverage: see `docs/development/TESTING_STATUS.md`.
+
+## Later sessions
+
+- Session 2 (2026‑12‑15/16): billing, reports and exports, private files, admin sub‑role and in‑organization sweeps, SSRF, production settings, cryptography, logging (QA‑BE‑010…028).
+- Session 3 (2026‑12‑16): WebSockets, mass assignment over every write schema, all upload paths (QA‑BE‑029…031); local test tooling no longer reads `.env` (QA‑BE‑032). Still not re‑audited: background jobs (Celery tasks, beat), unauthenticated endpoints' abuse limits, frozen modules (voice, deal lock, syndication, portal scraping: confirmed off, not reviewed as if on).
+- Session 4 (2026‑12‑16): background jobs (every beat entry and queued task: registration, scoping, idempotency under overlap and duplicate delivery, personal data in arguments, Sentry and logs; PDF builders) and public endpoints (abuse limits, client address, enumeration): QA‑BE‑033…036. Still not re‑audited: frozen modules (voice, deal lock, syndication, portal scraping: confirmed off, not reviewed as if on); the frontend was not changed or re‑audited this session.
