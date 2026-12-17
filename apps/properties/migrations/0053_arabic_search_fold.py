@@ -58,7 +58,7 @@ def backfill(apps, schema_editor):
     last = None
     with schema_editor.connection.cursor() as cur:
         while True:
-            cur.execute(f"SELECT id FROM properties WHERE {ARABIC_ROW}"
+            cur.execute(f"SELECT id FROM properties WHERE {ARABIC_ROW}"  # nosec B608 - only module constants are interpolated; the id is a parameter
                         + (" AND id > %s" if last else "") + f" ORDER BY id LIMIT {BATCH}",
                         [last] if last else [])
             ids = [r[0] for r in cur.fetchall()]

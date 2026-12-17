@@ -53,3 +53,9 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑16 | QA‑BE‑040 | `apps/security/threat_detection.py`, `tests/test_mfa.py` | SQL patterns replaced by high‑confidence signatures (UNION SELECT, quoted tautology, quote + stacked statement / trailing comment, time delays incl. `pg_sleep`, catalogue names); password / secret fields not scanned |
 | 2026‑12‑16 | QA‑BE‑041 | `apps/core/middleware.py`, `config/settings/base.py` | `ApiNoStoreMiddleware`: `private, no-store` on `/api/` answers without their own policy |
 | 2026‑12‑16 | (test) | `tests/test_qa_threat_detection.py` (7), `tests/test_qa_cache_headers.py` (3) | Regression tests for QA‑BE‑040 / 041 |
+| 2026‑12‑16 | QA‑BE‑042 | `apps/properties/migrations/0053_arabic_search_fold.py` | `# nosec B608` with reason on the backfill query (constants only); CI Bandit gate passes |
+| 2026‑12‑16 | (drill) | isolated `pakpropai-e2e` stack | Redis and Postgres each stopped and restarted: API, workers recover with no manual step; journey 94/94 after each; lost report reproduced (stays pending) |
+| 2026‑12‑16 | QA‑BE‑043 | `apps/reports/tasks.py`, `apps/campaigns/tasks.py`, `apps/campaigns/views.py`, `apps/verification/tasks.py`, `config/settings/base.py` | Beat sweeps `redrive_stalled_reports`, `redrive_stalled_campaigns`, `redrive_missing_certificates`; report task claims `pending → generating`; campaign `updated_at` heartbeat |
+| 2026‑12‑16 | QA‑BE‑044 | `apps/core/throttles.py`, `apps/core/views.py`, `config/settings/base.py` | `/health/`: own `health` limit (600/min, `HEALTH_RATE`), fails open without Redis → 503 naming Redis |
+| 2026‑12‑16 | (test) | `tests/test_qa_redrive.py` (13), `tests/test_qa_health.py` (4) | Regression tests for QA‑BE‑043 / 044 |
+| 2026‑12‑16 | (runbook) | `docs/runbooks/redis-postgres-outage.md` (new), `docs/runbooks/README.md` | Redis / Postgres outage: confirm, mitigate, what comes back by itself, what to ask people to repeat |

@@ -244,8 +244,14 @@ def generate_report_task(report_id: str):
         logger.error(f"generate_report_task: report {report_id} not found")
         return
 
+    # QA-BE-043: claim PENDING -> GENERATING in one conditional write. A re-driven copy of this task
+    # (redrive_stalled_reports) or a duplicate delivery finds the report taken and does nothing, so the
+    # person is never notified twice.
+    if not Report.objects.filter(pk=report.pk, status=Report.Status.PENDING).update(
+            status=Report.Status.GENERATING):
+        logger.info("generate_report_task: report %s is %s, not pending — skipped", report_id, report.status)
+        return
     report.status = Report.Status.GENERATING
-    report.save(update_fields=['status'])
 
     try:
         content = _build_content(report)
@@ -266,6 +272,39 @@ def generate_report_task(report_id: str):
         report.status = Report.Status.FAILED
         report.save(update_fields=['status'])
         _notify_user(report, failed=True)                       # FBG-142: say it, don't leave it pending
+
+
+# QA-BE-043: an on-demand report is queued with a direct .delay(), outside the outbox. A message lost on the
+# way (broker restart, a worker killed mid-task) left the report "pending" / "generating" for ever: the
+# Reports page spun and the hourly quota stayed used. This sweep re-queues it and, past the give-up age,
+# fails it so the person is told to try again.
+REPORT_REDRIVE_AFTER = timedelta(minutes=10)    # still pending: queue it again (the claim makes it once-only)
+REPORT_GIVE_UP_AFTER = timedelta(hours=1)       # still pending or generating: fail it and say so
+
+
+@shared_task(ignore_result=True)
+def redrive_stalled_reports(now=None):
+    from .models import Report
+
+    now = now or timezone.now()
+    give_up = now - REPORT_GIVE_UP_AFTER
+    failed = 0
+    stalled = Report.objects.filter(status__in=(Report.Status.PENDING, Report.Status.GENERATING),
+                                    created_at__lt=give_up).select_related('user', 'organization')
+    for report in stalled:
+        if Report.objects.filter(pk=report.pk, status=report.status).update(status=Report.Status.FAILED):
+            report.status = Report.Status.FAILED
+            _notify_user(report, failed=True)
+            failed += 1
+
+    pending = list(Report.objects.filter(status=Report.Status.PENDING, created_at__lt=now - REPORT_REDRIVE_AFTER,
+                                         created_at__gte=give_up).values_list('pk', flat=True))
+    for pk in pending:
+        generate_report_task.delay(str(pk))
+    if failed or pending:
+        logger.warning("redrive_stalled_reports: %d re-queued, %d failed after %s", len(pending), failed,
+                       REPORT_GIVE_UP_AFTER)
+    return {'requeued': len(pending), 'failed': failed}
 
 
 # ─── Content builders ─────────────────────────────────────────────────────────

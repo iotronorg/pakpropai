@@ -1,4 +1,6 @@
 import logging
+from datetime import timedelta
+
 from celery import shared_task
 from django.utils import timezone
 
@@ -24,6 +26,9 @@ def dispatch_campaign_to_recipients(self, campaign_id: str):
     if campaign.status != Campaign.Status.SENDING:
         logger.warning("Campaign %s not in SENDING state — skipping", campaign_id)
         return
+    # QA-BE-043: heartbeat. redrive_stalled_campaigns re-queues a SENDING campaign only when no run has
+    # touched it for CAMPAIGN_REDRIVE_AFTER (a lost message, a killed worker, retries exhausted).
+    Campaign.objects.filter(pk=campaign.pk).update(updated_at=timezone.now())
 
     orchestrator = CampaignOrchestrator()
     limiter      = MetaTierRateLimiter()
@@ -84,13 +89,39 @@ def dispatch_scheduled_campaigns():
         # QA-BE-033: one conditional write. A cancel or a "send now" between the read and this write wins:
         # a cancelled campaign is not sent, and a campaign is never dispatched twice.
         if not Campaign.objects.filter(pk=pk, status=Campaign.Status.SCHEDULED).update(
-                status=Campaign.Status.SENDING):
+                status=Campaign.Status.SENDING, updated_at=now):
             continue
         dispatch_campaign_to_recipients.delay(str(pk))
         count += 1
 
     if count:
         logger.info("dispatch_scheduled_campaigns: dispatched %d campaign(s)", count)
+    return count
+
+
+# QA-BE-043: a campaign is SENDING from the moment it is queued, and only a dispatch run moves it on. If that
+# run never happens (message lost on a broker restart, worker killed) or gives up (10 rate-limit retries), the
+# campaign stayed SENDING for ever: never finished, and "send" refuses a SENDING campaign. Re-queueing is
+# safe: each recipient is claimed PENDING -> SENT before sending (QA-BE-033), so nobody gets it twice.
+CAMPAIGN_REDRIVE_AFTER = timedelta(minutes=15)
+
+
+@shared_task(ignore_result=True)
+def redrive_stalled_campaigns(now=None):
+    from .models import Campaign
+
+    now = now or timezone.now()
+    stale = list(Campaign.objects.filter(status=Campaign.Status.SENDING,
+                                         updated_at__lt=now - CAMPAIGN_REDRIVE_AFTER)
+                 .values_list('pk', 'updated_at'))
+    count = 0
+    for pk, seen in stale:
+        # Conditional on the heartbeat we read: a run that touched it meanwhile wins; two sweeps re-queue once.
+        if Campaign.objects.filter(pk=pk, status=Campaign.Status.SENDING, updated_at=seen).update(updated_at=now):
+            dispatch_campaign_to_recipients.delay(str(pk))
+            count += 1
+    if count:
+        logger.warning("redrive_stalled_campaigns: re-queued %d campaign(s) stalled in SENDING", count)
     return count
 
 

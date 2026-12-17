@@ -33,6 +33,7 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | **Full suite (final)** | `scripts/dev/test.sh` | QA‑BE‑019, ‑020 | **3567 passed, 1 skipped, 0 failed**, 1204 subtests (17:49) |
 | New CI steps run locally (`KEEP=1 scripts/dev/e2e.sh`, `scripts/qa/api_fuzz.sh`, removal) | as in `.github/workflows/e2e.yml` | reports fixes | journey **94/94**; fuzz 467 operations × 4 roles, **0 failing, 0 server errors**, exit 0; stack removed. Not run on GitHub Actions |
 
+
 ## Not run
 
 - AI live evals (no model key), real Meta / Stripe / storage / email / push (no credentials), staging deploy and `check_release --strict` (no server), backend load test on the target host. All owner‑side (PRODUCTION_READINESS_STATUS).
@@ -51,3 +52,8 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | Session 6 targeted runs | detector, pentest, search, analytics, MFA, auth‑block, error‑envelope tests | QA‑BE‑040 | first: 1 old assertion (`test_mfa`: bare `;` / `--` as attacks) updated; 1 genuine miss (`') OR ('1'='1`, from `test_security_pentest`) fixed in the rule; then 115 passed |
 | After QA‑BE‑040 (2026‑12‑16) | `scripts/dev/test.sh` under `caffeinate -i` | intermediate | **3658 passed, 1 skipped, 0 failed** (18 min) |
 | **After QA‑BE‑040…041 (2026‑12‑16)** | `scripts/dev/test.sh` under `caffeinate -i` | final | **3661 passed, 1 skipped, 0 failed**, 1204 subtests (26 min). `spectacular --validate --fail-on-warn` exit 0, schema **byte‑identical** to the web copy. Journey **94/94**; API fuzz 1868 jobs, **0 failing operations, 0 server errors**; live check on the journey server: `auth/me` 401 `private, no-store`, `markets/` `public, max-age=3600`; stack removed |
+| Session 7: resilience drill (2026‑12‑16, isolated `pakpropai-e2e` stack) | Redis stop/start, Postgres stop/start, journey 65 s after each; lost report (worker stopped, Redis SIGKILL) | old + new | `/health/` and API 500/503 while down, 200 within 1 s of return; workers reconnect by themselves; journey **94/94** after each; lost report still `pending` after 45 s, sweep re‑queued it and it ran once (`failed` at the upload: no Cloudinary key in e2e) |
+| Session 7: new tests on old code | `test_qa_redrive.py` (old report / campaign / verification tasks, views, settings), `test_qa_health.py` (old view, throttles, settings) | old | **13 of 13** failed (duplicate report delivery: `2 != 1` uploads); 3 of 4 failed, the fail‑closed control passed |
+| Session 7 live check, QA‑BE‑044 | e2e stack, Redis stopped; 45 probes in a burst | new | `503 degraded` naming `redis`, `celery_broker` (was 500); 45 × 200 (old limit: 429 after 30) |
+| Session 7 intermediate full run | `scripts/dev/test.sh` (started before the certificate sweep) | intermediate | **3675 passed, 1 skipped, 0 failed** (18 min) |
+| **After QA‑BE‑043…044 (2026‑12‑16)** | `scripts/dev/test.sh` under `caffeinate -i` | final | **3678 passed, 1 skipped, 0 failed**, 1204 subtests (26 min). `spectacular --validate --fail-on-warn` exit 0, schema **byte‑identical** to the web copy. Bandit (CI step, clean container) **0 medium/high**. `test_runbooks.py` 14 passed (new runbook). Fresh journey **94/94**; API fuzz 1868 jobs, **0 failing operations, 0 server errors**; stack removed |

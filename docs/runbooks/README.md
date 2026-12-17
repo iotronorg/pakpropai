@@ -13,6 +13,7 @@ MVP criterion 15. Every alert in `ops/prometheus-alerts.yaml` has a `runbook` an
 | Load test against the NFR targets | [load-test.md](load-test.md) | Before launch; after changes to search or the web server |
 | Server sizing, DB connections and PgBouncer, RPO/RTO and rebuilding a lost server | [capacity.md](capacity.md) | Before launch; `MetricsTargetDown`/`DatabaseDown` when the server is gone |
 | Knowledge answers missing, outdated or unmatched | [knowledge.md](knowledge.md) | — |
+| Redis or Postgres down; work lost from the queue | [redis-postgres-outage.md](redis-postgres-outage.md) | `DatabaseDown`; `/health/` 503 naming `redis` |
 
 **Commands** run inside a web or worker container: `docker compose -p realtron --env-file .env -f docker/docker-compose.prod.yml exec web python manage.py …`, from the deploy directory. **Admin endpoints** need a platform admin; the kill switch takes `super_admin`, `ai_admin` or `ops_admin`.
 
@@ -40,7 +41,7 @@ Prometheus cannot read a web or worker container, so the objectives it measures 
 ### highp95latency
 ### databasedown
 ### highcachemissrate
-Platform health. Check `GET /health/`, the database and Redis containers, and the latest deploy. Roll back a bad deploy first, investigate after.
+Platform health. Check `GET /health/`, the database and Redis containers, and the latest deploy. Roll back a bad deploy first, investigate after. Database or Redis down: [redis-postgres-outage.md](redis-postgres-outage.md).
 
 ### highdeallockcancellationrate
 Deal lock is frozen in the MVP (`feature_deal_lock` off). If this fires, someone enabled it: check the `system_config` table.

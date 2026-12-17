@@ -7,6 +7,7 @@ from django.http import HttpResponse, HttpResponseForbidden
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from . import openapi as API
 from .permissions import PlatformAudit
+from .throttles import HealthThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -26,6 +27,7 @@ class HealthCheckView(APIView):
     """
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [HealthThrottle]     # QA-BE-044: own limit, fails open without Redis
 
     @API.health
     def get(self, request):

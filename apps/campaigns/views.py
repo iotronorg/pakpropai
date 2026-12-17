@@ -93,7 +93,7 @@ class CampaignViewSet(ModelViewSet):
                 raise ApiError(OrgWhatsAppNotConfigured.message, OrgWhatsAppNotConfigured.code, 409)
             campaign.status = Campaign.Status.SENDING
             campaign.scheduled_at = None
-            campaign.save(update_fields=['status', 'scheduled_at'])
+            campaign.save(update_fields=['status', 'scheduled_at', 'updated_at'])   # QA-BE-043 heartbeat
 
         from .tasks import dispatch_campaign_to_recipients
         dispatch_campaign_to_recipients.delay(str(campaign.id))

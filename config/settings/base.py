@@ -263,6 +263,7 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_THROTTLE_RATES': {
         'anon':            '30/min',
+        'health':          env('HEALTH_RATE', default='600/min'),   # QA-BE-044: /health/ probes, per address
         'user':            '120/min',
         'api_key':         '300/min',   # external developer API keys
         'otp_send':        '3/hour',
@@ -668,6 +669,19 @@ CELERY_BEAT_SCHEDULE = {
     'dispatch-scheduled-campaigns': {
         'task':     'apps.campaigns.tasks.dispatch_scheduled_campaigns',
         'schedule': 300,  # every 5 minutes
+    },
+    # QA-BE-043: direct .delay() work lost on the way (broker restart, killed worker) is re-queued.
+    'redrive-stalled-campaigns': {
+        'task':     'apps.campaigns.tasks.redrive_stalled_campaigns',
+        'schedule': 300,  # every 5 minutes; acts after 15 min without a dispatch run
+    },
+    'redrive-stalled-reports': {
+        'task':     'apps.reports.tasks.redrive_stalled_reports',
+        'schedule': 300,  # every 5 minutes; re-queues after 10 min, fails after 1 h
+    },
+    'redrive-missing-certificates': {
+        'task':     'apps.verification.tasks.redrive_missing_certificates',
+        'schedule': 1800,  # every 30 minutes; passed in the last 7 days, no certificate after 10 min
     },
     'cleanup-expired-otps': {
         'task':     'apps.users.tasks.cleanup_expired_otps',

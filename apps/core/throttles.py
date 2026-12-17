@@ -19,6 +19,19 @@ def otp_phone(request) -> str:
     return phone
 
 
+class HealthThrottle(AnonRateThrottle):
+    """QA-BE-044: /health/ has its own per-address limit (load balancer and container probes share an address and
+    poll often; the 30/min anonymous limit marked a healthy instance down) and fails open when the cache is
+    unreachable, so the endpoint can report that Redis is down (503) instead of crashing in the throttle (500)."""
+    scope = 'health'
+
+    def allow_request(self, request, view):
+        try:
+            return super().allow_request(request, view)
+        except Exception:   # Redis down: the health check itself is what must answer
+            return True
+
+
 class OtpSendThrottle(AnonRateThrottle):
     scope = 'otp_send'
 

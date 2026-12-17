@@ -1,4 +1,6 @@
 import logging
+from datetime import timedelta
+
 from celery import shared_task
 from django.utils import timezone
 
@@ -123,6 +125,30 @@ def generate_certificate_task(verification_id: str):
 
     except Exception as exc:
         logger.warning(f"generate_certificate_task: failed for {verification_id}: {exc}")
+
+
+# QA-BE-043: the certificate is queued with a direct .delay() when a verification passes. A lost message (or a
+# failed upload, logged above) left the public certificate answering "being generated" (202) for ever. The task is
+# idempotent (fixed public id, overwrite), so a passed verification without a certificate is simply queued again;
+# only for CERTIFICATE_REDRIVE_WINDOW, so a broken storage setting does not upload for ever.
+CERTIFICATE_REDRIVE_AFTER = timedelta(minutes=10)
+CERTIFICATE_REDRIVE_WINDOW = timedelta(days=7)
+
+
+@shared_task(ignore_result=True)
+def redrive_missing_certificates(now=None):
+    from .models import Verification
+
+    now = now or timezone.now()
+    ids = list(Verification.objects.filter(status=Verification.Status.PASSED, certificate_url='',
+                                           verified_at__lt=now - CERTIFICATE_REDRIVE_AFTER,
+                                           verified_at__gte=now - CERTIFICATE_REDRIVE_WINDOW)
+               .values_list('pk', flat=True))
+    for pk in ids:
+        generate_certificate_task.delay(str(pk))
+    if ids:
+        logger.warning("redrive_missing_certificates: re-queued %d certificate(s)", len(ids))
+    return len(ids)
 
 
 def _user_org(user):
