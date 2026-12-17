@@ -209,6 +209,12 @@ def sync_agent_membership(agent, previous_org_id, previous_user_id) -> None:
             role='freelance_agent' if freelance else 'agent',
             employment_type='freelance' if freelance else 'internal',
         )
+    elif previous_org_id and new_user_id and agent.registration_status == agent.RegistrationStatus.APPROVED:
+        # UX-AUD-004 (owner 2026-12-17: an agent is always bound to an organization). Leaving the last
+        # organization (removed by the agency, or an admin clearing it) gives an approved agent their
+        # personal organization, as approval does (FBG-011); no-op while another membership is active.
+        from apps.organizations.personal import ensure_personal_org
+        ensure_personal_org(agent)
 
 
 def sync_owner_membership(organization, previous_admin_id) -> None:

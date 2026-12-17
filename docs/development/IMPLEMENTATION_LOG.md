@@ -1146,3 +1146,10 @@
 - **New test file:** `tests/test_ki123_privacy_log_on_trail.py` (8).
 - **KI‑123, KI‑163 (after the owner's decision):** `apps/security/{views,serializers}.py` read the trail in the old shape; `audit.verify(newest=)` replaces `ApiSecurityEvent.verify_chain`/`verify_recent` (removed); `audit.redact_security_events`, erasure step `security_events_redacted`; the mirror stores one spelling per IP address, so the filter finds IPv6. New test file `tests/test_ki163_security_events_on_trail.py` (6).
 - **API:** same readers, filters and fields. One schema description changed (`security/chain-verify/` checks the newest audit trail events); adopted by frontend session 81. No migration.
+
+## 2026-12-17 — KI‑167: no agent without an organization (UX programme 2, owner decision)
+- **Owner rule:** there is no solo agent; an agent is always bound to an organization.
+- **Change:** `apps/organizations/membership.py` `sync_agent_membership` gives an approved agent their personal organization (FBG‑011, `ensure_personal_org`) when their organization changes from one to none: removal by the agency (`remove_member` → agent save) or an admin clearing it. Nothing changes while another membership is active, or for applicants.
+- **API / schema:** none. **Migration:** none.
+- **Tests:** `tests/test_fbg_admin.py::PersonalOrgOnLeavingTest` (4 new; the 2 removal cases fail on the old code, the 2 controls pass).
+

@@ -56,6 +56,40 @@ class PersonalOrgTest(Base):
         self.assertIsNone(ensure_personal_org(member))                  # agency agents need none
 
 
+class PersonalOrgOnLeavingTest(Base):
+    """UX-AUD-004 (owner 2026-12-17): an approved agent is never left without an organization."""
+
+    def _remove(self, user):
+        m = M.objects.get(user=user, organization=self.org, is_active=True)
+        return api(self.owner, self.org).delete(f'/api/v1/organizations/me/members/{m.pk}/')
+
+    def test_removed_from_only_agency_gets_personal_org(self):
+        user, agent = make_agent(org=self.org, is_active=True, registration_status='approved')
+        self.assertEqual(self._remove(user).status_code, 204)
+        active = M.objects.filter(user=user, is_active=True).select_related('organization')
+        self.assertEqual([(m.role, m.organization.org_type) for m in active], [('owner', 'individual')])
+        agent.refresh_from_db()
+        self.assertEqual((agent.organization_id, agent.employment_type), (None, 'freelance'))
+
+    def test_admin_clearing_organization_gives_personal_org(self):
+        user, agent = make_agent(org=self.org, is_active=True, registration_status='approved')
+        agent.organization = None
+        agent.employment_type = 'freelance'
+        agent.save()
+        self.assertEqual(M.objects.get(user=user, is_active=True).organization.org_type, 'individual')
+
+    def test_no_personal_org_while_another_membership_is_active(self):
+        user, _ = make_agent(org=self.org, is_active=True, registration_status='approved')
+        make_membership(user, make_org(name='Second agency'), role=M.Role.AGENT)
+        self.assertEqual(self._remove(user).status_code, 204)
+        self.assertFalse(M.objects.filter(user=user, is_active=True, organization__org_type='individual').exists())
+
+    def test_unapproved_agent_gets_none(self):
+        user, _ = make_agent(org=self.org, is_active=True)              # pending
+        self.assertEqual(self._remove(user).status_code, 204)
+        self.assertFalse(M.objects.filter(user=user, is_active=True).exists())
+
+
 class SearchTest(Base):
     def test_scoped_prefix_search(self):
         person = make_user(name='Zainab Ali', phone='+923004445566')
