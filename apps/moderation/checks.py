@@ -31,13 +31,14 @@ def _price_outlier(p: Property) -> bool:
     return own > median * OUTLIER or own < median / OUTLIER
 
 
-def _duplicate(p: Property) -> bool:
+def same_listings(p: Property):
+    """Public listings with the same title, place, size and price: what ``possible_duplicate`` is about."""
     if not p.price or p.size_value is None or not (p.location or '').strip():
-        return False
+        return Property.objects.none()
     return (Property.objects.visible_to(None).exclude(pk=p.pk)
             .filter(city__iexact=p.city, location__iexact=p.location, purpose=p.purpose, category=p.category,
                     price=p.price, currency=p.currency, size_value=p.size_value, size_unit=p.size_unit,
-                    bedrooms=p.bedrooms, floor=p.floor, title__iexact=p.title).exists())
+                    bedrooms=p.bedrooms, floor=p.floor, title__iexact=p.title))
 
 
 def run(p: Property) -> list[str]:
@@ -55,7 +56,7 @@ def run(p: Property) -> list[str]:
         out.append('assistant_instructions')
     if _price_outlier(p):
         out.append('price_outlier')
-    if _duplicate(p):
+    if same_listings(p).exists():
         out.append('possible_duplicate')
     from apps.properties.duplicates import signals
     out.extend(signals(p))                  # T-4050: image_reused, reposted_after_takedown

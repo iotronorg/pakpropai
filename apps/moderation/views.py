@@ -96,6 +96,32 @@ class ModerationFactsSerializer(serializers.Serializer):
     attributes = serializers.JSONField()
 
 
+class PastDecisionSerializer(serializers.ModelSerializer):
+    """UX-J14: an earlier decision on the same listing, so an appeal shows what it is against."""
+    reports = ReportSummarySerializer(many=True, read_only=True)
+
+    class Meta:
+        model = ModerationItem
+        fields = ['id', 'reason', 'status', 'reason_code', 'note', 'appeal_text', 'decided_at', 'reports']
+        read_only_fields = fields
+
+
+class SimilarListingSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    ref_no = serializers.CharField(allow_null=True)
+    title = serializers.CharField()
+    status = serializers.CharField()
+    price = serializers.IntegerField(allow_null=True)
+    currency = serializers.CharField()
+    city = serializers.CharField(allow_null=True)
+    location = serializers.CharField(allow_null=True)
+    owner_type = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    same_lister = serializers.BooleanField()
+    same_photo = serializers.BooleanField()
+    same_details = serializers.BooleanField()
+
+
 class ModerationDetailSerializer(ModerationItemSerializer):
     """FBG-095: the listing as buyers will see it (photos, place, size, type), for every moderator."""
     description = serializers.CharField(source='listing.description', read_only=True)
@@ -105,10 +131,12 @@ class ModerationDetailSerializer(ModerationItemSerializer):
     reports = ReportSummarySerializer(many=True, read_only=True)
     photos = serializers.SerializerMethodField()
     facts = serializers.SerializerMethodField()
+    history = serializers.SerializerMethodField(help_text='Earlier decisions on this listing, newest first')
+    similar = serializers.SerializerMethodField(help_text='What the duplicate and repost flags point to')
 
     class Meta(ModerationItemSerializer.Meta):
         fields = [*ModerationItemSerializer.Meta.fields, 'description', 'price', 'currency', 'appeal_text', 'digest',
-                  'reports', 'photos', 'facts']
+                  'reports', 'photos', 'facts', 'history', 'similar']
         read_only_fields = fields
 
     @extend_schema_field(ModerationPhotoSerializer(many=True))
@@ -138,6 +166,17 @@ class ModerationDetailSerializer(ModerationItemSerializer):
                 'size_value': float(p.size_value) if p.size_value is not None else None,
                 'size_unit': p.size_unit or None, 'price_type': p.price_type or None,
                 'bedrooms': p.bedrooms, 'bathrooms': p.bathrooms, 'attributes': _attributes(p)}
+
+    @extend_schema_field(PastDecisionSerializer(many=True))
+    def get_history(self, i) -> list:
+        rows = (ModerationItem.objects.filter(listing_id=i.listing_id, decided_at__isnull=False)
+                .exclude(pk=i.pk).prefetch_related('reports').order_by('-decided_at')[:10])
+        return PastDecisionSerializer(rows, many=True).data
+
+    @extend_schema_field(SimilarListingSerializer(many=True))
+    def get_similar(self, i) -> list:
+        request = self.context.get('request')
+        return SimilarListingSerializer(M.similar(i, request.user), many=True).data if request is not None else []
 
     def get_digest(self, i) -> str:
         return M.digest(i.listing)
@@ -180,11 +219,14 @@ class ItemListView(ListAPIView):
                 raise exceptions.ValidationError({name: [f'One of {", ".join(values)}.']})
             if value:
                 filters &= Q(**{name: value})
+        if q.get('overdue') in ('1', 'true'):
+            filters &= Q(status=ModerationItem.Status.OPEN, due_at__lt=timezone.now())
         if market := q.get('market', ''):
             filters &= Q(listing__market_id=market.upper()[:2])
         return M.scope_items(_items().filter(filters), self.request.user)
 
-    @extend_schema(parameters=[OpenApiParameter(n, str) for n in ('status', 'reason', 'market')])
+    @extend_schema(parameters=[OpenApiParameter(n, str) for n in ('status', 'reason', 'market')]
+                   + [OpenApiParameter('overdue', bool, description='Only open items past their deadline')])
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 

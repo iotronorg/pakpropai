@@ -266,6 +266,50 @@ class QueueApiTest(Base):
         p = self.waiting(owner=self.mod)
         self.assertEqual(self.post(self.item(p), decision='approve').status_code, 403)
 
+    def test_overdue_filter(self):
+        a = self.waiting(title='A')
+        self.waiting(title='B')
+        ModerationItem.objects.filter(listing=a).update(due_at=timezone.now() - timedelta(hours=1))
+        rows = self.api().get(MOD + 'items/', {'overdue': 'true'}).data['results']
+        self.assertEqual([r['title'] for r in rows], ['A'])
+
+    def test_an_appeal_shows_what_it_is_against(self):
+        p = self.public()
+        Property.objects.filter(pk=p.pk).update(is_sandbox=False)
+        M.report(self.other, p, 'wrong', 'Not this house')
+        self.decide(p, 'suspend', reason_code='misleading', note='Wrong photos')
+        p.refresh_from_db()
+        M.appeal(self.person, p, 'Fixed')
+        past = self.api().get(f'{MOD}items/{self.item(p).pk}/').data['history']
+        self.assertEqual([h['status'] for h in past], ['suspended', 'approved'])
+        self.assertEqual((past[0]['reason_code'], past[0]['note'], past[0]['reports'][0]['text']),
+                         ('misleading', 'Wrong photos', 'Not this house'))
+        self.assertNotIn('reporter', past[0]['reports'][0])
+        self.assertNotIn('decided_by', past[0])
+
+    def test_a_duplicate_flag_names_the_other_listing(self):
+        first = self.public(title='Twin', location='Model Town')
+        Property.objects.filter(pk=first.pk).update(is_sandbox=False)
+        second = self.waiting(title='Twin', location='Model Town', owner=self.other)
+        item = self.item(second)
+        self.assertIn('possible_duplicate', item.flags)
+        rows = self.api().get(f'{MOD}items/{item.pk}/').data['similar']
+        self.assertEqual([(r['id'], r['same_lister'], r['same_details']) for r in rows], [(str(first.pk), False, True)])
+        plain = self.waiting(title='Alone', location='Johar Town')
+        self.assertEqual(self.api().get(f'{MOD}items/{self.item(plain).pk}/').data['similar'], [])
+
+    def test_similar_listings_stay_in_the_moderators_markets(self):
+        from apps.moderation.models import MarketModerator
+        MarketModerator.objects.create(user=self.other, market_id='PK')
+        first = self.public(title='Twin', location='Model Town')
+        Property.objects.filter(pk=first.pk).update(is_sandbox=False)
+        second = self.waiting(title='Twin', location='Model Town')
+        url = f'{MOD}items/{self.item(second).pk}/'
+        self.assertEqual(len(client(self.other).get(url).data['similar']), 1)
+        Property.objects.filter(pk=first.pk).update(market_id='AE')
+        self.assertEqual(client(self.other).get(url).data['similar'], [])
+        self.assertEqual(len(self.api().get(url).data['similar']), 1)
+
     def test_overdue_is_announced_once(self):
         self.waiting()
         ModerationItem.objects.update(due_at=timezone.now() - timedelta(hours=1))

@@ -209,6 +209,27 @@ def lister(p: Property):
     return p.owner or (agent.user if agent else None)
 
 
+SIMILAR_FLAGS = {'possible_duplicate', 'image_reused', 'reposted_after_takedown'}
+
+
+def similar(item: ModerationItem, user) -> list[dict]:
+    """UX-J14: the listings the duplicate and repost checks point to, in the moderator's markets only."""
+    from apps.properties import duplicates
+    p = item.listing
+    if not SIMILAR_FLAGS & set(item.flags):
+        return []
+    photo = {q.pk: q for q in duplicates.image_matches(p)}
+    details = {q.pk: q for q in [*duplicates.fingerprint_matches(p), *checks.same_listings(p)[:20]]}
+    markets = moderated_markets(user)
+    rows = [q for q in {**details, **photo}.values() if markets is None or q.market_id in markets]
+    rows.sort(key=lambda q: q.created_at)
+    return [{'id': str(q.pk), 'ref_no': q.ref_no, 'title': q.title, 'status': q.status, 'price': q.price,
+             'currency': q.currency, 'location': q.location, 'city': q.city,
+             'owner_type': q.listing_owner_type, 'created_at': q.created_at,
+             'same_lister': duplicates._lister(q) == duplicates._lister(p),
+             'same_photo': q.pk in photo, 'same_details': q.pk in details} for q in rows[:10]]
+
+
 def _tell_lister(p: Property, item: ModerationItem) -> None:
     from apps.notifications.services import notify_user
     person = lister(p)
