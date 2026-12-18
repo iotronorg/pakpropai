@@ -99,13 +99,31 @@ class AgentPerformanceTest(TestCase):
                              'feedback_count': 2, 'feedback_avg': 4.5})
 
     def test_lead_conversion(self):
-        for status, state in (('qualified', 'agent_assigned'), ('new', 'closed'), ('new', 'agent_assigned'),
-                              ('cold', 'agent_assigned')):
+        """Conversion is won ÷ assigned: a lead closed as lost never counts (UX-AUD-082)."""
+        from apps.leads import pipeline as PL
+        by_kind = {s.kind: s for s in PL.stages(self.org)}
+        rows = (('qualified', 'agent_assigned', None), ('new', 'closed', 'won'), ('new', 'closed', 'lost'),
+                ('new', 'closed', 'lost'), ('cold', 'agent_assigned', None))
+        for status, state, kind in rows:
             lead = Lead.objects.create(user=make_client(), organization=self.org, assigned_agent=self.b,
                                        status=status, routing_state=state)
-            Lead.objects.filter(pk=lead.pk).update(created_at=self.local(9))
-        self.assertEqual(self.row(self.get(self.owner).data, self.b)['leads'],
-                         {'assigned': 4, 'qualified': 1, 'closed': 1, 'conversion_pct': 25.0})
+            Lead.objects.filter(pk=lead.pk).update(created_at=self.local(9), stage=by_kind[kind] if kind else None)
+        data = self.get(self.owner).data
+        expected = {'assigned': 5, 'qualified': 1, 'closed': 3, 'won': 1, 'conversion_pct': 20.0}
+        self.assertEqual(self.row(data, self.b)['leads'], expected)
+        self.assertEqual(data['totals']['leads']['won'], 1)
+        self.assertEqual(data['totals']['leads']['conversion_pct'], 20.0)
+
+    def test_series_counts_won_apart_from_closed(self):
+        from apps.leads import pipeline as PL
+        by_kind = {s.kind: s for s in PL.stages(self.org)}
+        for kind in ('won', 'lost'):
+            lead = Lead.objects.create(user=make_client(), organization=self.org, assigned_agent=self.b,
+                                       routing_state='closed')
+            Lead.objects.filter(pk=lead.pk).update(created_at=self.local(9), stage=by_kind[kind])
+        points = P.series(self.org, P.Period(self.day, self.day, PKT), [self.b], 'day')
+        self.assertEqual(sum(x['leads_closed'] for x in points), 2)
+        self.assertEqual(sum(x['leads_won'] for x in points), 1)
 
     def test_who_sees_what(self):
         self.enquiry(self.a, self.local(10), timedelta(minutes=5))

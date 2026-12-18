@@ -69,17 +69,25 @@ class TokenUsageStatsView(APIView):
         if org is not None:
             qs = qs.filter(org=org)
 
-        # Date range filters
+        # Date range filters. A time without an offset is the organization's local time (UX-AUD-086);
+        # across every organization it is UTC.
+        from apps.markets.services import org_timezone
+        tz = org_timezone(org) if org is not None else dt_timezone.utc
+
+        def moment(raw):
+            value = datetime.fromisoformat(raw)
+            return value if value.tzinfo else value.replace(tzinfo=tz)
+
         start = request.query_params.get('start')
         end = request.query_params.get('end')
         if start:
             try:
-                qs = qs.filter(timestamp__gte=datetime.fromisoformat(start).replace(tzinfo=dt_timezone.utc))
+                qs = qs.filter(timestamp__gte=moment(start))
             except ValueError:
                 pass
         if end:
             try:
-                qs = qs.filter(timestamp__lte=datetime.fromisoformat(end).replace(tzinfo=dt_timezone.utc))
+                qs = qs.filter(timestamp__lte=moment(end))
             except ValueError:
                 pass
 

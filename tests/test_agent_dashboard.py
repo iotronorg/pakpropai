@@ -73,8 +73,11 @@ class ComputeLeaderboardTests(TestCase):
         _, self.org = make_developer()
         _, self.agent_a = make_agent(org=self.org)
         _, self.agent_b = make_agent(org=self.org)
-        # agent_a: 1 closed out of 2 (50%)
-        make_lead(make_client(), org=self.org, assigned_agent=self.agent_a, routing_state='closed')
+        # agent_a: 1 won out of 3 (33.3%); the lost one doesn't count (UX-AUD-082)
+        from apps.leads import pipeline as PL
+        kinds = {st.kind: st for st in PL.stages(self.org)}
+        make_lead(make_client(), org=self.org, assigned_agent=self.agent_a, routing_state='closed', stage=kinds['won'])
+        make_lead(make_client(), org=self.org, assigned_agent=self.agent_a, routing_state='closed', stage=kinds['lost'])
         make_lead(make_client(), org=self.org, assigned_agent=self.agent_a)
         # agent_b: 0 leads (0%)
 
@@ -84,7 +87,7 @@ class ComputeLeaderboardTests(TestCase):
         qs = Agent.objects.filter(organization=self.org)
         results = compute_leaderboard(qs)
         self.assertEqual(results[0]['agent_id'], self.agent_a.id)
-        self.assertEqual(results[0]['conversion_rate'], 50.0)
+        self.assertEqual(results[0]['conversion_rate'], 33.3)
         self.assertEqual(results[1]['agent_id'], self.agent_b.id)
         self.assertEqual(results[1]['conversion_rate'], 0.0)
 
@@ -152,11 +155,18 @@ class AgentStatsViewTests(TestCase):
         self.assertEqual(r.status_code, 200)
 
     def test_conversion_rate_calculated(self):
-        make_lead(make_client(), org=self.org, assigned_agent=self.agent, routing_state='closed')
+        """Won ÷ total; a lost lead is closed but not a conversion (UX-AUD-082)."""
+        from apps.leads import pipeline as PL
+        kinds = {st.kind: st for st in PL.stages(self.org)}
+        make_lead(make_client(), org=self.org, assigned_agent=self.agent, routing_state='closed', stage=kinds['won'])
+        make_lead(make_client(), org=self.org, assigned_agent=self.agent, routing_state='closed', stage=kinds['lost'])
+        make_lead(make_client(), org=self.org, assigned_agent=self.agent)
         make_lead(make_client(), org=self.org, assigned_agent=self.agent)
         self.api.force_authenticate(user=self.dev_user)
         r = self.api.get(f'/api/v1/agents/{self.agent.id}/stats/')
-        self.assertEqual(r.data['conversion_rate'], 50.0)
+        self.assertEqual(r.data['conversion_rate'], 25.0)
+        self.assertEqual(r.data['won_leads'], 1)
+        self.assertEqual(r.data['closed_leads'], 2)
 
     def test_response_time_null_with_no_activities(self):
         self.api.force_authenticate(user=self.dev_user)
@@ -263,3 +273,4 @@ class MyStatsResponseTimeTests(TestCase):
         self.api.force_authenticate(user=self.agent.user)
         r = self.api.get('/api/v1/reports/my-stats/')
         self.assertEqual(r.data['closed_leads'], 1)
+        self.assertEqual(r.data['won_leads'], 0)   # closed, but not won (UX-AUD-082)

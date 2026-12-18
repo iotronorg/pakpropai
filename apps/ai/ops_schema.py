@@ -29,7 +29,8 @@ overview = inline_serializer('AIOpsOverview', {
     'cost': inline_serializer('AIOpsCost', {'currency': s.CharField(), 'total': s.FloatField()}, many=True),
     'active_kill_switches': inline_serializer('AIOpsKillSwitch', {
         'id': s.UUIDField(), 'scope': s.CharField(), 'market_id': s.CharField(allow_null=True),
-        'organization_id': s.UUIDField(allow_null=True), 'reason': s.CharField(), 'created_at': s.DateTimeField(),
+        'organization_id': s.UUIDField(allow_null=True), 'organization_name': s.CharField(allow_null=True),
+        'reason': s.CharField(), 'created_at': s.DateTimeField(),
     }, many=True),
 })
 
@@ -90,6 +91,7 @@ class AIOpsTraceSerializer(s.Serializer):
     id = s.UUIDField()
     created_at = s.DateTimeField()
     organization_id = s.UUIDField(allow_null=True)
+    organization_name = s.CharField(allow_null=True)
     conversation_ref = s.CharField()
     interactive = s.BooleanField()
     route = s.CharField()
@@ -119,3 +121,5 @@ class AIOpsTraceSerializer(s.Serializer):
 trace = AIOpsTraceSerializer
 traces = inline_serializer('AIOpsTraceList', {**_PERIOD, 'count': s.IntegerField(),
                                               'results': AIOpsTraceSerializer(many=True)})
+
+organization_lookup = inline_serializer('AIOpsOrganization', {'id': s.UUIDField(), 'name': s.CharField()}, many=True)

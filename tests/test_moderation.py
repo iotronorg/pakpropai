@@ -492,6 +492,28 @@ class MarketModeratorTest(Base):
         self.assertEqual(c.get(f'{MOD}threads/').status_code, 403)      # threads stay global
         self.assertEqual(len(client(self.mod).get(f'{MOD}items/').data['results']), 1)   # the AE one remains
 
+    def test_overdue_reaches_the_market_moderator(self):
+        """UX-AUD-071: their markets only, once, and a platform moderator isn't told twice."""
+        from apps.moderation.models import MarketModerator
+        MarketModerator.objects.create(user=self.mod, market_id='PK')
+        self.waiting(title='One')
+        self.waiting(title='Two')
+        ae = self.waiting(country='AE', city='Dubai', location='Marina', currency='AED')
+        Property.objects.filter(pk=ae.pk).update(market_id='AE')
+        ModerationItem.objects.update(due_at=timezone.now() - timedelta(hours=1))
+        self.assertEqual((M.notify_overdue(), M.notify_overdue()), (3, 0))
+        sent = {u.pk: list(Notification.objects.filter(user=u, event='moderation.overdue')
+                           .values_list('message', 'path')) for u in (self.local, self.mod)}
+        self.assertEqual(sent, {self.local.pk: [('Past the review deadline: 2.', '/moderation')],
+                                self.mod.pk: [('Past the review deadline: 3.', '/moderation')]})
+
+    def test_no_market_item_no_message(self):
+        ae = self.waiting(country='AE', city='Dubai', location='Marina', currency='AED')
+        Property.objects.filter(pk=ae.pk).update(market_id='AE')
+        ModerationItem.objects.update(due_at=timezone.now() - timedelta(hours=1))
+        M.notify_overdue()
+        self.assertFalse(Notification.objects.filter(user=self.local, event='moderation.overdue').exists())
+
     def test_no_assignment_no_queue(self):
         self.assertFalse(M.is_moderator(self.other))
         self.assertEqual(client(self.other).get(f'{MOD}items/').status_code, 403)

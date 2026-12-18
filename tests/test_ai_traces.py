@@ -202,6 +202,49 @@ class CostReportTest(TestCase):
             self.assertEqual(self.get(self.dev, **bad).status_code, 400, bad)
 
 
+class LocalDayTest(TestCase):
+    """UX-AUD-086: an organization's AI usage is counted by its local days; across every organization, UTC."""
+
+    def setUp(self):
+        from datetime import datetime, timezone as dt_tz
+        from apps.markets.services import org_timezone
+        self.dev, self.org = make_developer()
+        self.tz = org_timezone(self.org)
+        # Late evening UTC on the 17th, already the 18th where the organization is (any zone east of UTC).
+        self.at = datetime(2026, 12, 17, 22, 30, tzinfo=dt_tz.utc)
+        self.local_day = self.at.astimezone(self.tz).date()
+        assert self.local_day == date(2026, 12, 18), f'needs a zone east of UTC, got {self.tz}'
+        AITrace.objects.filter(pk=AITrace.objects.create(organization=self.org, conversation_ref='a', llm_calls=1).pk) \
+            .update(created_at=self.at)
+        rec = TokenUsageRecord.objects.create(org=self.org, tokens_in=7, tokens_out=0, model='m')
+        TokenUsageRecord.objects.filter(pk=rec.pk).update(timestamp=self.at)
+
+    def api(self, user):
+        c = APIClient()
+        c.force_authenticate(user)
+        return c
+
+    def test_cost_report_by_local_day(self):
+        day = str(self.local_day)
+        d = self.api(self.dev).get(reverse('ai-costs'), {'start': day, 'end': day}).json()
+        self.assertEqual(d['timezone'], self.tz.key)
+        self.assertEqual((d['turns'], [r['date'] for r in d['by_day']]), (1, [day]))
+        # Across every organization the days stay UTC.
+        admin = self.api(make_user(role='admin'))
+        self.assertEqual(admin.get(reverse('ai-costs'), {'start': '2026-12-17', 'end': '2026-12-17'}).json()['by_day'][0]['date'],
+                         '2026-12-17')
+        self.assertEqual(admin.get(reverse('ai-costs'), {'start': '2026-12-17', 'end': '2026-12-17'}).json()['timezone'], 'UTC')
+
+    def test_token_usage_reads_local_time(self):
+        day = str(self.local_day)
+        d = self.api(self.dev).get(reverse('ai-token-usage'), {'start': f'{day}T00:00:00', 'end': f'{day}T23:59:59'}).json()
+        self.assertEqual(d['total_tokens_in'], 7)
+        # An explicit offset is respected.
+        d = self.api(self.dev).get(reverse('ai-token-usage'), {'start': '2026-12-17T00:00:00+00:00',
+                                                                'end': '2026-12-17T23:59:59+00:00'}).json()
+        self.assertEqual(d['total_tokens_in'], 7)
+
+
 class TokenUsageViewTest(TestCase):
     """Regression: both views crashed for org admins (import of a class that does not exist)."""
 

@@ -54,7 +54,9 @@ stats = extend_schema(
                 '(null: every organization, for platform admins or an agent with no active organization).',
     responses={200: inline_serializer('AgentStats', {
         'agent_id': s.IntegerField(), 'organization_id': s.UUIDField(allow_null=True), 'name': s.CharField(), 'availability_status': s.CharField(),
-        'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(), 'conversion_rate': s.FloatField(),
+        'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(help_text='Closed either way: won or lost'),
+        'won_leads': s.IntegerField(help_text='In a pipeline stage of kind won'),
+        'conversion_rate': s.FloatField(help_text='won_leads ÷ total_leads × 100; lost leads never count'),
         'closed_deals': s.IntegerField(), 'avg_response_time_hours': s.FloatField(allow_null=True),
         'rating': s.FloatField(), 'is_verified': s.BooleanField(), 'by_status': counts(), 'by_source': counts(),
         'trend': inline_serializer('AgentStatsPeriod', {'period': s.CharField(), 'count': s.IntegerField()},

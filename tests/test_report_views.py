@@ -85,6 +85,19 @@ class ReportShapeTest(_Base):
         self.assertIn('count', resp.data)
         self.assertIn('results', resp.data)
 
+    def test_agent_report_counts_won_not_lost(self):
+        """UX-AUD-082 (owner 2026-12-18): won_leads counts won stages only; a lost lead is not a success."""
+        from apps.leads import pipeline as PL
+        kinds = {st.kind: st for st in PL.stages(self.org_a)}
+        agent = self.agent_user.agent_profile
+        agent.is_active = True                       # the report lists active agents only
+        agent.save(update_fields=['is_active'])
+        for kind in ('won', 'lost', 'lost'):
+            make_lead(make_user(role='client'), org=self.org_a, assigned_agent=agent, routing_state='closed', stage=kinds[kind])
+        rows = {r["id"]: r for r in self._auth(self.dev_a).get(AGENT_URL).data["results"]}
+        self.assertEqual(rows[agent.id]['won_leads'], 1)
+        self.assertEqual(rows[agent.id]['total_leads'], 3)
+
     def test_property_report_shape(self):
         resp = self._auth(self.dev_a).get(PROP_URL)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)

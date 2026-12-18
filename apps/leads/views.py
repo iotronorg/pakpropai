@@ -558,34 +558,19 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     @staticmethod
     def _notify_appointment(appt, new_status):
         try:
+            from apps.notifications import copy
             from apps.notifications.services import notify_user
-            prop_title = appt.property.title if appt.property else "Property visit"
-            from apps.viewings.services import local_text, zone
-            scheduled  = local_text(appt.scheduled_at, zone(appt))
-            if new_status == 'confirmed':
-                notify_user(
-                    appt.lead.user,
-                    title="Appointment Confirmed",
-                    message=f"✅ Your appointment for {prop_title} on {scheduled} has been confirmed.",
-                    event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
-                    event='viewing.changed', entity=('appointment', appt.pk),
-                )
-            elif new_status == 'cancelled':
-                notify_user(
-                    appt.lead.user,
-                    title="Appointment Cancelled",
-                    message=f"❌ Your appointment for {prop_title} on {scheduled} has been cancelled.",
-                    event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
-                    event='viewing.changed', entity=('appointment', appt.pk),
-                )
-            elif new_status == 'rescheduled':
-                notify_user(
-                    appt.lead.user,
-                    title="Appointment Rescheduled",
-                    message=f"🔄 Your appointment for {prop_title} has been rescheduled to {scheduled}.",
-                    event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
-                    event='viewing.changed', entity=('appointment', appt.pk),
-                )
+            from apps.viewings.services import zone
+            if new_status not in ('confirmed', 'cancelled', 'rescheduled'):
+                return
+            person = appt.lead.user
+            title, message = copy.text(
+                person, f'viewing.{new_status}',
+                what=appt.property.title if appt.property else copy.text(person, 'viewing.unnamed'),
+                when=copy.when(person, appt.scheduled_at, zone(appt)))
+            notify_user(person, title=title, message=message,
+                        event_type='appointment_reminders', send_email=True, path=f'/viewings/{appt.pk}',
+                        event='viewing.changed', entity=('appointment', appt.pk))
         except Exception:
             pass
 

@@ -65,7 +65,8 @@ mine = extend_schema(
 my_stats = extend_schema(parameters=[PERIOD], responses={200: inline_serializer('AgentPersonalStats', {
     'organization_id': s.UUIDField(allow_null=True, help_text='FBG-135: with X-Organization-ID, leads and listings '
                                    'count only that organization; null: every organization'),
-    'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(), 'hot_leads': s.IntegerField(),
+    'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(help_text='Closed either way: won or lost'),
+    'won_leads': s.IntegerField(help_text='In a pipeline stage of kind won'), 'hot_leads': s.IntegerField(),
     'avg_score': s.FloatField(), 'by_status': counts(), 'by_source': counts(), 'total_listings': s.IntegerField(),
     'closed_deals': s.IntegerField(help_text='Agent profile, every organization'),
     'rating': s.FloatField(help_text='Agent profile, every organization'), 'is_verified': s.BooleanField(),
@@ -78,6 +79,7 @@ agents = extend_schema(responses=inline_serializer('AgentReport', {
     'count': s.IntegerField(), 'results': inline_serializer('AgentReportRow', {
         'id': s.IntegerField(), 'name': s.CharField(), 'phone': s.CharField(), 'is_verified': s.BooleanField(),
         'total_leads': s.IntegerField(), 'closed_leads': s.IntegerField(help_text='Leads qualified by the assistant'),
+        'won_leads': s.IntegerField(help_text='Leads in a won stage; conversion is won ÷ total (never lost)'),
         'closed_deals': s.IntegerField(), 'rating': s.FloatField(), 'primary_city': s.CharField(allow_blank=True)},
         many=True)}))
 properties = extend_schema(parameters=[PERIOD], responses=inline_serializer('PropertyReport', {
@@ -196,8 +198,10 @@ def _perf_viewings(name):
 
 def _perf_leads(name):
     return inline_serializer(name, {
-        'assigned': s.IntegerField(), 'qualified': s.IntegerField(), 'closed': s.IntegerField(),
-        'conversion_pct': s.FloatField(allow_null=True)})
+        'assigned': s.IntegerField(), 'qualified': s.IntegerField(),
+        'closed': s.IntegerField(help_text='Closed either way: won or lost'),
+        'won': s.IntegerField(help_text='In a pipeline stage of kind won'),
+        'conversion_pct': s.FloatField(allow_null=True, help_text='won ÷ assigned; lost leads never count')})
 
 
 agent_performance = inline_serializer('AgentPerformanceReport', {
@@ -217,7 +221,7 @@ agent_performance = inline_serializer('AgentPerformanceReport', {
         'period': s.DateField(help_text='First local day of the bucket (weeks start Monday); the first and '
                                         'last buckets may be cut by `from`/`to`'),
         **{n: s.IntegerField() for n in ('enquiries', 'viewings_scheduled', 'viewings_completed',
-                                         'leads_assigned', 'leads_closed')}},
+                                         'leads_assigned', 'leads_closed', 'leads_won')}},
         many=True, required=False, help_text='With `interval`: every bucket of the period, zeros included'),
 })
 

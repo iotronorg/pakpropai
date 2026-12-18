@@ -231,14 +231,17 @@ def similar(item: ModerationItem, user) -> list[dict]:
 
 
 def _tell_lister(p: Property, item: ModerationItem) -> None:
+    from apps.notifications import copy
     from apps.notifications.services import notify_user
     person = lister(p)
     if person is None:
         return
-    what = {I.APPROVED: 'is now public.', I.REJECTED: 'was returned to you. Please correct it and submit it again.',
-            I.SUSPENDED: 'was taken down. You can appeal once.', I.DISMISSED: 'stays as it is.'}[item.status]
-    why = f' Reason: {item.get_reason_code_display()}.' if item.reason_code else ''
-    notify_user(person, title='Listing review', message=f'Your listing {p.ref_no} {what}{why} {item.note}'.strip(),
+    name = f'“{p.title}” ({p.ref_no})' if p.title else p.ref_no
+    title, message = copy.text(person, f'listing.{item.status}', what=name)
+    if item.reason_code:
+        reason = copy.label(person, copy.REASONS, item.reason_code, item.get_reason_code_display())
+        message += ' ' + copy.text(person, 'listing.reason', reason=reason)
+    notify_user(person, title=title, message=f'{message} {item.note}'.strip(),
                 send_email=True, path=f'/listings/{p.pk}', event='listing.moderated', entity=('listing', p.pk),
                 organization=getattr(p, 'organization', None))
 
@@ -309,22 +312,47 @@ def appeal(user, p: Property, text: str) -> ModerationItem:
 
 
 def notify_overdue() -> int:
-    """Tell moderators once about items past their deadline."""
+    """
+    Tell moderators once about items past their deadline: platform moderators about all of them (with
+    thread reports), market moderators about listings in their markets (UX-AUD-071, owner 2026-12-18).
+    """
+    from collections import Counter, defaultdict
+
     from django.contrib.auth import get_user_model
 
-    from apps.notifications.services import notify_user
-    now = timezone.now()
-    ids = list(ModerationItem.objects.filter(status=I.OPEN, due_at__lt=now, overdue_notified_at__isnull=True)
-               .values_list('pk', flat=True)[:500])
-    n = ModerationItem.objects.filter(pk__in=ids, overdue_notified_at__isnull=True).update(overdue_notified_at=now)
     from apps.enquiries.models import ThreadReport
-    n += ThreadReport.objects.filter(status=ThreadReport.Status.OPEN, due_at__lt=now,
-                                     overdue_notified_at__isnull=True).update(overdue_notified_at=now)
+    from apps.notifications import copy
+    from apps.notifications.services import notify_user
+
+    from .models import MarketModerator
+    now = timezone.now()
+    with transaction.atomic():              # two runs at once never announce the same item
+        rows = list(ModerationItem.objects.select_for_update(of=('self',), skip_locked=True)
+                    .filter(status=I.OPEN, due_at__lt=now, overdue_notified_at__isnull=True)
+                    .values_list('pk', 'listing__market_id')[:500])
+        ModerationItem.objects.filter(pk__in=[pk for pk, _ in rows]).update(overdue_notified_at=now)
+    n = len(rows) + ThreadReport.objects.filter(status=ThreadReport.Status.OPEN, due_at__lt=now,
+                                                overdue_notified_at__isnull=True).update(overdue_notified_at=now)
+
+    def tell(person, count):
+        title, message = copy.text(person, 'moderation.overdue', n=count)
+        notify_user(person, title=title, message=message, send_whatsapp=False, send_email=True,
+                    path='/moderation', event='moderation.overdue')
+
     if n:
         for person in get_user_model().objects.filter(role='admin', is_active=True,
                                                       platform_role__in=MODERATOR_ROLES).order_by('pk')[:10]:
-            notify_user(person, title='Moderation overdue', message=f'{n} item(s) passed the review deadline.',
-                        send_whatsapp=False, send_email=True, path='/moderation')
+            tell(person, n)
+    per_market = Counter(market for _, market in rows if market)
+    if per_market:
+        people, counts = {}, defaultdict(int)
+        for m in (MarketModerator.objects.filter(market_id__in=per_market, user__is_active=True)
+                  .select_related('user')):
+            if not is_global_moderator(m.user):             # told above, about every market
+                people[m.user_id] = m.user
+                counts[m.user_id] += per_market[m.market_id]
+        for pk, person in people.items():
+            tell(person, counts[pk])
     return n
 
 

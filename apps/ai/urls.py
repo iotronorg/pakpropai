@@ -22,6 +22,7 @@ urlpatterns = [
     path('ops/tools/', O.ToolListView.as_view(), name='ai-ops-tools'),
     path('ops/evals/', O.EvalRunListView.as_view(), name='ai-ops-evals'),
     path('ops/evals/<uuid:pk>/', O.EvalRunDetailView.as_view(), name='ai-ops-eval'),
+    path('ops/organizations/', O.OrganizationLookupView.as_view(), name='ai-ops-organizations'),
     path('ops/traces/', O.TraceListView.as_view(), name='ai-ops-traces'),
     path('ops/traces/<uuid:pk>/', O.TraceDetailView.as_view(), name='ai-ops-trace'),
 ]

@@ -18,11 +18,14 @@ class KillSwitchSerializer(serializers.ModelSerializer):
     market = serializers.PrimaryKeyRelatedField(queryset=Market.objects.all(), required=False, allow_null=True)
     organization = serializers.PrimaryKeyRelatedField(queryset=Organization.objects.all(), required=False,
                                                       allow_null=True)
+    # UX-AUD-073: people recognise the name, not the id, before they stop or restart the assistant.
+    organization_name = serializers.CharField(source='organization.name', read_only=True, allow_null=True,
+                                              default=None)
 
     class Meta:
         model = AIKillSwitch
-        fields = ['id', 'scope', 'market', 'organization', 'reason', 'created_by', 'created_at',
-                  'released_by', 'released_at']
+        fields = ['id', 'scope', 'market', 'organization', 'organization_name', 'reason', 'created_by',
+                  'created_at', 'released_by', 'released_at']
         read_only_fields = ['id', 'created_by', 'created_at', 'released_by', 'released_at']
         # DRF >= 3.16 turns the partial unique constraints into validators that make `market` and
         # `organization` required. One active stop per target is enforced by kill_switch.stop (409).
@@ -47,7 +50,7 @@ class KillSwitchListView(ListCreateAPIView):
     serializer_class = KillSwitchSerializer
 
     def get_queryset(self):
-        qs = AIKillSwitch.objects.all()
+        qs = AIKillSwitch.objects.select_related('organization')
         if getattr(self, 'swagger_fake_view', False):
             return qs.none()
         if choice_param(self.request.query_params, 'active', ('true', 'false'), 'true') == 'false':

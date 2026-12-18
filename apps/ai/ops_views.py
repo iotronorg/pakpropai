@@ -199,7 +199,8 @@ class TraceListView(_OpsView):
                'conversation': 'conversation_ref'}
 
     @extend_schema(operation_id='ai_ops_traces_list', parameters=_PERIOD + [OpenApiParameter(n, str) for n in FILTERS]
-                   + [OpenApiParameter('fallback', bool), OpenApiParameter('limit', int),
+                   + [OpenApiParameter('fallback', bool), OpenApiParameter('failed', bool),
+                      OpenApiParameter('limit', int),
                       OpenApiParameter('offset', int)],
                    responses={200: SCHEMA.traces},
                    description='Turns, newest first; no message text, no person')
@@ -220,16 +221,47 @@ class TraceListView(_OpsView):
                 qs = qs.filter(**{column: value[:80] if isinstance(value, str) else value})
         if q.get('fallback') in ('true', '1'):
             qs = qs.filter(fallback_used=True)
+        if q.get('failed') in ('true', '1'):                # what the overview counts as failed (UX-AUD-074)
+            qs = qs.exclude(error='')
         limit, offset = limit_offset(q, default=50, maximum=200)
         return Response({'from': first, 'to': last, 'count': qs.count(),
-                         'results': [ops.trace(t) for t in qs.order_by('-created_at')[offset:offset + limit]]})
+                         'results': [ops.trace(t) for t in qs.select_related('organization')
+                                     .order_by('-created_at')[offset:offset + limit]]})
 
 
 class TraceDetailView(_OpsView):
     @extend_schema(responses={200: SCHEMA.trace})
     def get(self, request, pk):
         from .models import AITrace
-        t = AITrace.objects.filter(pk=pk).first()
+        t = AITrace.objects.select_related('organization').filter(pk=pk).first()
         if t is None:
             raise exceptions.NotFound('Trace not found.')
         return Response(ops.trace(t))
+
+
+class OrganizationLookupView(_OpsView):
+    """UX-AUD-076 (owner 2026-12-18): AI admins pick an organization by name for kill switches and costs.
+    Name and id only, nothing else about it; at most 20, matched on the name. ``id`` names one organization
+    (a link that carries only its id)."""
+    LIMIT = 20
+
+    @extend_schema(operation_id='ai_ops_organizations_list',
+                   parameters=[OpenApiParameter('q', str, description='Part of the name (2+ characters)'),
+                               OpenApiParameter('id', str, description='One organization by id')],
+                   responses={200: SCHEMA.organization_lookup},
+                   description='Organizations by name: id and name only')
+    def get(self, request):
+        import uuid
+
+        from apps.organizations.models import Organization
+        if one := request.query_params.get('id'):
+            try:
+                rows = Organization.objects.filter(pk=uuid.UUID(one)).values('id', 'name')[:1]
+            except ValueError:
+                return Response([])
+            return Response([{'id': str(r['id']), 'name': r['name']} for r in rows])
+        q = (request.query_params.get('q') or '').strip()[:80]
+        if len(q) < 2:
+            return Response([])
+        rows = Organization.objects.filter(name__icontains=q).order_by('name').values('id', 'name')[:self.LIMIT]
+        return Response([{'id': str(r['id']), 'name': r['name']} for r in rows])

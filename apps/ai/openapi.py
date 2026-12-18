@@ -16,7 +16,8 @@ token_budget = extend_schema(parameters=[ORG], responses={200: inline_serializer
     400: ERROR, 404: ERROR},
     description='The organization\'s sliding-window token budget; `org` is required for platform admins.')
 token_usage = extend_schema(
-    parameters=[ORG, OpenApiParameter('start', OpenApiTypes.DATETIME), OpenApiParameter('end', OpenApiTypes.DATETIME),
+    parameters=[ORG, OpenApiParameter('start', OpenApiTypes.DATETIME, description="Without an offset: the organization's local time (UTC across every organization)"),
+                OpenApiParameter('end', OpenApiTypes.DATETIME, description='Inclusive; read like start'),
                 OpenApiParameter('intent', str), OpenApiParameter('model', str)],
     responses={200: inline_serializer('TokenUsageStats', {
         'total_tokens_in': s.IntegerField(), 'total_tokens_out': s.IntegerField(), 'total_calls': s.IntegerField(),

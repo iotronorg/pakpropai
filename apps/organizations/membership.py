@@ -445,15 +445,18 @@ def _invite_snapshot(inv) -> dict:
 
 def _notify_invitee(invite) -> None:
     """WhatsApp notice through the outbox, in the caller's transaction (one per invite)."""
+    from django.conf import settings
+
     from apps.markets.services import format_local
     from apps.notifications.delivery import enqueue_whatsapp_text
-    org = invite.organization
-    role = invite.get_role_display()
-    expires = format_local(invite.expires_at, org, '%d %b %Y')
+    from apps.notifications import copy
+    org, person = invite.organization, invite.invitee
+    role = copy.label(person, copy.ROLES, invite.role, invite.get_role_display())
+    expires = format_local(invite.expires_at, org, '%d/%m/%Y' if copy.language(person) != 'en' else '%d %b %Y')
     enqueue_whatsapp_text(
         invite.invitee.phone,
-        f"{org.name} has invited you to join their team as {role}. "
-        f"Open the app to accept or decline. The invitation expires on {expires}.",
+        copy.text(person, 'team.invite', org=org.name, role=role, expires=expires,
+                  link=f"{settings.FRONTEND_URL.rstrip('/')}/account/invites"),
         key=f'org_invite:{invite.pk}', organization=org,
     )
 

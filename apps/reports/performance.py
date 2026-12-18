@@ -8,7 +8,9 @@ Per agent of one organization, over a period of local days:
   organization's side (the agent may be covered by a colleague);
 * viewings: the agent's visits scheduled in the period, by outcome, and the
   visitors' feedback;
-* leads: the organization's leads assigned to the agent, created in the period.
+* leads: the organization's leads assigned to the agent, created in the period. ``won`` = in a pipeline
+  stage of kind won; ``closed`` = closed either way (won or lost). Conversion is won ÷ assigned: a lost
+  lead never counts as a conversion (owner decision 2026-12-18, UX-AUD-082).
 
 Times are wall-clock (no business hours). Attribution is the lead's current
 agent. No contact details are returned.
@@ -138,12 +140,13 @@ def _viewing_stats(row: dict | None) -> dict:
 
 
 def _leads(org, p: Period, agent_ids) -> dict:
-    from apps.leads.models import Lead
+    from apps.leads.models import Lead, PipelineStage
     rows = Lead.objects.filter(organization=org, assigned_agent_id__in=agent_ids,
                                created_at__gte=p.start, created_at__lt=p.end).values('assigned_agent_id').annotate(
         assigned=Count('pk'),
         qualified=Count('pk', filter=Q(status=Lead.Status.QUALIFIED)),
-        closed=Count('pk', filter=Q(routing_state=Lead.RoutingState.CLOSED)))
+        closed=Count('pk', filter=Q(routing_state=Lead.RoutingState.CLOSED)),
+        won=Count('pk', filter=Q(stage__kind=PipelineStage.Kind.WON)))
     return {r.pop('assigned_agent_id'): r for r in rows}
 
 
@@ -151,7 +154,7 @@ def _lead_stats(row: dict | None) -> dict:
     row = row or {}
     assigned = row.get('assigned', 0)
     return {'assigned': assigned, 'qualified': row.get('qualified', 0), 'closed': row.get('closed', 0),
-            'conversion_pct': _pct(row.get('closed', 0), assigned)}
+            'won': row.get('won', 0), 'conversion_pct': _pct(row.get('won', 0), assigned)}
 
 
 def report(org, p: Period, agents=None) -> dict:
@@ -169,7 +172,7 @@ def report(org, p: Period, agents=None) -> dict:
     count = sum(n for _, n in ratings)
     sums.update(feedback_count=count,
                 feedback_avg=round(sum(a * n for a, n in ratings) / count, 2) if count else None)
-    lead_sums = {k: sum(v.get(k, 0) for v in leads.values()) for k in ('assigned', 'qualified', 'closed')}
+    lead_sums = {k: sum(v.get(k, 0) for v in leads.values()) for k in ('assigned', 'qualified', 'closed', 'won')}
     return {
         'organization': str(org.pk), 'from': p.first.isoformat(), 'to': p.last.isoformat(), 'timezone': p.tz.key,
         'agents': rows,
@@ -206,16 +209,16 @@ def _buckets(p: Period, interval: str) -> list[date]:
 
 def series(org, p: Period, agents, interval: str) -> list[dict]:
     """Per bucket (local days of the organization) for the agents shown: enquiries received, viewings
-    scheduled and completed, leads assigned and closed. Every bucket of the period, zeros included;
+    scheduled and completed, leads assigned, closed (won or lost) and won. Every bucket of the period, zeros included;
     the first and last buckets may be partial (they start at ``from`` and end at ``to``)."""
     from django.db.models.functions import TruncDay, TruncMonth, TruncWeek
 
     from apps.enquiries.models import Enquiry
-    from apps.leads.models import Appointment, Lead
+    from apps.leads.models import Appointment, Lead, PipelineStage
     trunc = {'day': TruncDay, 'week': TruncWeek, 'month': TruncMonth}[interval]
     ids = [a.pk for a in agents]
     rows = {b: {'enquiries': 0, 'viewings_scheduled': 0, 'viewings_completed': 0,
-                'leads_assigned': 0, 'leads_closed': 0} for b in _buckets(p, interval)}
+                'leads_assigned': 0, 'leads_closed': 0, 'leads_won': 0} for b in _buckets(p, interval)}
 
     def add(qs, field, **counts):
         for r in qs.annotate(b=trunc(field, tzinfo=p.tz)).values('b').annotate(**counts):
@@ -232,5 +235,6 @@ def series(org, p: Period, agents, interval: str) -> list[dict]:
         viewings_completed=Count('pk', filter=Q(status=Appointment.Status.COMPLETED)))
     add(Lead.objects.filter(organization=org, assigned_agent_id__in=ids,
                             created_at__gte=p.start, created_at__lt=p.end), 'created_at',
-        leads_assigned=Count('pk'), leads_closed=Count('pk', filter=Q(routing_state=Lead.RoutingState.CLOSED)))
+        leads_assigned=Count('pk'), leads_closed=Count('pk', filter=Q(routing_state=Lead.RoutingState.CLOSED)),
+        leads_won=Count('pk', filter=Q(stage__kind=PipelineStage.Kind.WON)))
     return [{'period': b.isoformat(), **v} for b, v in rows.items()]

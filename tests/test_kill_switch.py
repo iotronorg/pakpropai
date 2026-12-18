@@ -235,6 +235,7 @@ class ApiTest(Base):
                      format='json')
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(r.data['created_by'], admin.pk)
+        self.assertEqual(r.data['organization_name'], self.org.name)
         self.assertEqual(api.post(self.URL, {'scope': 'organization', 'organization': str(self.org.pk),
                                              'reason': 'again'}, format='json').status_code, 409)
         self.assertEqual(len(api.get(self.URL).data['results']), 1)

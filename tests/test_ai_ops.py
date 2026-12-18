@@ -78,6 +78,8 @@ class ReadTest(TestCase):
         self.assertEqual((d['by_route'], d['by_model']['gemini-2.5-flash']), ({'llm': 3, 'direct': 1}, 2))
         self.assertEqual(d['latency_ms'], {'p50': 300, 'p95': 5000, 'max': 5000})
         self.assertEqual(d['errors'], {'': 3, 'timeout': 1})
+        self.assertEqual(d['active_kill_switches'][0]['organization_name'], 'Prime')
+        self.assertEqual(self.c.get(BASE + 'traces/', {'failed': 'true'}).data['count'], d['failed_turns'])
         self.assertEqual(str(d['cost'][0]['total']), '0.00200000')
         self.assertEqual([k['reason'] for k in d['active_kill_switches']], ['abuse'])
         self.assertEqual(self.c.get(BASE + 'overview/', {'from': '2026-01-01', 'to': '2026-12-31'}).status_code, 400)
@@ -147,6 +149,7 @@ class ReadTest(TestCase):
         self.assertEqual(self.c.get(BASE + 'traces/', {'organization': 'x'}).status_code, 400)
         one = self.c.get(f'{BASE}traces/{t.pk}/').data
         self.assertEqual((one['conversation_ref'], one['organization_id']), ('abc', str(org.pk)))
+        self.assertEqual(one['organization_name'], 'Prime')
         self.assertNotIn('user', one)
         self.assertNotIn('user_id', one)
         self.assertNotIn(user.phone, str(r.data))
@@ -200,3 +203,34 @@ class WriteTest(TestCase):
         self.assertEqual(self.c.post(BASE + 'evals/', {'suites': 'safety'}, format='json').status_code, 400)
         self.assertEqual(self.c.post(BASE + 'evals/', {'live': True}, format='json').status_code, 400)
         self.assertFalse(AIEvalRun.objects.exists())
+
+
+@override_settings(CACHES=LOCMEM)
+class OrganizationLookupTest(TestCase):
+    """UX-AUD-076 (owner 2026-12-18): AI admins find an organization by name; id and name only."""
+    URL = '/api/v1/ai/ops/organizations/'
+
+    def setUp(self):
+        cache.clear()
+        self.prime = make_org(name='Prime Estates')
+        make_org(name='Crescent Homes')
+
+    def test_ai_admin_finds_by_part_of_the_name(self):
+        r = api(admin('ai_admin')).get(self.URL, {'q': 'prime'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data, [{'id': str(self.prime.pk), 'name': 'Prime Estates'}])
+
+    def test_one_by_id(self):
+        self.assertEqual(api(admin('ai_admin')).get(self.URL, {'id': str(self.prime.pk)}).data,
+                         [{'id': str(self.prime.pk), 'name': 'Prime Estates'}])
+        self.assertEqual(api(admin('ai_admin')).get(self.URL, {'id': 'nope'}).data, [])
+
+    def test_short_query_returns_nothing(self):
+        self.assertEqual(api(admin('ai_admin')).get(self.URL, {'q': 'p'}).data, [])
+        self.assertEqual(api(admin('ai_admin')).get(self.URL).data, [])
+
+    def test_others_are_refused(self):
+        owner, _ = make_developer(org=make_org(name='Other'))
+        for user in (make_user(role='client'), owner, admin('compliance_admin'), admin('support_admin')):
+            with self.subTest(user=user.platform_role or user.role):
+                self.assertEqual(api(user).get(self.URL, {'q': 'prime'}).status_code, 403)

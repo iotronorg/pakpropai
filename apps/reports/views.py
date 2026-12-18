@@ -245,6 +245,8 @@ class AgentPersonalReportView(APIView):
             'organization_id':         str(scoped_org.pk) if scoped_org else None,
             'total_leads':             len(lead_ids),
             'closed_leads':            leads.filter(routing_state=Lead.RoutingState.CLOSED).count(),
+            # UX-AUD-082: what counts as a success is a won lead, not any closed one.
+            'won_leads':               leads.filter(stage__kind='won').count(),
             'hot_leads':               leads.filter(score__gte=70).count(),
             'avg_score':               round(avg_score, 1),
             'by_status':               status_counts,
@@ -329,6 +331,8 @@ class AgentReportView(APIView):
                 filter=Q(assigned_leads__status='qualified'),
                 distinct=True,
             ),
+            # UX-AUD-082: success is a won lead (pipeline stage of kind won), never a lost one.
+            won_count=Count('assigned_leads', filter=Q(assigned_leads__stage__kind='won'), distinct=True),
         )
 
         data = [{
@@ -338,6 +342,7 @@ class AgentReportView(APIView):
             'is_verified':  a.is_verified,
             'total_leads':  a.lead_count,
             'closed_leads': a.qualified_count,
+            'won_leads':    a.won_count,
             'closed_deals': a.closed_deals,
             'rating':       float(a.rating),
             'primary_city': a.primary_city,

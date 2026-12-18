@@ -20,7 +20,7 @@ from datetime import timezone as dt_tz
 
 from django.conf import settings
 from django.db import connection
-from django.db.models import Count, Max, Min, Q, Sum
+from django.db.models import Count, F, Max, Min, Q, Sum
 from django.utils import timezone
 
 MAX_DAYS = 90
@@ -201,6 +201,7 @@ def trace(t) -> dict:
     row = {f: getattr(t, f) for f in TRACE_FIELDS}
     row['id'] = str(t.id)
     row['organization_id'] = str(t.organization_id) if t.organization_id else None
+    row['organization_name'] = t.organization.name if t.organization_id else None
     return row
 
 
@@ -220,7 +221,8 @@ def overview(qs) -> dict:
     cost = [{'currency': r['currency'], 'total': r['total']} for r in qs.filter(pricing='priced')
             .values('currency').annotate(total=Sum('cost')).order_by('currency')]
     active = AIKillSwitch.objects.filter(released_at__isnull=True).values('id', 'scope', 'market_id',
-                                                                         'organization_id', 'reason', 'created_at')
+                                                                         'organization_id', 'reason', 'created_at',
+                                                                         organization_name=F('organization__name'))
     return {**agg, 'by_route': by('route'), 'by_model': by('model'), 'by_prompt': by('prompt_name'),
             'grounding': by('grounding_result'), 'errors': by('error'), 'latency_ms': latency, 'cost': cost,
             'active_kill_switches': [{**k, 'id': str(k['id']),

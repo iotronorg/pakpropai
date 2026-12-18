@@ -17,6 +17,9 @@ def compute_agent_stats(agent, period=None, organization=None):
 
     total_leads  = len(lead_ids)
     closed_leads = leads_qs.filter(routing_state=Lead.RoutingState.CLOSED).count()
+    # Conversion counts won leads only, never lost ones (owner decision 2026-12-18, UX-AUD-082).
+    from apps.leads.models import PipelineStage
+    won_leads = leads_qs.filter(stage__kind=PipelineStage.Kind.WON).count()
 
     status_counts = dict(
         leads_qs.values_list('status')
@@ -36,7 +39,8 @@ def compute_agent_stats(agent, period=None, organization=None):
         'availability_status':    agent.availability_status,
         'total_leads':            total_leads,
         'closed_leads':           closed_leads,
-        'conversion_rate':        round(closed_leads / total_leads * 100, 1) if total_leads else 0.0,
+        'won_leads':              won_leads,
+        'conversion_rate':        round(won_leads / total_leads * 100, 1) if total_leads else 0.0,
         'closed_deals':           agent.closed_deals,
         'avg_response_time_hours': _compute_response_time(lead_ids),
         'rating':                 float(agent.rating),
@@ -94,7 +98,7 @@ def compute_leaderboard(agents_qs, *, organization=None, start=None, end=None):
     FBG-135: ``organization`` counts only that organization's leads; ``start``/``end`` (aware datetimes,
     end exclusive) only leads created in that window.
     """
-    from apps.leads.models import Lead, LeadActivity
+    from apps.leads.models import Lead, LeadActivity, PipelineStage
 
     agents = list(agents_qs)  # evaluate once
     agent_ids = [a.id for a in agents]
@@ -115,8 +119,9 @@ def compute_leaderboard(agents_qs, *, organization=None, start=None, end=None):
                 .annotate(c=Count('id'))
                 .values_list('assigned_agent_id', 'c')
     )
-    closed_by_agent = dict(
-        leads_qs.filter(routing_state=Lead.RoutingState.CLOSED)
+    # Won leads only: a lead closed as lost is not a conversion (UX-AUD-082).
+    won_by_agent = dict(
+        leads_qs.filter(stage__kind=PipelineStage.Kind.WON)
                 .values('assigned_agent_id')
                 .annotate(c=Count('id'))
                 .values_list('assigned_agent_id', 'c')
@@ -152,14 +157,14 @@ def compute_leaderboard(agents_qs, *, organization=None, start=None, end=None):
     rows = []
     for agent in agents:  # use already-evaluated list
         total  = total_by_agent.get(agent.id, 0)
-        closed = closed_by_agent.get(agent.id, 0)
+        won    = won_by_agent.get(agent.id, 0)
         ag     = gaps_by_agent.get(agent.id, [])
         rows.append({
             'agent_id':               agent.id,
         'organization_id':        str(organization.pk) if organization is not None else None,
             'name':                   agent.name,
             'total_leads':            total,
-            'conversion_rate':        round(closed / total * 100, 1) if total else 0.0,
+            'conversion_rate':        round(won / total * 100, 1) if total else 0.0,
             'avg_response_time_hours': round(sum(ag) / len(ag), 1) if ag else None,
             'closed_deals':           agent.closed_deals,
             'rating':                 float(agent.rating),
