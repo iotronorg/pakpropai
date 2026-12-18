@@ -243,6 +243,34 @@ def report(user, p: Property, category: str, text: str = '') -> UserReport:
     return rep
 
 
+def _since_suspended(p: Property):
+    return (ListingTransition.objects.filter(property=p, to_status=S.SUSPENDED)
+            .order_by('-created_at', '-id').values_list('created_at', flat=True).first())
+
+
+def takedown(p: Property) -> dict | None:
+    """
+    UX-J9: what the lister of a suspended listing is told on its page (the notification said it once):
+    the moderator's reason and note, and whether this take-down was appealed (pending) or the appeal
+    kept it down (upheld). None when the listing isn't suspended.
+    """
+    if p.status != S.SUSPENDED:
+        return None
+    since = _since_suspended(p)
+    items = ModerationItem.objects.filter(listing=p)
+    decided = items.filter(status=I.SUSPENDED).order_by('-decided_at').first()
+    reason_code, note = (decided.reason_code, decided.note) if decided else ('', '')
+    if decided is None and since is not None:   # taken down by staff from the console: its reason, if any
+        note = (ListingTransition.objects.filter(property=p, to_status=S.SUSPENDED)
+                .order_by('-created_at', '-id').values_list('reason', flat=True).first() or '')
+    appeals = items.exclude(appeal_text='')
+    if since is not None:
+        appeals = appeals.filter(created_at__gte=since) | appeals.filter(status=I.OPEN)
+    last = appeals.order_by('-created_at').first()
+    state = 'none' if last is None else 'pending' if last.status == I.OPEN else 'upheld'
+    return {'reason_code': reason_code, 'note': note, 'appeal': state}
+
+
 def appeal(user, p: Property, text: str) -> ModerationItem:
     """One appeal per suspension."""
     from apps.properties.lifecycle import can_manage
@@ -252,8 +280,7 @@ def appeal(user, p: Property, text: str) -> ModerationItem:
         p = Property.objects.select_for_update().get(pk=p.pk)
         if p.status != S.SUSPENDED:
             raise ModerationError('Only a suspended listing can be appealed.', 'not_suspended')
-        since = (ListingTransition.objects.filter(property=p, to_status=S.SUSPENDED)
-                 .order_by('-created_at', '-id').values_list('created_at', flat=True).first())
+        since = _since_suspended(p)
         mine = ModerationItem.objects.filter(listing=p).exclude(appeal_text='')
         if since is not None and mine.filter(created_at__gte=since).exists() or mine.filter(status=I.OPEN).exists():
             raise ModerationError('This suspension was already appealed.', 'appealed')

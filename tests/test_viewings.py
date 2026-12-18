@@ -417,6 +417,14 @@ class ReminderTest(Base):
         ViewingFeedback.objects.create(appointment=a, side='user', rating=4)
         self.assertEqual(V.request_feedback(), 0)
 
+    def test_feedback_request_after_rescheduled_visit_not_unconfirmed(self):
+        # UX-AUD-021 (owner 2026-12-17): a rescheduled time was told to the person; a never-confirmed one wasn't.
+        self.appt(hours=-5)
+        Appointment.objects.update(status='rescheduled')
+        self.assertEqual(V.request_feedback(), 1)
+        Appointment.objects.update(status='scheduled', feedback_requested_at=None)
+        self.assertEqual(V.request_feedback(), 0)
+
 
 class PrivacyTest(Base):
     def test_erasure(self):

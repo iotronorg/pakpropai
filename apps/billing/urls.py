@@ -4,7 +4,7 @@ from .views import (
     BillingUsageView, BillingPlansView,
     BillingCheckoutView,
     BillingPortalView,
-    BillingInvoiceView,
+    BillingInvoiceView, InvoiceRequestView,
     OrgPaymentSettingsView,
     StripeWebhookView,
     SafepayBillingWebhookView,
@@ -21,6 +21,8 @@ urlpatterns = [
     path('checkout/',          BillingCheckoutView.as_view(),         name='billing-checkout'),
     path('portal/',            BillingPortalView.as_view(),           name='billing-portal'),
     path('invoices/',          BillingInvoiceView.as_view(),          name='billing-invoices'),
+    path('invoice-request/',   InvoiceRequestView.as_view(),          name='billing-invoice-request'),   # UX-J11
+    path('admin/invoice-requests/', BA.InvoiceRequestListView.as_view(), name='billing-admin-invoice-requests'),
     path('payment-settings/',  OrgPaymentSettingsView.as_view(),      name='billing-payment-settings'),
     path('webhook/stripe/',    StripeWebhookView.as_view(),           name='stripe-webhook'),
     path('webhook/safepay/',   SafepayBillingWebhookView.as_view(),   name='safepay-billing-webhook'),

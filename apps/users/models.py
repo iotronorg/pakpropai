@@ -171,6 +171,9 @@ class MFADevice(models.Model):
     confirmed_at     = models.DateTimeField(null=True, blank=True)
     # Highest 30-second step accepted: a code is usable once (no replay).
     last_used_step   = models.BigIntegerField(default=0)
+    # UX-J12: moving to a new phone. ``secret`` keeps working until the new one gives its first code.
+    pending_secret   = EncryptedTextField(null=True, blank=True, help_text='Secret of a new phone waiting for its first code')
+    pending_at       = models.DateTimeField(null=True, blank=True)
     created_at       = models.DateTimeField(auto_now_add=True)
 
     class Meta:

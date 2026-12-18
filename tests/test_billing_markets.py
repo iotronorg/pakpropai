@@ -3,7 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -56,7 +56,12 @@ class RoutingTest(TestCase):
             r = c.post(reverse('billing-checkout'), {'plan': 'basic'}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual((r.data['manual'], r.data['currency'], r.data['checkout_url']), (True, 'PKR', None))
-        self.assertGreater(r.data['amount'], 0)
+        # UX-J11: the catalogue's price, or none while it is to be announced (never a placeholder)
+        self.assertIsNone(r.data['amount'])
+        with override_settings(PLAN_PRICES={'professional': {'PKR': 40000}}), \
+             patch('apps.billing.views._safe_origin', return_value='https://app.example'):
+            r = c.post(reverse('billing-checkout'), {'plan': 'professional'}, format='json')
+        self.assertEqual(r.data['amount'], 40000)
 
 
 class InvoiceTest(TestCase):

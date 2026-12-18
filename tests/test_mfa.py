@@ -110,6 +110,78 @@ class EnrolmentTest(_Base):
         self.assertNotIn(secret, raw)
 
 
+class ReplacePhoneTest(_Base):
+    """UX-J12 (owner decision 2026-12-18): move to a new phone with an app code or a recovery code."""
+
+    def setUp(self):
+        super().setUp()
+        self.user = make_user(role='client')
+        self.recovery = self._enrol(self.user)
+        self.old_secret = MFADevice.objects.get(user=self.user).secret
+        self.c = self._signed_in(ahead=-1)
+
+    def _signed_in(self, code=None, ahead=0):
+        token = self._login(self.user, APIClient()).data['mfa_token']
+        r = APIClient().post(A + 'mfa/verify/', {'mfa_token': token, 'code': code or _code(self.user, ahead)},
+                             format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        return _bearer(r)
+
+    def _start(self, code):
+        return self.c.post(A + 'mfa/totp/replace/', {'code': code}, format='json')
+
+    def _confirm(self, code):
+        return self.c.post(A + 'mfa/totp/replace/confirm/', {'code': code}, format='json')
+
+    def test_recovery_code_moves_to_the_new_phone(self):
+        other = self._signed_in(self.recovery[1])
+        r = self._start(self.recovery[0])
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual((r.data['method'], r.data['recovery_codes_remaining']), ('recovery', 8))
+        self.assertNotEqual(r.data['secret'], self.old_secret)
+        # the old phone still works until the new one is confirmed
+        self._signed_in(mfa.totp_at(self.old_secret, mfa.current_step()))
+        done = self._confirm(mfa.totp_at(r.data['secret'], mfa.current_step()))
+        self.assertEqual(done.status_code, 200, done.data)
+        self.assertEqual(len(done.data['recovery_codes']), 10)
+        device = MFADevice.objects.get(user=self.user)
+        self.assertEqual((device.secret, device.pending_secret), (r.data['secret'], None))
+        self.assertEqual(_bearer(done).get(A + 'me/').status_code, 200)
+        self.assertEqual(other.get(A + 'me/').status_code, 401)       # signed out elsewhere, at once
+        self.assertTrue(AuditLog.objects.filter(detail='MFA moved to a new authenticator by user').exists())
+        with self.assertRaises(mfa.MFAError):                         # old codes stopped
+            mfa.verify_code(self.user, self.recovery[2])
+        with self.assertRaises(mfa.MFAError):
+            mfa.verify_code(self.user, mfa.totp_at(self.old_secret, mfa.current_step() + 1))
+
+    def test_app_code_starts_it_and_a_wrong_code_does_not(self):
+        bad = self._start('000000')
+        self.assertEqual((bad.status_code, bad.data['attempts_remaining']), (400, 4))
+        self.assertEqual(self._confirm('000000').status_code, 409)    # nothing was started
+        r = self._start(_code(self.user))
+        self.assertEqual((r.status_code, r.data['method']), (200, 'totp'))
+        self.assertEqual(self._confirm(mfa.totp_at(self.old_secret, mfa.current_step())).status_code, 400)
+        self.assertEqual(MFADevice.objects.get(user=self.user).secret, self.old_secret)
+
+    def test_expires_and_needs_a_session(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        r = self._start(self.recovery[0])
+        MFADevice.objects.filter(user=self.user).update(pending_at=timezone.now() - timedelta(minutes=16))
+        self.assertEqual(self._confirm(mfa.totp_at(r.data['secret'], mfa.current_step())).status_code, 409)
+        self.assertEqual(APIClient().post(A + 'mfa/totp/replace/', {'code': self.recovery[1]}).status_code, 401)
+
+
+class EmailSignInTest(_Base):
+    def test_letter_case_is_ignored_when_one_account_fits(self):
+        user = make_user(role='client')
+        User.objects.filter(pk=user.pk).update(email='Ali@Example.com')
+        go = lambda: self.c.post(A + 'login/', {'identifier': 'ali@example.com', 'password': 'pw'}, format='json')
+        self.assertEqual(go().status_code, 200)
+        User.objects.filter(pk=make_user(role='client').pk).update(email='ALI@example.com')
+        self.assertEqual(go().status_code, 401)                       # two accounts: never guess
+
+
 class LoginSecondStepTest(_Base):
     def setUp(self):
         super().setUp()

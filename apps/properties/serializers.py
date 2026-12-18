@@ -603,7 +603,14 @@ class ListingTransitionSerializer(serializers.ModelSerializer):
     def get_actor_kind(self, obj) -> str:
         if obj.actor_id is None:
             return 'system'
-        return 'staff' if getattr(obj.actor, 'role', None) == 'admin' else 'lister'
+        if getattr(obj.actor, 'role', None) == 'admin':
+            return 'staff'
+        # UX-J9: a market moderator's decision showed as the lister's team ("Your team").
+        from apps.moderation.models import MarketModerator
+        from .lifecycle import can_manage
+        if MarketModerator.objects.filter(user_id=obj.actor_id).exists() and not can_manage(obj.actor, obj.property):
+            return 'staff'
+        return 'lister'
 
 
 class TransitionRequestSerializer(serializers.Serializer):

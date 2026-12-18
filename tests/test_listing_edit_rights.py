@@ -85,6 +85,19 @@ class OrgAdminRightsTest(TestCase):
         r = self._client(self.admin).get(f'{URL}{self.prop.pk}/transitions/')
         self.assertEqual(r.status_code, 200, r.data)
 
+    def test_listing_agent_and_org_admins_change_status(self):
+        # UX-J9: POST transitions follows can_manage like GET and edits; it was 403 for all of them.
+        agent_user = self.prop.listed_by_agent.user
+        for user, to in ((agent_user, 'published'), (self.admin, 'under_offer'), (self.dev, 'published')):
+            with self.subTest(user=user.pk, to=to):
+                r = self._client(user).post(f'{URL}{self.prop.pk}/transitions/', {'to': to}, format='json')
+                self.assertEqual(r.status_code, 200, r.data)
+                self.assertEqual(r.data['status'], to)
+        manager = make_user(role='agent')
+        OM.objects.create(user=manager, organization=self.org, role='team_manager')
+        r = self._client(manager).post(f'{URL}{self.prop.pk}/transitions/', {'to': 'sold'}, format='json')
+        self.assertEqual(r.status_code, 403)
+
     def test_other_roles_orgs_and_inactive_memberships_do_not(self):
         manager = make_user(role='agent')
         OM.objects.create(user=manager, organization=self.org, role='team_manager')

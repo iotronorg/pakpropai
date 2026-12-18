@@ -50,6 +50,7 @@ CHALLENGE_SALT = 'users.mfa.challenge.v1'
 CHALLENGE_MAX_AGE = 300
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 15 * 60
+REPLACE_SECONDS = 15 * 60          # to confirm a new phone after proving it's you (UX-J12)
 SCOPE_VERIFY = 'verify'
 SCOPE_ENROLL = 'enroll'
 
@@ -269,6 +270,54 @@ def confirm_setup(user, code: str) -> list[str]:
         type(user).objects.filter(pk=user.pk).update(mfa_enabled=True)
         user.mfa_enabled = True
         codes = new_recovery_codes(user)
+    _clear_failures(user)
+    return codes
+
+
+class ReplacementExpired(MFAError):
+    http_status = 409
+
+
+def start_replacement(user, code: str) -> dict:
+    """
+    Begin moving an enrolled user to a new phone (UX-J12, owner decision 2026-12-18). ``code`` is a current
+    authenticator code or an unused recovery code (which is spent). The old authenticator keeps working
+    until :func:`confirm_replacement`.
+    """
+    from .models import MFADevice
+    method = verify_code(user, code)
+    secret = new_secret()
+    MFADevice.objects.filter(user=user).update(pending_secret=secret, pending_at=timezone.now())
+    uri = otpauth_uri(secret, user.email or user.phone)
+    return {'secret': secret, 'otpauth_uri': uri, 'qr_png': qr_data_uri(uri), 'method': method,
+            'recovery_codes_remaining': recovery_codes_left(user)}
+
+
+def confirm_replacement(user, code: str) -> list[str]:
+    """First code from the new phone: it replaces the old one, with new recovery codes. Audited."""
+    from datetime import timedelta
+
+    from apps.core.models import AuditLog
+    from .models import MFADevice
+    check_not_locked(user)
+    oldest = timezone.now() - timedelta(seconds=REPLACE_SECONDS)
+    with transaction.atomic():
+        device = MFADevice.objects.select_for_update().filter(
+            user=user, confirmed_at__isnull=False, pending_secret__isnull=False, pending_at__gte=oldest).first()
+        if device is None:
+            raise ReplacementExpired('This took too long. Start again.')
+        step = match_step(device.pending_secret, code)
+        if step is not None:
+            device.secret, device.last_used_step = device.pending_secret, step
+            device.confirmed_at = timezone.now()
+            device.pending_secret = device.pending_at = None
+            device.save(update_fields=['secret', 'last_used_step', 'confirmed_at', 'pending_secret', 'pending_at'])
+            codes = new_recovery_codes(user)
+            AuditLog.log(actor=user, action=AuditLog.Action.UPDATE, target=user,
+                         detail='MFA moved to a new authenticator by user')
+    if step is None:
+        raise MFAError('Invalid code. Check the time on your device and try again.',
+                       attempts_remaining=_record_failure(user))
     _clear_failures(user)
     return codes
 

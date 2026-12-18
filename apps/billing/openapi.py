@@ -35,15 +35,25 @@ class BillingUsageMeters(s.Serializer):
 
 usage = extend_schema(responses={200: inline_serializer('BillingUsage', {
     'plan': s.CharField(), 'limits': BillingPlanLimits(help_text='Empty for platform admins'),
-    'usage': BillingUsageMeters(help_text='Empty for platform admins')}), 403: ERROR, 404: ERROR})
+    'usage': BillingUsageMeters(help_text='Empty for platform admins'),
+    # UX-J11 (additive): how the organization pays, whether a Stripe subscription exists, its open invoice request
+    'gateway': s.CharField(required=False, help_text='stripe | manual | safepay | bsecure'),
+    'has_subscription': s.BooleanField(required=False),
+    'invoice_request': inline_serializer('BillingInvoiceRequest', {
+        'id': s.UUIDField(), 'plan': s.CharField(), 'status': s.CharField(), 'requested_at': s.DateTimeField(),
+        'requested_by_name': s.CharField(allow_null=True)}, required=False, allow_null=True)}),
+    403: ERROR, 404: ERROR})
 checkout = extend_schema(
     request=inline_serializer('BillingCheckoutRequest', {'plan': s.CharField()}),
     responses={200: inline_serializer('BillingCheckout', {
         'checkout_url': s.URLField(allow_null=True),
-        'manual': s.BooleanField(required=False, help_text='True when the plan is changed offline by an admin')}),
+        'manual': s.BooleanField(required=False, help_text='True when the plan is changed offline by an admin'),
+        'plan': s.CharField(required=False), 'currency': s.CharField(required=False),
+        'amount': s.IntegerField(required=False, allow_null=True, help_text='Catalogue price; null = to be announced'),
+        'request': s.DictField(required=False, help_text='UX-J11: the open invoice request')}),
         400: ERROR, 403: ERROR, 502: ERROR},
     description='Organization owners and org admins (FBG-170). Stripe returns to `/w/{org}/billing/success?plan=` '
-                '(cancel: `/w/{org}/billing`). Codes: `billing.forbidden` 403, `billing.invalid_plan`, '
+                '(cancel: `/w/{org}/billing?checkout=cancelled`). Codes: `billing.forbidden` 403, `billing.invalid_plan`, '
                 '`billing.not_configured`, `billing.origin_not_allowed` 400, `billing.provider_error` 502.')
 portal = extend_schema(request=None, responses={200: inline_serializer('BillingPortal', {'url': s.URLField()}),
                                                 400: ERROR, 403: ERROR, 502: ERROR},

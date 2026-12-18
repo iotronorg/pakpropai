@@ -405,12 +405,15 @@ def send_reminders() -> int:
 
 
 def request_feedback() -> int:
-    """Ask the visitor once, after the visit."""
+    """
+    Ask the visitor once, after the visit: confirmed, completed or rescheduled (a time the person was told;
+    owner 2026-12-17, UX-AUD-021). A never-confirmed ``scheduled`` viewing is not asked.
+    """
     from apps.notifications.services import notify_user
     now, sent = timezone.now(), 0
     for appt in Appointment.objects.filter(
             scheduled_at__lt=now, scheduled_at__gt=now - timedelta(days=2), feedback_requested_at__isnull=True,
-            status__in=(A.CONFIRMED, A.COMPLETED)).exclude(feedback__side=ViewingFeedback.Side.USER).select_related(
+            status__in=(A.CONFIRMED, A.COMPLETED, A.RESCHEDULED)).exclude(feedback__side=ViewingFeedback.Side.USER).select_related(
             'lead__user', 'property'):
         if appt.ends_at + timedelta(hours=1) > now or not appt.lead.user.is_active:
             continue

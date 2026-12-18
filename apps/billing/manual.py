@@ -47,15 +47,89 @@ def price_key(org, plan: str) -> list[str]:
     return keys
 
 
-def invoice_terms(org, plan: str) -> dict:
-    """What the checkout answers when the organization pays by invoice."""
-    from apps.markets.pk import CURRENCY as PK_CURRENCY
+def catalogue_amount(plan: str, currency: str):
+    """The plan's announced price in ``currency`` (``PLAN_PRICES``), or ``None`` while it is to be announced.
+    UX-J11: the invoice answer quotes what the catalogue shows, never a placeholder (FBG-010)."""
+    return ((getattr(settings, 'PLAN_PRICES', {}) or {}).get(plan) or {}).get(currency)
 
-    from .gateway import _plan_pkr
+
+def invoice_terms(org, plan: str, request=None) -> dict:
+    """What the checkout answers when the organization pays by invoice."""
     cur = currency_of(org)
-    return {'checkout_url': None, 'manual': True, 'plan': plan,
-            'amount': _plan_pkr(plan) if cur == PK_CURRENCY else None, 'currency': cur,
-            'instructions': 'We will send an invoice. Your plan starts when the payment is recorded.'}
+    out = {'checkout_url': None, 'manual': True, 'plan': plan, 'amount': catalogue_amount(plan, cur),
+           'currency': cur,
+           'instructions': 'We will send an invoice. Your plan starts when the payment is recorded.'}
+    if request is not None:
+        out['request'] = request_payload(request)
+    return out
+
+
+def request_payload(req) -> dict | None:
+    if req is None:
+        return None
+    return {'id': str(req.pk), 'plan': req.plan, 'status': req.status, 'requested_at': req.requested_at,
+            'requested_by_name': getattr(req.requested_by, 'name', None) or None}
+
+
+def open_request(org):
+    from .models import InvoiceRequest
+    return (InvoiceRequest.objects.select_related('requested_by')
+            .filter(organization=org, status=InvoiceRequest.Status.OPEN).first())
+
+
+def request_invoice(org, plan: str, *, by=None):
+    """
+    UX-J11 (owner 2026-12-17): record that ``org`` asked to pay ``plan`` by invoice and tell the platform's
+    billing admins (in-app; they record the payment in the admin Billing console). One open request per
+    organization: asking again for another plan replaces it; the same plan again changes nothing and
+    notifies no one twice. Returns the open request.
+    """
+    from apps.core.models import AuditLog
+
+    from .models import InvoiceRequest
+    if plan not in PLANS:
+        raise InvoiceError(f'Unknown plan {plan!r}.')
+    with transaction.atomic():
+        req = (InvoiceRequest.objects.select_for_update()
+               .filter(organization=org, status=InvoiceRequest.Status.OPEN).first())
+        if req is not None and req.plan == plan:
+            return req
+        if req is None:
+            req = InvoiceRequest.objects.create(organization=org, plan=plan, requested_by=by)
+        else:
+            req.plan, req.requested_by, req.requested_at = plan, by, timezone.now()
+            req.save(update_fields=['plan', 'requested_by', 'requested_at'])
+    AuditLog.objects.create(actor=by, action=AuditLog.Action.CREATE, target_model='InvoiceRequest',
+                            target_id=str(req.pk), detail=f'invoice requested: {plan}')
+    transaction.on_commit(lambda: _notify_billing_admins(org, req))
+    logger.info('billing.invoice_requested org=%s plan=%s', org.pk, plan)
+    return req
+
+
+def _notify_billing_admins(org, req) -> None:
+    from apps.notifications.services import notify_user
+    from apps.users.models import User
+    admins = User.objects.filter(role=User.Role.ADMIN, is_active=True,
+                                 platform_role__in=('super_admin', 'billing_admin'))
+    for admin in admins:
+        notify_user(admin, title='Invoice requested',
+                    message=f'{org.name} asked to pay the {req.plan.title()} plan by invoice. '
+                            f'Send the invoice, then record the payment in Billing.',
+                    send_whatsapp=False, path='/admin/billing',
+                    event='billing.invoice_requested', entity=('organization', str(org.pk)))
+
+
+def withdraw_request(org, *, by=None) -> bool:
+    """The organization no longer wants the plan it asked for. False when nothing was open."""
+    from apps.core.models import AuditLog
+
+    from .models import InvoiceRequest
+    n = (InvoiceRequest.objects.filter(organization=org, status=InvoiceRequest.Status.OPEN)
+         .update(status=InvoiceRequest.Status.WITHDRAWN, closed_at=timezone.now()))
+    if n:
+        AuditLog.objects.create(actor=by, action=AuditLog.Action.UPDATE, target_model='InvoiceRequest',
+                                target_id=str(org.pk), detail='invoice request withdrawn')
+    return bool(n)
 
 
 class InvoiceError(ValueError):
@@ -94,6 +168,9 @@ def record_invoice(org, *, plan: str, amount, currency: str, reference: str, mon
         sub.save()
         org.plan = plan
         org.save(update_fields=['plan', 'updated_at'])
+        from .models import InvoiceRequest                   # UX-J11: the payment answers the request
+        InvoiceRequest.objects.filter(organization=org, status=InvoiceRequest.Status.OPEN).update(
+            status=InvoiceRequest.Status.FULFILLED, closed_at=timezone.now())
     from apps.core.models import AuditLog
     AuditLog.objects.create(actor=by, action=AuditLog.Action.UPDATE, target_model='ManualInvoice',
                             target_id=str(inv.pk), detail=f'{plan} until {end} ({inv.reference})')

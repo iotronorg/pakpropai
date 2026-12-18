@@ -169,7 +169,9 @@ class OrgBillingStateView(APIView):
         recent = ManualInvoice.objects.filter(organization=org).select_related('recorded_by').order_by('-paid_at')[:10]
         from .usage import plan_usage
         usage = plan_usage(org)
+        from .manual import open_request, request_payload
         return Response({
+            'invoice_request': request_payload(open_request(org)),                  # UX-J11
             'limits': usage['limits'], 'usage': usage['usage'],
             'organization_id': str(org.pk), 'name': org.name, 'plan': org.plan, 'market': market_of(org),
             'gateway': gateway_for(org, ''), 'currency': currency_of(org),
@@ -178,3 +180,24 @@ class OrgBillingStateView(APIView):
                 'cancel_at_period_end': sub.cancel_at_period_end, 'stripe': bool(sub.stripe_subscription_id)},
             'invoices': ManualInvoiceSerializer(recent, many=True).data,
         })
+
+
+class InvoiceRequestListView(APIView):
+    """UX-J11: ``GET billing/admin/invoice-requests/`` — open invoice requests, oldest first (at most 200):
+    ``[{id, organization_id, organization_name, plan, status, requested_at, requested_by_name, currency, amount}]``."""
+    permission_classes = [PlatformBilling]
+
+    @extend_schema(responses={200: OpenApiTypes.OBJECT})
+    def get(self, request):
+        from .manual import catalogue_amount, currency_of, request_payload
+        from .models import InvoiceRequest
+        qs = (InvoiceRequest.objects.select_related('organization', 'requested_by')
+              .filter(status=InvoiceRequest.Status.OPEN).order_by('requested_at')[:200])
+        out = []
+        for r in qs:
+            cur = currency_of(r.organization)
+            out.append({**request_payload(r), 'organization_id': str(r.organization_id),
+                        'organization_name': r.organization.name, 'currency': cur,
+                        'amount': catalogue_amount(r.plan, cur)})
+        return Response(out)
+

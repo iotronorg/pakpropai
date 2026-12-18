@@ -354,6 +354,43 @@ class AppealTest(Base):
         self.assertEqual(self.appeal(p), 202)
 
 
+class TakedownInfoTest(Base):
+    """UX-J9: the lister's page says why a listing is down and where the appeal stands."""
+
+    def info(self, p, user=None):
+        r = client(user or self.person).get(f'{URL}{p.pk}/transitions/')
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.data['takedown']
+
+    def test_reason_note_and_appeal_state(self):
+        p = self.public()
+        self.assertIsNone(self.info(p))
+        M.report(self.other, p, 'wrong', 'Not this house')
+        self.decide(p, 'suspend', reason_code='misleading', note='Photos show another house.')
+        self.assertEqual(self.info(p), {'reason_code': 'misleading', 'note': 'Photos show another house.', 'appeal': 'none'})
+        client(self.person).post(MOD + 'appeals/', {'listing_id': str(p.pk), 'text': 'They are real'}, format='json')
+        self.assertEqual(self.info(p)['appeal'], 'pending')
+        self.decide(p, 'dismiss')
+        self.assertEqual(self.info(p)['appeal'], 'upheld')
+        rows = client(self.person).get(f'{URL}{p.pk}/transitions/').data['history']
+        self.assertEqual(rows[0]['actor_kind'], 'staff')
+
+    def test_console_takedown_gives_its_reason(self):
+        p = self.public()
+        lc.transition(p, S.SUSPENDED, actor=self.mod, reason='Spam')
+        self.assertEqual(self.info(p), {'reason_code': '', 'note': 'Spam', 'appeal': 'none'})
+
+    def test_market_moderator_shows_as_moderator(self):
+        from apps.moderation.models import MarketModerator
+        p = self.public()
+        maha = make_client()
+        MarketModerator.objects.create(user=maha, market=Market.objects.get(code='PK'))
+        M.report(self.other, p, 'wrong', 'Not this house')
+        self.decide(p, 'suspend', by=maha, reason_code='fraud')
+        rows = client(self.person).get(f'{URL}{p.pk}/transitions/').data['history']
+        self.assertEqual((rows[0]['to_status'], rows[0]['actor_kind']), ('suspended', 'staff'))
+
+
 class ToolTest(Base):
     ARGS = dict(city='Lahore', location='DHA Phase 6', area_marla=10, price=25_000_000, property_type='residential')
 

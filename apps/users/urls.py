@@ -10,7 +10,7 @@ from .views import (
 from .sessions import AuthSessionsView, AuthSessionView
 from .admin_views import PlatformRoleView, UserDeactivateView, UserMfaResetView, UserReactivateView
 from .mfa_views import (MfaStatusView, MfaVerifyView, RecoveryCodesView, TotpConfirmView,
-                        TotpDisableView, TotpSetupView)
+                        TotpDisableView, TotpReplaceConfirmView, TotpReplaceView, TotpSetupView)
 
 urlpatterns = [
     # MFA (T-1011)
@@ -18,6 +18,8 @@ urlpatterns = [
     path('mfa/verify/',                 MfaVerifyView.as_view(),   name='mfa-verify'),
     path('mfa/totp/setup/',             TotpSetupView.as_view(),   name='mfa-totp-setup'),
     path('mfa/totp/confirm/',           TotpConfirmView.as_view(), name='mfa-totp-confirm'),
+    path('mfa/totp/replace/',           TotpReplaceView.as_view(), name='mfa-totp-replace'),
+    path('mfa/totp/replace/confirm/',   TotpReplaceConfirmView.as_view(), name='mfa-totp-replace-confirm'),
     path('mfa/totp/disable/',           TotpDisableView.as_view(), name='mfa-totp-disable'),
     path('mfa/recovery-codes/',         RecoveryCodesView.as_view(), name='mfa-recovery-codes'),
     path('csrf/',          CsrfTokenView.as_view(),          name='csrf-token'),

@@ -498,6 +498,10 @@ class PasswordLoginView(APIView):
             UserModel.objects.filter(phone=identifier).first()
             or UserModel.objects.filter(email=identifier).first()
         )
+        if user is None and '@' in identifier:
+            # UX-J12: "Ali@x.com" signs in as "ali@x.com". Emails aren't unique: only when one account fits.
+            same = list(UserModel.objects.filter(email__iexact=identifier)[:2])
+            user = same[0] if len(same) == 1 else None
 
         if user is not None and not user.has_usable_password():
             return Response(

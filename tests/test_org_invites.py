@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from apps.core.models import AuditLog, OutboxMessage
 from apps.organizations.models import OrganizationInvite as Invite, OrganizationMembership as M
-from tests.factories import make_developer, make_membership, make_user
+from tests.factories import make_agent, make_developer, make_membership, make_user
 
 MEMBERS = '/api/v1/organizations/me/members/'
 MY = '/api/v1/organizations/invites/'
@@ -126,3 +126,70 @@ class InviteFlowTest(TestCase):
         viewer = make_user(role='agent')
         make_membership(viewer, self.org, role='viewer')
         self.assertEqual(_api(viewer).get(ORG_INVITES).status_code, 403)
+
+
+class AgentProfileOnJoinTest(TestCase):
+    """UX-AUD-034 (owner 2026-12-17): joining as agent or freelance agent gives an account without an agent
+    profile a basic one in the organization, so routing, viewing hours and "My agent profile" work."""
+
+    def setUp(self):
+        self.owner, self.org = make_developer()
+
+    def _join(self, user, role='agent', employment_type='internal'):
+        r = _api(self.owner).post(MEMBERS, {'phone': user.phone, 'role': role, 'employment_type': employment_type},
+                                  format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        r = _api(user).post(f"{MY}{r.data['id']}/accept/")
+        self.assertEqual(r.status_code, 200, r.data)
+
+    def test_client_account_joining_as_agent_gets_a_profile(self):
+        from apps.agents.models import Agent
+        client = make_user(role='client', name='Zara Khan')
+        self._join(client)
+        agent = Agent.objects.get(user=client)
+        self.assertEqual((agent.organization_id, agent.employment_type, agent.registration_status, agent.is_active,
+                          agent.is_verified, agent.name, agent.phone),
+                         (self.org.pk, 'internal', 'approved', True, False, 'Zara Khan', client.phone))
+        client.refresh_from_db()
+        self.assertEqual(client.role, 'agent')
+        m = M.objects.get(user=client, organization=self.org)
+        self.assertEqual((m.role, m.employment_type, m.is_active), ('agent', 'internal', True))
+        self.assertEqual(_api(client).get('/api/v1/agents/me/').status_code, 200)
+        self.assertTrue(AuditLog.objects.filter(detail='membership.agent_profile_created').exists())
+
+    def test_freelance_agent_profile_is_freelance(self):
+        from apps.agents.models import Agent
+        client = make_user(role='client')
+        self._join(client, role='freelance_agent', employment_type='freelance')
+        self.assertEqual(Agent.objects.get(user=client).employment_type, 'freelance')
+        self.assertEqual(M.objects.get(user=client, organization=self.org).role, 'freelance_agent')
+
+    def test_other_roles_and_existing_profiles_get_none(self):
+        from apps.agents.models import Agent
+        viewer = make_user(role='client')
+        self._join(viewer, role='viewer')
+        self.assertFalse(Agent.objects.filter(user=viewer).exists())
+        viewer.refresh_from_db()
+        self.assertEqual(viewer.role, 'client')
+        agent_user, agent = make_agent()
+        self._join(agent_user)
+        self.assertEqual(list(Agent.objects.filter(user=agent_user)), [agent])
+
+    def test_role_change_to_agent_creates_it_and_keeps_a_developer_account(self):
+        from apps.agents.models import Agent
+        dev = make_user(role='developer')
+        m = make_membership(dev, self.org, role='viewer')
+        r = _api(self.owner).patch(f'{MEMBERS}{m.pk}/', {'role': 'agent'}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(Agent.objects.filter(user=dev, organization=self.org).exists())
+        dev.refresh_from_db()
+        self.assertEqual(dev.role, 'developer')
+
+    def test_number_already_on_an_unlinked_profile_is_left_alone(self):
+        from apps.agents.models import Agent
+        client = make_user(role='client')
+        _, orphan = make_agent()
+        Agent.objects.filter(pk=orphan.pk).update(user=None, phone=client.phone)
+        self._join(client)
+        self.assertFalse(Agent.objects.filter(user=client).exists())
+        self.assertTrue(M.objects.filter(user=client, organization=self.org, is_active=True).exists())

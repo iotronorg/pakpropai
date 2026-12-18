@@ -160,6 +160,46 @@ class TotpDisableView(APIView):
         return response
 
 
+_REPLACE = inline_serializer('MfaReplaceSetup', {
+    'secret': serializers.CharField(), 'otpauth_uri': serializers.CharField(), 'qr_png': serializers.CharField(),
+    'method': serializers.ChoiceField(choices=['totp', 'recovery']),
+    'recovery_codes_remaining': serializers.IntegerField()})
+
+
+class TotpReplaceView(APIView):
+    """POST {code}: start moving to a new phone; ``code`` is an authenticator or a recovery code (UX-J12)."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=_Code, responses=_REPLACE)
+    def post(self, request):
+        body = _Code(data=request.data)
+        body.is_valid(raise_exception=True)
+        try:
+            return Response(mfa.start_replacement(request.user, body.validated_data['code']))
+        except mfa.MFAError as exc:
+            return _error(exc)
+
+
+class TotpReplaceConfirmView(APIView):
+    """POST {code}: first code from the new phone. Every other session ends; new cookies and recovery codes."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=_Code, responses=_CODES)
+    def post(self, request):
+        body = _Code(data=request.data)
+        body.is_valid(raise_exception=True)
+        user = request.user
+        try:
+            codes = mfa.confirm_replacement(user, body.validated_data['code'])
+        except mfa.MFAError as exc:
+            return _error(exc)
+        from . import sessions
+        sessions.end(sessions.live(user))  # access tokens too: unlike at first enrolment, they carry the mfa claim
+        mfa.revoke_sessions(user)
+        response = Response({'recovery_codes': codes, 'user': UserSerializer(user).data})
+        return mfa.issue_tokens(response, user, mfa=True, request=request)
+
+
 class RecoveryCodesView(APIView):
     """POST {code}: replace recovery codes (needs a current TOTP code, not a recovery code)."""
     permission_classes = [IsAuthenticated]

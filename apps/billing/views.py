@@ -114,7 +114,29 @@ class BillingUsageView(APIView):
             return Response({'detail': 'No organization linked to this account.'}, status=404)
 
         from .usage import plan_usage
-        return Response(plan_usage(org))
+        from .manual import gateway_for, open_request, request_payload
+        from .models import OrgSubscription
+        # UX-J11: how this organization pays, whether there is a subscription to manage, and its open
+        # invoice request (additive; Home reads the same answer).
+        sub = OrgSubscription.objects.filter(organization=org).only('stripe_subscription_id').first()
+        return Response({**plan_usage(org), 'gateway': gateway_for(org, ''),
+                         'has_subscription': bool(sub and sub.stripe_subscription_id),
+                         'invoice_request': request_payload(open_request(org))})
+
+
+class InvoiceRequestView(APIView):
+    """UX-J11: ``DELETE billing/invoice-request/`` withdraws the organization's open invoice request
+    (owner/org admin). 204; 404 ``billing.no_request`` when none is open."""
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={204: None, 403: OpenApiResponse(description='billing.forbidden'),
+                              404: OpenApiResponse(description='billing.no_request')})
+    def delete(self, request):
+        from .manual import withdraw_request
+        org = _billing_admin_org(request.user)
+        if not withdraw_request(org, by=request.user):
+            raise ApiError('There is no open invoice request.', 'billing.no_request', 404)
+        return Response(status=204)
 
 
 def _billing_admin_org(user):
@@ -168,7 +190,7 @@ class BillingCheckoutView(APIView):
 
         base = _billing_return_base(request, org)
         success_url = f'{base}/success?plan={plan}'
-        cancel_url = base
+        cancel_url = f'{base}?checkout=cancelled'      # UX-J11: the page says nothing was charged
 
         try:
             from .gateway import BillingGatewayDispatcher
@@ -180,8 +202,8 @@ class BillingCheckoutView(APIView):
 
         if checkout_url is None:
             # Paid by invoice (T-5107): staff record the payment, which starts the plan.
-            from .manual import invoice_terms
-            return Response(invoice_terms(org, plan))
+            from .manual import invoice_terms, request_invoice
+            return Response(invoice_terms(org, plan, request_invoice(org, plan, by=request.user)))
 
         return Response({'checkout_url': checkout_url})
 

@@ -54,7 +54,7 @@ class BillingWorkspaceTest(TestCase):
         self.assertEqual(r.data['checkout_url'], 'https://stripe/x')
         kw = create.call_args.kwargs
         self.assertEqual(kw['success_url'], f'{ORIGIN}/w/{self.org.pk}/billing/success?plan=basic')
-        self.assertEqual(kw['cancel_url'], f'{ORIGIN}/w/{self.org.pk}/billing')
+        self.assertEqual(kw['cancel_url'], f'{ORIGIN}/w/{self.org.pk}/billing?checkout=cancelled')
 
     def test_agents_and_clients_are_refused_with_a_code(self):
         outsider = make_user(role='client')

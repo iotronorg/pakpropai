@@ -675,10 +675,17 @@ class PropertyViewSet(viewsets.ModelViewSet):
     @extend_schema(methods=['GET'], responses=inline_serializer('ListingLifecycle', {
                        'status': drf_serializers.CharField(),
                        'allowed': drf_serializers.ListField(child=drf_serializers.CharField()),
-                       'history': ListingTransitionSerializer(many=True)}))
+                       'history': ListingTransitionSerializer(many=True),
+                       'takedown': inline_serializer('ListingTakedown', {
+                           'reason_code': drf_serializers.CharField(), 'note': drf_serializers.CharField(),
+                           'appeal': drf_serializers.ChoiceField(choices=['none', 'pending', 'upheld'])},
+                           allow_null=True)}))
     @extend_schema(methods=['POST'], request=TransitionRequestSerializer,
                    responses=PropertyDetailSerializer)
-    @action(detail=True, methods=['get', 'post'], url_path='transitions')
+    # UX-J9: can_manage below decides (owner, listing agent, staff, org owner/admin), as for edits (KI-055) and
+    # bulk-transition. The viewset default (IsOwnerOrReadOnly) refused every POST on an organization listing,
+    # which has a listing agent or org admins but no owner: nobody there could publish a draft or mark it sold.
+    @action(detail=True, methods=['get', 'post'], url_path='transitions', permission_classes=[IsAuthenticated])
     def transitions(self, request, pk=None):
         """
         GET: current status, the targets you may move to, and the audit trail
@@ -691,10 +698,12 @@ class PropertyViewSet(viewsets.ModelViewSet):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied('You cannot manage this listing.')
         if request.method == 'GET':
+            from apps.moderation.services import takedown
             return Response({'status': prop.status,
                              'allowed': allowed_targets(prop, request.user),
                              'history': ListingTransitionSerializer(
-                                 prop.transitions.select_related('actor')[:100], many=True).data})
+                                 prop.transitions.select_related('actor')[:100], many=True).data,
+                             'takedown': takedown(prop)})
         body = TransitionRequestSerializer(data=request.data)
         body.is_valid(raise_exception=True)
         try:

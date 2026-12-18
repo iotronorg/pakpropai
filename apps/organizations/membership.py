@@ -308,7 +308,7 @@ def _audit(actor, action, target, detail, *, before=None, after=None, request=No
                  before=before, after=after, request=request)
 
 
-def check_invite(actor, organization, role, employment_type) -> None:
+def check_invite(actor, organization, role, employment_type, *, user=None) -> None:
     """Validate an invite before the invitee is looked up (no user enumeration past a denial)."""
     _validate_choices(role, employment_type)
     caller = actor_role(actor, organization.pk)
@@ -317,6 +317,34 @@ def check_invite(actor, organization, role, employment_type) -> None:
         raise MembershipForbidden(
             'The owner role cannot be granted by invitation; use ownership transfer.')
     _require_owner_for(role, caller, 'Only the organization owner can grant this role.')
+    require_agent_seat(organization, role, user=user)
+
+
+def _holds_seat(user, organization) -> bool:
+    """Whether ``user`` already counts as one of the organization's agent seats (billing.ledger rule)."""
+    if user is None:
+        return False
+    from apps.billing.ledger import SEAT_ROLES
+    m = _model().objects.filter(user=user, organization=organization, is_active=True).first()
+    return m is not None and (m.role in SEAT_ROLES or hasattr(user, 'agent_profile'))
+
+
+def require_agent_seat(organization, role, *, user=None) -> None:
+    """
+    UX-J11 (owner 2026-12-17): inviting, accepting or changing someone to agent or freelance agent needs a
+    free agent seat on the organization's plan (as approving an application does). 402
+    ``billing.agent_seats_full``; someone who already holds a seat needs no new one.
+    """
+    if role not in AGENT_MEMBER_ROLES or _holds_seat(user, organization):
+        return
+    from apps.billing.ledger import UsageLedger
+    from apps.billing.limits import limits_for
+    from apps.core.errors import ApiError
+    plan = getattr(organization, 'plan', None) or 'trial'
+    if not UsageLedger.within_limit(str(organization.pk), plan, 'agents'):
+        limit = limits_for(plan).get('max_agents')
+        raise ApiError(f'All {limit} agent seats on this plan are in use. Upgrade the plan or free a seat.',
+                       'billing.agent_seats_full', 402)
 
 
 @transaction.atomic
@@ -329,7 +357,7 @@ def invite_member(actor, organization, user, role, employment_type='internal', *
     """
     from apps.core.models import AuditLog
 
-    check_invite(actor, organization, role, employment_type)
+    check_invite(actor, organization, role, employment_type, user=user)
     Membership = _model()
     membership = (Membership.objects.select_for_update()
                   .filter(user=user, organization=organization).first())
@@ -359,7 +387,52 @@ def invite_member(actor, organization, user, role, employment_type='internal', *
            before=before, after=_snapshot(membership), request=request)
     logger.info('%s user=%s org=%s role=%s by=%s', detail, user.pk, organization.pk, role,
                 getattr(actor, 'pk', None))
+    ensure_agent_profile(membership, actor=actor, request=request)      # UX-AUD-034
     return membership, created
+
+
+# ── UX-AUD-034 (owner 2026-12-17): an agent member always has an agent profile ──
+
+AGENT_MEMBER_ROLES = ('agent', 'freelance_agent')
+
+
+def ensure_agent_profile(membership, *, actor=None, request=None):
+    """
+    Give a member who joins as (or is changed to) agent or freelance agent a basic agent profile in this
+    organization when their account has none: the organization's invitation vouches for them, as an
+    approval does, so the profile is approved and active (not platform-verified). Without it they get no
+    leads, no viewing hours and no "My agent profile". A client account becomes an agent account, since
+    several views still scope by ``User.role`` (ROLE_AND_PERMISSION_MATRIX §6); developer and admin
+    accounts are left as they are. Returns the new profile or ``None``.
+    """
+    from apps.agents.models import Agent
+    from apps.core.models import AuditLog
+    if membership.role not in AGENT_MEMBER_ROLES or not membership.is_active:
+        return None
+    user = membership.user
+    if Agent.objects.filter(user=user).exists():
+        return None
+    if not user.phone or Agent.objects.filter(phone=user.phone).exists():
+        # An unlinked profile with this number (seeded or imported): leave it to support, never take it over.
+        logger.warning('membership.agent_profile_skipped user=%s org=%s reason=%s', user.pk,
+                       membership.organization_id, 'no_phone' if not user.phone else 'phone_taken')
+        return None
+    freelance = membership.role == 'freelance_agent' or membership.employment_type == 'freelance'
+    agent = Agent.objects.create(
+        user=user, organization_id=membership.organization_id,
+        employment_type=Agent.EmploymentType.FREELANCE if freelance else Agent.EmploymentType.INTERNAL,
+        name=(getattr(user, 'name', '') or user.phone)[:200], phone=user.phone,
+        email=getattr(user, 'email', '') or '',
+        registration_status=Agent.RegistrationStatus.APPROVED, is_active=True,
+    )
+    if user.role == user.Role.CLIENT:
+        user.role = user.Role.AGENT
+        user.save(update_fields=['role'])
+    _audit(actor, AuditLog.Action.CREATE, agent, 'membership.agent_profile_created',
+           after={'organization_id': str(membership.organization_id), 'role': membership.role}, request=request)
+    logger.info('membership.agent_profile_created user=%s org=%s agent=%s', user.pk,
+                membership.organization_id, agent.pk)
+    return agent
 
 
 # ── Invitations (T-1032c, KI-041): pending until the invitee accepts ────────
@@ -399,7 +472,7 @@ def create_invite(actor, organization, user, role, employment_type='internal', *
     from apps.core.models import AuditLog
     from apps.organizations.models import OrganizationInvite as Invite
 
-    check_invite(actor, organization, role, employment_type)
+    check_invite(actor, organization, role, employment_type, user=user)
     phone = phone or user.phone
     if user is not None and _model().objects.filter(user=user, organization=organization, is_active=True).exists():
         raise MembershipConflict('User is already a member of this organization.')
@@ -555,6 +628,7 @@ def change_role(actor, membership, role, employment_type=None, *, request=None):
     new_employment = employment_type or membership.employment_type
     if (role, new_employment) == (membership.role, membership.employment_type):
         return membership
+    require_agent_seat(membership.organization, role, user=membership.user)   # UX-J11
 
     before = _snapshot(membership)
     membership.role = role
@@ -566,6 +640,7 @@ def change_role(actor, membership, role, employment_type=None, *, request=None):
            before=before, after=_snapshot(membership), request=request)
     logger.info('membership.role_changed id=%s %s→%s by=%s', membership.pk,
                 before['role'], role, getattr(actor, 'pk', None))
+    ensure_agent_profile(membership, actor=actor, request=request)      # UX-AUD-034
     return membership
 
 

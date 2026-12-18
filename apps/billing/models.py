@@ -88,3 +88,35 @@ class ManualInvoice(models.Model):
     def __str__(self):
         return f'{self.reference} {self.plan} {self.amount} {self.currency}'
 
+
+
+class InvoiceRequest(models.Model):
+    """UX-J11 (owner 2026-12-17): an organization that pays by invoice asked for a plan. Billing admins are
+    told; it stays open on both sides until staff record the payment (fulfilled) or the organization
+    withdraws it. At most one open request per organization (a new choice replaces the plan)."""
+
+    class Status(models.TextChoices):
+        OPEN      = 'open',      'Open'
+        FULFILLED = 'fulfilled', 'Fulfilled'
+        WITHDRAWN = 'withdrawn', 'Withdrawn'
+
+    id           = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE,
+                                     related_name='invoice_requests')
+    plan         = models.CharField(max_length=30)
+    status       = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+')
+    requested_at = models.DateTimeField(default=timezone.now)
+    closed_at    = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'billing_invoice_requests'
+        ordering = ['requested_at']
+        constraints = [
+            models.UniqueConstraint(fields=['organization'], condition=models.Q(status='open'),
+                                    name='invoice_request_one_open'),
+        ]
+
+    def __str__(self):
+        return f'{self.organization_id} {self.plan} {self.status}'
