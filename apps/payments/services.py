@@ -9,7 +9,6 @@ System NEVER holds funds: payments go directly to merchant account at gateway.
 """
 import hashlib
 import hmac
-import json
 import logging
 from typing import Optional
 

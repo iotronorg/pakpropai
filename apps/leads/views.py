@@ -1,8 +1,7 @@
 import logging
-import re
 
 from django.db import transaction
-from django.db.models import Avg, BooleanField, Case, Q, When
+from django.db.models import Avg
 from django.utils import timezone
 from rest_framework import exceptions, viewsets, permissions, status
 from rest_framework.decorators import action
@@ -11,11 +10,10 @@ from rest_framework.response import Response
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 
 from apps.core.idempotency import IDEMPOTENCY_PARAMETER, idempotent
-from apps.core.permissions import get_user_org
 from apps.core.scope import ChatDataAccess
 from apps.viewings.views import FeedbackSerializer, ViewingRefused, save_feedback
 from .manual import ManualLeadSerializer, person_name
-from .models import Lead, LeadActivity, LeadScoreHistory, Appointment, ConversationMessage
+from .models import Lead, LeadActivity, LeadScoreHistory, Appointment
 from .serializers import (AppointmentSerializer, ConversationMessageSerializer, LeadNoteSerializer,
                           LeadSendListingSerializer, LeadSendMessageSerializer, LeadSendTemplateSerializer,
                           LeadSerializer, LeadActivitySerializer, LeadScoreHistorySerializer)
@@ -420,7 +418,6 @@ class LeadViewSet(viewsets.ModelViewSet):
         first; ``before`` pages back. Each row adds ``lead_id`` and ``lead_name``.
         """
         from apps.core.query_params import int_param
-        from django.utils.dateparse import parse_datetime
         from .scope import scoped_leads
         limit = int_param(request.query_params, 'limit', 50, min_value=1, max_value=100)
         qs = (LeadActivity.objects.filter(lead__in=scoped_leads(request.user).values('pk'))

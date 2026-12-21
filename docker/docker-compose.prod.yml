@@ -136,7 +136,9 @@ services:
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-8}
     ports:
-      - "${WEB_PORT:-8000}:8000"
+      # Loopback only: the HTTPS proxy on this host is the one way in. Docker's published ports bypass ufw,
+      # and a direct caller could forge X-Forwarded-For (rate limits, sign-in block). WEB_PORT is a number.
+      - "127.0.0.1:${WEB_PORT:-8000}:8000"
     volumes:
       - media_files:/app/media
       - static_files:/app/staticfiles
@@ -173,7 +175,7 @@ services:
       WEB_SERVER: daphne
       DB_CONN_MAX_AGE: "0"
     ports:
-      - "${WS_PORT:-8001}:8000"
+      - "127.0.0.1:${WS_PORT:-8001}:8000"   # loopback only, like web
     volumes:
       - media_files:/app/media
     depends_on:

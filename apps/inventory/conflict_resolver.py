@@ -16,7 +16,6 @@ class InventorySyncConflictResolver:
     def resolve(self, connection, property_id: str, external_delta: dict, internal_state: dict) -> Resolution:
         from apps.inventory.models import SyncConflictAlert
         from apps.properties.models import Property
-        from apps.notifications.models import Notification
 
         try:
             prop = Property.objects.get(id=property_id)

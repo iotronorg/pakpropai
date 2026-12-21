@@ -23,7 +23,6 @@ from apps.core.query_params import int_param, limit_offset
 from apps.core.scope import ChatDataAccess
 
 from . import contacts as C
-from . import pipeline as P
 from .pipeline_views import organization, visible_leads
 
 _ORG = OpenApiParameter('organization', str, description='Platform admins only')

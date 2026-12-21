@@ -4,7 +4,6 @@ import json
 import logging
 
 from django.core.exceptions import PermissionDenied
-from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 

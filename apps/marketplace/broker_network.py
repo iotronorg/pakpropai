@@ -3,7 +3,7 @@ import logging
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
-from .models import BrokerNetworkPartnership, SyndicationListing
+from .models import BrokerNetworkPartnership
 from .syndication_service import SyndicationVisibilityLayer
 
 logger = logging.getLogger(__name__)

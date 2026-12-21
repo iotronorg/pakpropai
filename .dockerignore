@@ -52,3 +52,15 @@ Thumbs.db
 
 # Node (if any frontend tooling was run from backend dir)
 node_modules/
+
+# Tests, CI and local tool output: not needed in the production image
+# (local test runs mount the repository, so they still see tests/)
+.github/
+tests/
+load_tests/
+conftest.py
+graphify-out/
+ruvector.db
+agentdb.rvf*
+.claude/
+.claude-flow/

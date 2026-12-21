@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import connection
 from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseForbidden
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from . import openapi as API
 from .permissions import PlatformAudit
 from .throttles import HealthThrottle

@@ -7,7 +7,7 @@ CampaignOrchestrator — recipient building, dispatch, progress
 import logging
 import random
 import time
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
 from typing import Optional
 
 import redis as redis_lib

@@ -29,7 +29,7 @@ class CeleryTaskTracer:
         Fail-open — returns (NoOp span, None) on any error.
         """
         try:
-            from opentelemetry import context as otel_context, trace
+            from opentelemetry import context as otel_context
             from apps.observability.observability_hub import ObservabilityHub
 
             ctx = otel_context.get_current()

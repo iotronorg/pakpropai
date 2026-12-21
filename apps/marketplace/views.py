@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet, ModelViewSet
 
-from apps.core.permissions import FeatureEnabled, IsAdminUser, get_user_org
+from apps.core.permissions import FeatureEnabled, get_user_org
 
 from . import openapi as API
 from .broker_network import BrokerNetworkService

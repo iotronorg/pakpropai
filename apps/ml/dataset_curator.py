@@ -6,7 +6,7 @@ Read-only: never mutates any CRM data.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 

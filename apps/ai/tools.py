@@ -364,7 +364,6 @@ def connect_to_agent(
     try:
         from apps.agents.models import Agent
         from django.utils import timezone
-        from django.db.models import Q
 
         phone = _ctx_phone.get() or ''
         user  = _ctx_user.get()

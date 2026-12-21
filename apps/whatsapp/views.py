@@ -6,20 +6,18 @@ import time
 from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpResponse
-from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from django.shortcuts import get_object_or_404
 from apps.core.throttles import WhatsAppWebhookThrottle
 from apps.core.private_files import IN_APP_TTL, signed_url
-from apps.core.permissions import IsAgentOrAdmin, get_user_org
 from apps.observability.decorators import trace_whatsapp_webhook, _trace_context
 import requests as _http_requests
 from . import openapi as API
-from .models import OrgWhatsAppConfig, WhatsAppSession, WhatsAppMessage
+from .models import OrgWhatsAppConfig
 from .serializers import OrgWhatsAppConfigSerializer
 
 logger = logging.getLogger(__name__)
@@ -544,7 +542,6 @@ class TakeControlView(APIView):
 
     @API.take_control
     def post(self, request, session_id):
-        from apps.core.errors import ApiError
         from apps.leads.models import LeadActivity
         from . import control
         session = control.actionable_sessions(request.user).filter(id=session_id).first()

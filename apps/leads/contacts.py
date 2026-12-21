@@ -28,7 +28,6 @@ from datetime import datetime
 from django.db import transaction
 from django.db.models import Count, DateTimeField, Max, OuterRef, Q, Subquery
 from django.db.models.functions import Greatest
-from django.utils.dateparse import parse_datetime
 
 from .models import ConversationMessage, CRMContact, Lead, UnifiedMessage
 

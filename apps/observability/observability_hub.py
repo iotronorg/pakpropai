@@ -4,7 +4,7 @@ from typing import Optional
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-from opentelemetry.sdk.trace import TracerProvider, Span
+from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import NoOpTracerProvider, Tracer
 
@@ -83,7 +83,6 @@ class ObservabilityHub:
             return _propagator.extract(carrier)
         except Exception:
             logger.warning("ObservabilityHub.extract_span_context failed", exc_info=True)
-            from opentelemetry.context import attach, detach
             return Context()
 
     @classmethod

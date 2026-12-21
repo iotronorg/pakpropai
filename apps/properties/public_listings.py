@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import uuid
 
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch
 from django.utils.text import slugify
 
 from .models import Property, PropertyImage

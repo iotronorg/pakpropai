@@ -5,7 +5,6 @@ The views are plain ``APIView``s that build their answers by hand, so the
 generator cannot guess them; these serializers describe what they return and
 are used only for the schema. Keep them in step with ``views.py``.
 """
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import serializers
 

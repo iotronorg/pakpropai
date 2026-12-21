@@ -20,7 +20,6 @@ class SlaStatusView(APIView):
 
     @API.sla_status
     def get(self, request):
-        from django.core.cache import cache
 
         # Isolated orgs: org_ids with an active aux_route:{org_id} key
         isolated_orgs = _get_isolated_orgs()

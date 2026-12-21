@@ -1,7 +1,6 @@
 """OpenAPI descriptions of the platform configuration endpoint (T-1091, KI-037); keep in step with ``views.py``."""
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
-from rest_framework import serializers as s
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 
 ERROR = OpenApiResponse(description="Refused; `detail` and `error_info` (ADR-017)")
 

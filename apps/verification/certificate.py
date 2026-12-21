@@ -14,8 +14,7 @@ def generate_trust_certificate(verification, qr_url: str = '') -> bytes:
     from reportlab.lib.units import inch
     from reportlab.lib.colors import HexColor
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-        HRFlowable, Image,
+        SimpleDocTemplate, Paragraph, Spacer, HRFlowable,
     )
 
     BRAND_BLUE = HexColor('#1B4F72')

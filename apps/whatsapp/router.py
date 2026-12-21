@@ -54,7 +54,7 @@ def _sanitize(text: str) -> str:
     return text.strip()
 
 from apps.users.models import User
-from .client import WhatsAppClient, get_wa_client
+from .client import get_wa_client
 from .models import WhatsAppSession
 
 logger = logging.getLogger(__name__)

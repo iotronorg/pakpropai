@@ -2,7 +2,7 @@ import logging
 import re
 import uuid
 
-from rest_framework import permissions, status
+from rest_framework import permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.core.errors import ApiError

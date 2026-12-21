@@ -383,7 +383,9 @@ class WebServerComposeTest(SimpleTestCase):
         self.assertEqual(ws['image'], self.services['web']['image'])
         self.assertEqual(ws['environment']['WEB_SERVER'], 'daphne')
         self.assertEqual(ws['environment']['DB_CONN_MAX_AGE'], '0')
-        self.assertEqual(ws['ports'], ['${WS_PORT:-8001}:8000'])
+        # Loopback only: published ports bypass the host firewall, and only the proxy may call the app.
+        self.assertEqual(ws['ports'], ['127.0.0.1:${WS_PORT:-8001}:8000'])
+        self.assertEqual(self.services['web']['ports'], ['127.0.0.1:${WEB_PORT:-8000}:8000'])
         self.assertIn('healthcheck', ws)
         self.assertEqual(ws['depends_on']['migrate']['condition'], 'service_completed_successfully')
 

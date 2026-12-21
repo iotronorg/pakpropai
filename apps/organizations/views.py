@@ -652,7 +652,6 @@ class OrgRegistrationView(APIView):
 
     @API.register
     def post(self, request):
-        from rest_framework.permissions import AllowAny
         serializer = OrgRegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         d = serializer.validated_data

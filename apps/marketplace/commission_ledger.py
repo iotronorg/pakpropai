@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from .models import CommissionLedgerEntry, SyndicationLeadSubmission
+from .models import CommissionLedgerEntry
 
 logger = logging.getLogger(__name__)
 

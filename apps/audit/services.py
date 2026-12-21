@@ -3,7 +3,6 @@ Audit Engine — generates a full structured property audit report.
 Uses Pakistani real-estate benchmarks hardcoded at module level.
 No AI calls — pure deterministic scoring; fast and free.
 """
-import math
 import logging
 
 from apps.markets.pk import CURRENCY as PK_CURRENCY

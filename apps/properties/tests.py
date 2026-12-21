@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
-from apps.properties.financial import FinancialCalculator, FinancialConfig, FinancialConfigLoader
+from apps.properties.financial import FinancialCalculator, FinancialConfig
 from apps.properties.search import PAGE_SIZE, PropertySearchService, SearchParams
 
 

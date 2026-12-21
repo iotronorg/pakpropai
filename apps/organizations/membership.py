@@ -545,7 +545,6 @@ def respond_to_invite(user, invite_id, *, accept: bool, request=None):
     then creates or reactivates the membership. Returns ``(invite, membership|None)``;
     a voided invite comes back with status ``revoked`` and no membership.
     """
-    from apps.core.models import AuditLog
     from apps.organizations.models import OrganizationInvite as Invite
 
     with transaction.atomic():

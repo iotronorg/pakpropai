@@ -14,7 +14,7 @@ from reportlab.lib import colors
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import inch, cm
+from reportlab.lib.units import cm
 from reportlab.platypus import (
     SimpleDocTemplate,
     Paragraph,
@@ -23,7 +23,6 @@ from reportlab.platypus import (
     TableStyle,
     HRFlowable,
     PageBreak,
-    KeepTogether,
 )
 
 from xml.sax.saxutils import escape

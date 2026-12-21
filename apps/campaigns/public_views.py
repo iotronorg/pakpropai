@@ -12,7 +12,6 @@ import logging
 
 from django.core.cache import cache
 from django.http import HttpResponseRedirect
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response

@@ -547,8 +547,8 @@ The supported target is **one Linux server per environment (staging, production)
 | `redis` | `redis:7-alpine` | Broker, cache, channel layer (AOF on, `volatile-lru`) |
 | `clamav` | `clamav/clamav:1.4` | Scans uploaded PDFs (fails closed) |
 | `migrate`, `migrate-eu`, `migrate-uk` | web image | One-shot migrations, run before the app starts |
-| `web` | `docker/Dockerfile.web` | gunicorn gthread (2×8), runs `collectstatic` on start, port `WEB_PORT` (8000) |
-| `ws` | web image, `WEB_SERVER=daphne` | WebSockets under `/ws/`, port `WS_PORT` (8001) |
+| `web` | `docker/Dockerfile.web` | gunicorn gthread (2×8), runs `collectstatic` on start, port `WEB_PORT` (8000, on 127.0.0.1 only) |
+| `ws` | web image, `WEB_SERVER=daphne` | WebSockets under `/ws/`, port `WS_PORT` (8001, on 127.0.0.1 only) |
 | `worker` | `docker/Dockerfile.worker` | Celery, queues `default,outbound` |
 | `worker-hr` | worker image | Celery, queue `high-resource` (WhatsApp processing, STT, ML). **Required**: without it, WhatsApp messages are never answered |
 | `beat` | worker image | Celery beat |

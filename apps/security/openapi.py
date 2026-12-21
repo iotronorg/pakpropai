@@ -1,5 +1,4 @@
 """OpenAPI descriptions of the security admin endpoints (T-1091, KI-037); keep in step with ``views.py``."""
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
 from rest_framework import serializers as s
 

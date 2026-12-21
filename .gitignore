@@ -49,3 +49,5 @@ agentdb.rvf*
 !.env.monitoring.example
 # Monitoring stack secrets (ADR-050)
 ops/secrets/
+# Local code-graph output (graphify): regenerated on demand, never part of the product
+graphify-out/

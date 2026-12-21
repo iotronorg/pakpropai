@@ -4,7 +4,6 @@ Management command: python manage.py curate_dataset
 Scans WhatsApp sessions with HANDOVER or DEAL_LOCK outcomes, scrubs PII,
 and writes an instruction-tuning JSONL dataset.
 """
-import os
 from pathlib import Path
 from datetime import date
 

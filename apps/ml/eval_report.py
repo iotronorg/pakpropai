@@ -8,7 +8,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
-from apps.ml.eval_metrics import EvalResult, MetricsSummary
+from apps.ml.eval_metrics import MetricsSummary
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,5 @@
 import logging
 from django.core.cache import cache
-from django.utils import timezone
 
 from apps.ai.scoring import fraud_check as _ai_fraud_check
 

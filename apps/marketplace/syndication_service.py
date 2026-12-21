@@ -30,7 +30,6 @@ class SyndicationVisibilityLayer:
             developer_org_id__in=active_developer_orgs,
         )
 
-        from django.db.models import QuerySet
         combined_ids = (
             list(platform_wide.values_list('pk', flat=True)) +
             list(selected_partner.values_list('pk', flat=True))

@@ -6,13 +6,11 @@ Three endpoints that delegate all computation to analytics_engine.py:
   GET /reports/wa-tokens/    — last 6 months WA AI token usage
   GET /reports/leaderboard/  — agent speed leaderboard (Redis sorted set)
 """
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import openapi as API
 from apps.core.scope import IsOrgReportReader
-from apps.core.permissions import IsAdminOrOrgAdmin, get_user_org
 from .analytics_engine import (
     compute_funnel,
     compute_wa_token_usage,

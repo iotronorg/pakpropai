@@ -1,6 +1,5 @@
 import io
 import logging
-import os
 from datetime import datetime, time, timedelta
 
 from celery import shared_task
@@ -554,7 +553,7 @@ def _build_pdf(report, content: dict) -> bytes:
     from reportlab.lib.units import inch
     from reportlab.lib.colors import HexColor
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+        SimpleDocTemplate, Paragraph, Spacer, HRFlowable
     )
 
     BRAND_BLUE = HexColor('#1B4F72')
@@ -639,9 +638,8 @@ def _kv_table(rows: list):
 
 
 def _content_to_story(content: dict, H2, BODY) -> list:
-    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+    from reportlab.platypus import Paragraph, Spacer
     from reportlab.lib.units import inch
-    from reportlab.lib.colors import HexColor
 
     story = []
     for key, val in content.items():

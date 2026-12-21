@@ -12,7 +12,7 @@ On each server `remote_deploy.sh` pulls the images, starts the database and Redi
 ## One-time setup
 
 ### A server (staging and production alike)
-1. A Linux host with Docker Engine and the Compose plugin. Open ports 80/443 to the public, via your HTTPS proxy, and SSH only from where you need it. The proxy has **two upstreams** (KI‑132): every path under `/ws/` goes to `WS_PORT` (default 8001, the `ws` container: daphne, WebSockets) and everything else to `WEB_PORT` (default 8000, the `web` container: gunicorn). gunicorn cannot serve WebSockets, so without the `/ws/` rule the agent inbox, copilot stream and hand-over sockets fail with 404. Keep both ports closed to the public. For example:
+1. A Linux host with Docker Engine and the Compose plugin. Open ports 80/443 to the public, via your HTTPS proxy, and SSH only from where you need it. The proxy has **two upstreams** (KI‑132): every path under `/ws/` goes to `WS_PORT` (default 8001, the `ws` container: daphne, WebSockets) and everything else to `WEB_PORT` (default 8000, the `web` container: gunicorn). gunicorn cannot serve WebSockets, so without the `/ws/` rule the agent inbox, copilot stream and hand-over sockets fail with 404. Both ports are published on 127.0.0.1 only, so the proxy must run on this host. For example:
    ```nginx
    location /ws/ {
        proxy_pass http://127.0.0.1:8001;

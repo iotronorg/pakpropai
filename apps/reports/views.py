@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 
 from apps.core.throttles import ReportGenerateThrottle
-from apps.core.permissions import (PlatformReports, PlatformBilling, IsAdminOrOrgAdmin, IsAgentOrAdmin, get_user_org,
+from apps.core.permissions import (PlatformReports, PlatformBilling, IsAgentOrAdmin, get_user_org,
                                    is_platform_role)
 from apps.core.scope import REPORT_ADMINS, IsOrgReportReader, report_org
 from apps.core.private_files import IN_APP_TTL, REDIRECT_TTL, signed_url
@@ -311,7 +311,6 @@ class AgentReportView(APIView):
     @API.agents
     def get(self, request):
         from apps.agents.models import Agent
-        from apps.leads.models import Lead
 
         from django.db.models import Q
 

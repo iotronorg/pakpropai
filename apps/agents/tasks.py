@@ -11,7 +11,6 @@ def refresh_agent_performance_snapshots():
     Keeps total_leads, total_listings, and closed_deals in sync without
     requiring every write path to manually increment these fields.
     """
-    from django.db.models import Count, Q
     from .models import Agent
     from apps.leads.models import Lead
     from apps.properties.models import Property
