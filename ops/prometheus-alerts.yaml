@@ -1,0 +1,598 @@
+# RealTron alerting and SLO rules (ADR-050).
+#
+# SLOs: apps/core/slo.py OBJECTIVES is the source of the targets; tests/test_slo.py
+# checks this file against it and ops/tests/slo-rules.test.yaml (promtool) checks
+# that the alerts fire. Burn-rate alerts follow the multi-window pattern: fast
+# (1h and 5m above 14.4x the budget rate: page) and slow (6h and 30m above 6x: ticket).
+# Error ratios are NaN without traffic, so an idle service raises no SLO alert;
+# the target-down and backlog alerts cover "nothing is being measured".
+groups:
+  # ── SLO indicators (error ratios per window) ──────────────────────────────
+  - name: realtron_slo_objectives
+    interval: 60s
+    rules:
+      - {record: slo:objective:ratio, expr: vector(0.995), labels: {slo: api_availability}}
+      - {record: slo:objective:ratio, expr: vector(0.95),  labels: {slo: api_latency}}
+      - {record: slo:objective:ratio, expr: vector(0.95),  labels: {slo: search_latency}}
+      - {record: slo:objective:ratio, expr: vector(0.95),  labels: {slo: ai_reply_latency}}
+      - {record: slo:objective:ratio, expr: vector(0.995), labels: {slo: webhook_processing}}
+      - {record: slo:objective:ratio, expr: vector(0.95),  labels: {slo: webhook_queue_delay}}
+      - {record: slo:objective:ratio, expr: vector(0.99),  labels: {slo: enquiry_notification}}
+
+  - name: realtron_slo_indicators
+    interval: 60s
+    rules:
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: api_availability}
+        expr: |
+          sum(rate(django_http_responses_total_by_status_view_method_total{status=~"5..", view!="prometheus-metrics"}[5m]))
+          / sum(rate(django_http_responses_total_by_status_view_method_total{view!="prometheus-metrics"}[5m]))
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: api_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.3", view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[5m]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[5m]))
+          )
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: search_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.4", view=~"listing-search|public-listing-search|property-list"}[5m]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view=~"listing-search|public-listing-search|property-list"}[5m]))
+          )
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: ai_reply_latency}
+        expr: |
+          1 - (
+            sum(rate(realtron_ai_request_duration_seconds_bucket{route="llm", le="8.0"}[5m]))
+            / sum(rate(realtron_ai_request_duration_seconds_count{route="llm"}[5m]))
+          )
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: webhook_processing}
+        expr: |
+          sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result=~"error|dead_letter"}[5m]))
+          / sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result!="retry"}[5m]))
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: webhook_queue_delay}
+        expr: |
+          1 - (
+            sum(rate(realtron_webhook_queue_delay_seconds_bucket{gateway="whatsapp", le="5.0"}[5m]))
+            / sum(rate(realtron_webhook_queue_delay_seconds_count{gateway="whatsapp"}[5m]))
+          )
+      # Per channel; a failed delivery counts as late.
+      - record: slo:sli_error:ratio_rate5m
+        labels: {slo: enquiry_notification}
+        expr: |
+          1 - (
+            (sum by (channel) (rate(realtron_notification_delivery_seconds_bucket{event=~"enquiry\\..*", le="60.0"}[5m])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[5m])))
+            / ((sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[5m])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[5m]))) + (sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[5m])) or 0 * sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[5m]))))
+          )
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: api_availability}
+        expr: |
+          sum(rate(django_http_responses_total_by_status_view_method_total{status=~"5..", view!="prometheus-metrics"}[30m]))
+          / sum(rate(django_http_responses_total_by_status_view_method_total{view!="prometheus-metrics"}[30m]))
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: api_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.3", view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[30m]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[30m]))
+          )
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: search_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.4", view=~"listing-search|public-listing-search|property-list"}[30m]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view=~"listing-search|public-listing-search|property-list"}[30m]))
+          )
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: ai_reply_latency}
+        expr: |
+          1 - (
+            sum(rate(realtron_ai_request_duration_seconds_bucket{route="llm", le="8.0"}[30m]))
+            / sum(rate(realtron_ai_request_duration_seconds_count{route="llm"}[30m]))
+          )
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: webhook_processing}
+        expr: |
+          sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result=~"error|dead_letter"}[30m]))
+          / sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result!="retry"}[30m]))
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: webhook_queue_delay}
+        expr: |
+          1 - (
+            sum(rate(realtron_webhook_queue_delay_seconds_bucket{gateway="whatsapp", le="5.0"}[30m]))
+            / sum(rate(realtron_webhook_queue_delay_seconds_count{gateway="whatsapp"}[30m]))
+          )
+      # Per channel; a failed delivery counts as late.
+      - record: slo:sli_error:ratio_rate30m
+        labels: {slo: enquiry_notification}
+        expr: |
+          1 - (
+            (sum by (channel) (rate(realtron_notification_delivery_seconds_bucket{event=~"enquiry\\..*", le="60.0"}[30m])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[30m])))
+            / ((sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[30m])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[30m]))) + (sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[30m])) or 0 * sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[30m]))))
+          )
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: api_availability}
+        expr: |
+          sum(rate(django_http_responses_total_by_status_view_method_total{status=~"5..", view!="prometheus-metrics"}[1h]))
+          / sum(rate(django_http_responses_total_by_status_view_method_total{view!="prometheus-metrics"}[1h]))
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: api_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.3", view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[1h]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[1h]))
+          )
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: search_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.4", view=~"listing-search|public-listing-search|property-list"}[1h]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view=~"listing-search|public-listing-search|property-list"}[1h]))
+          )
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: ai_reply_latency}
+        expr: |
+          1 - (
+            sum(rate(realtron_ai_request_duration_seconds_bucket{route="llm", le="8.0"}[1h]))
+            / sum(rate(realtron_ai_request_duration_seconds_count{route="llm"}[1h]))
+          )
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: webhook_processing}
+        expr: |
+          sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result=~"error|dead_letter"}[1h]))
+          / sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result!="retry"}[1h]))
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: webhook_queue_delay}
+        expr: |
+          1 - (
+            sum(rate(realtron_webhook_queue_delay_seconds_bucket{gateway="whatsapp", le="5.0"}[1h]))
+            / sum(rate(realtron_webhook_queue_delay_seconds_count{gateway="whatsapp"}[1h]))
+          )
+      # Per channel; a failed delivery counts as late.
+      - record: slo:sli_error:ratio_rate1h
+        labels: {slo: enquiry_notification}
+        expr: |
+          1 - (
+            (sum by (channel) (rate(realtron_notification_delivery_seconds_bucket{event=~"enquiry\\..*", le="60.0"}[1h])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[1h])))
+            / ((sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[1h])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[1h]))) + (sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[1h])) or 0 * sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[1h]))))
+          )
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: api_availability}
+        expr: |
+          sum(rate(django_http_responses_total_by_status_view_method_total{status=~"5..", view!="prometheus-metrics"}[6h]))
+          / sum(rate(django_http_responses_total_by_status_view_method_total{view!="prometheus-metrics"}[6h]))
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: api_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.3", view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[6h]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[6h]))
+          )
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: search_latency}
+        expr: |
+          1 - (
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket{le="0.4", view=~"listing-search|public-listing-search|property-list"}[6h]))
+            / sum(rate(django_http_requests_latency_seconds_by_view_method_count{view=~"listing-search|public-listing-search|property-list"}[6h]))
+          )
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: ai_reply_latency}
+        expr: |
+          1 - (
+            sum(rate(realtron_ai_request_duration_seconds_bucket{route="llm", le="8.0"}[6h]))
+            / sum(rate(realtron_ai_request_duration_seconds_count{route="llm"}[6h]))
+          )
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: webhook_processing}
+        expr: |
+          sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result=~"error|dead_letter"}[6h]))
+          / sum(rate(realtron_webhook_processed_total{gateway="whatsapp", result!="retry"}[6h]))
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: webhook_queue_delay}
+        expr: |
+          1 - (
+            sum(rate(realtron_webhook_queue_delay_seconds_bucket{gateway="whatsapp", le="5.0"}[6h]))
+            / sum(rate(realtron_webhook_queue_delay_seconds_count{gateway="whatsapp"}[6h]))
+          )
+      # Per channel; a failed delivery counts as late.
+      - record: slo:sli_error:ratio_rate6h
+        labels: {slo: enquiry_notification}
+        expr: |
+          1 - (
+            (sum by (channel) (rate(realtron_notification_delivery_seconds_bucket{event=~"enquiry\\..*", le="60.0"}[6h])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[6h])))
+            / ((sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[6h])) or 0 * sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[6h]))) + (sum by (channel) (rate(realtron_notification_delivery_failures_total{event=~"enquiry\\..*", reason=~"permanent|exhausted"}[6h])) or 0 * sum by (channel) (rate(realtron_notification_delivery_seconds_count{event=~"enquiry\\..*"}[6h]))))
+          )
+
+      # p95s for the dashboard and the latency alerts' descriptions.
+      - record: slo:latency_p95:seconds
+        labels: {slo: api_latency}
+        expr: histogram_quantile(0.95, sum by (le) (rate(django_http_requests_latency_seconds_by_view_method_bucket{view!~"prometheus-metrics|conversation-messages|listing-search|public-listing-search|property-list"}[5m])))
+      - record: slo:latency_p95:seconds
+        labels: {slo: search_latency}
+        expr: histogram_quantile(0.95, sum by (le) (rate(django_http_requests_latency_seconds_by_view_method_bucket{view=~"listing-search|public-listing-search|property-list"}[5m])))
+      - record: slo:latency_p95:seconds
+        labels: {slo: ai_reply_latency}
+        expr: histogram_quantile(0.95, sum by (le) (rate(realtron_ai_request_duration_seconds_bucket{route="llm"}[5m])))
+      - record: slo:latency_p95:seconds
+        labels: {slo: webhook_queue_delay}
+        expr: histogram_quantile(0.95, sum by (le) (rate(realtron_webhook_queue_delay_seconds_bucket{gateway="whatsapp"}[5m])))
+      - record: slo:latency_p95:seconds
+        labels: {slo: enquiry_notification}
+        expr: histogram_quantile(0.95, sum by (le, channel) (rate(realtron_notification_delivery_seconds_bucket{event=~"enquiry\\..*"}[5m])))
+
+  # ── SLO alerts ──────────────────────────────────────────────────────────────
+  - name: realtron_slo_alerts
+    interval: 60s
+    rules:
+      - alert: SLOErrorBudgetBurnFast
+        expr: |
+          (
+            slo:sli_error:ratio_rate1h > on (slo) group_left () (14.4 * (1 - slo:objective:ratio))
+          )
+          and on (slo, channel)
+          (
+            slo:sli_error:ratio_rate5m > on (slo) group_left () (14.4 * (1 - slo:objective:ratio))
+          )
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SLO {{ $labels.slo }}{{ if $labels.channel }} ({{ $labels.channel }}){{ end }} is burning its error budget fast"
+          description: "{{ $value | humanizePercentage }} of events missed the objective over the last hour; at this rate the 30-day budget is gone in about two days."
+          runbook: "docs/runbooks/README.md#sloerrorbudgetburnfast"
+
+      - alert: SLOErrorBudgetBurnSlow
+        expr: |
+          (
+            slo:sli_error:ratio_rate6h > on (slo) group_left () (6 * (1 - slo:objective:ratio))
+          )
+          and on (slo, channel)
+          (
+            slo:sli_error:ratio_rate30m > on (slo) group_left () (6 * (1 - slo:objective:ratio))
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SLO {{ $labels.slo }}{{ if $labels.channel }} ({{ $labels.channel }}){{ end }} is burning its error budget"
+          description: "{{ $value | humanizePercentage }} of events missed the objective over the last 6 hours; at this rate the 30-day budget is gone in about five days."
+          runbook: "docs/runbooks/README.md#sloerrorbudgetburnslow"
+
+      # Enquiries are rare, so a ratio can miss a stuck queue: watch the backlog itself.
+      - alert: EnquiryNotificationBacklog
+        expr: max by (kind) (realtron_outbox_oldest_undelivered_seconds{kind=~"notification\\.whatsapp|notification\\.email"}) > 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.kind }} deliveries are waiting longer than a minute"
+          description: "The oldest undelivered {{ $labels.kind }} message is {{ $value | humanizeDuration }} old. Check the outbound worker, the broker and the provider."
+          runbook: "docs/runbooks/whatsapp-token-expiry.md"
+
+      - alert: OutboxBacklogStale
+        expr: max by (kind) (realtron_outbox_oldest_undelivered_seconds) > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox {{ $labels.kind }} has undelivered messages older than 15 minutes"
+          description: "Oldest is {{ $value | humanizeDuration }}. Retries back off up to 15 minutes; older means the relay or the workers are not running."
+          runbook: "docs/runbooks/README.md#outboxbacklogstale"
+
+      - alert: MetricsTargetDown
+        expr: up{job=~"realtron_.*"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }})"
+          description: "SLOs measured on this target are blind while it is down."
+          runbook: "docs/runbooks/README.md#metricstargetdown"
+
+      - alert: WorkerMetricsAbsent
+        expr: absent(up{job="realtron_worker"} == 1)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No Celery worker is being scraped"
+          description: "AI reply, webhook processing and notification delivery SLOs come from the workers (WORKER_METRICS_PORT)."
+          runbook: "docs/runbooks/README.md#workermetricsabsent"
+  - name: realtron_critical
+    interval: 60s
+    rules:
+
+      # ── API errors ──────────────────────────────────────────────────────────
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(django_http_responses_total_by_status_total{status=~"5.."}[5m]))
+          /
+          sum(rate(django_http_responses_total_by_status_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP error rate (>5%) on RealTron API"
+          description: "Error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+          runbook: "docs/runbooks/README.md#higherrorrate"
+
+      # ── Latency ─────────────────────────────────────────────────────────────
+      - alert: HighP95Latency
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(django_http_requests_latency_seconds_by_view_method_bucket[5m])) by (le)
+          ) > 2
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 API latency exceeds 2 seconds"
+          description: "p95 latency is {{ $value | humanizeDuration }}."
+          runbook: "docs/runbooks/README.md#highp95latency"
+
+      # ── Database ─────────────────────────────────────────────────────────────
+      - alert: DatabaseDown
+        expr: django_db_execute_total == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No database queries observed — database may be down"
+          description: "django_db_execute_total has been 0 for 2 minutes. Check PostgreSQL connectivity."
+          runbook: "docs/runbooks/README.md#databasedown"
+
+      # ── AI request volume drop ────────────────────────────────────────────────
+      - alert: AIRequestsDrop
+        expr: |
+          sum(rate(realtron_ai_requests_total[15m])) < 0.01
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI request volume dropped to near-zero"
+          description: "Less than 1 AI request per 100 seconds for 30 minutes. Check WhatsApp webhook / AI backend."
+          runbook: "docs/runbooks/llm-outage.md"
+
+      # ── AI response latency ───────────────────────────────────────────────────
+      - alert: AIHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(realtron_ai_request_duration_seconds_bucket{route="llm"}[5m])) by (le)
+          ) > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM route p95 latency exceeds 30 seconds"
+          description: "p95 LLM latency is {{ $value | humanizeDuration }}. Check Gemini API / backend quota."
+          runbook: "docs/runbooks/llm-outage.md"
+
+  - name: realtron_business
+    interval: 120s
+    rules:
+
+      # ── Deal lock anomaly ─────────────────────────────────────────────────────
+      - alert: HighDealLockCancellationRate
+        expr: |
+          sum(rate(realtron_deal_locks_total{status="cancelled"}[1h]))
+          /
+          (sum(rate(realtron_deal_locks_total{status="initiated"}[1h])) + 0.001) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Deal lock cancellation rate exceeds 50%"
+          description: "More than half of initiated deals are being cancelled in the last hour."
+          runbook: "docs/runbooks/README.md#highdeallockcancellationrate"
+
+      # ── Webhook signature failures ────────────────────────────────────────────
+      - alert: WebhookSignatureFailures
+        expr: |
+          sum(rate(realtron_webhook_events_total{result="invalid_sig"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Webhook signature failures detected"
+          description: "{{ $value | humanize }} invalid-signature webhook events/sec. Possible attack or misconfigured secret."
+          runbook: "docs/runbooks/data-incident.md"
+
+      # ── Payment callbacks (KI-110, KI-157) ────────────────────────────────────
+      # Both results follow a valid signature: a real payment whose plan or deal was not started.
+      - alert: PaymentWebhookFailed
+        expr: |
+          sum by (gateway) (increase(realtron_webhook_events_total{gateway=~"stripe|safepay|bsecure", result=~"error|unmatched"}[1h])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A {{ $labels.gateway }} payment callback was not applied"
+          description: "Someone may have paid without getting their plan or deal lock. Callbacks in the last hour: {{ $value | humanize }}."
+          runbook: "docs/runbooks/README.md#paymentwebhookfailed"
+
+      # A wrong secret rejects every callback, far below the rate WebhookSignatureFailures watches.
+      - alert: PaymentWebhookRejected
+        expr: |
+          sum by (gateway) (increase(realtron_webhook_events_total{gateway=~"stripe|safepay|bsecure", result=~"invalid_sig|unconfigured|bad_payload"}[1h])) > 4
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.gateway }} payment callbacks are being refused"
+          description: "Wrong or missing webhook secret, or forged calls. Refused in the last hour: {{ $value | humanize }}."
+          runbook: "docs/runbooks/README.md#paymentwebhookrejected"
+
+      # ── WhatsApp message volume ────────────────────────────────────────────────
+      - alert: WhatsAppMessageVolumeSpike
+        expr: |
+          sum(rate(realtron_whatsapp_messages_total{direction="inbound"}[5m])) > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "WhatsApp inbound message spike (>100 msg/sec)"
+          description: "Inbound rate is {{ $value | humanize }} msg/sec. Possible abuse or campaign blast."
+          runbook: "docs/runbooks/README.md#whatsappmessagevolumespike"
+
+  - name: realtron_infrastructure
+    interval: 60s
+    rules:
+
+      # ── Redis cache miss rate ──────────────────────────────────────────────────
+      - alert: HighCacheMissRate
+        expr: |
+          (
+            sum(rate(django_cache_get_misses_total[5m]))
+            /
+            (sum(rate(django_cache_get_hits_total[5m])) + sum(rate(django_cache_get_misses_total[5m])) + 0.001)
+          ) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cache miss rate exceeds 80%"
+          description: "Cache miss rate is {{ $value | humanizePercentage }}. Redis may be cold or evicting keys."
+          runbook: "docs/runbooks/README.md#highcachemissrate"
+
+  # ── Backups and restore drills (T-6010, MVP §7) ─────────────────────────────
+  # Timestamps from BackupRun (apps/core/backups.py); 0 means "never", which reads as stale.
+  - name: realtron_backups
+    interval: 60s
+    rules:
+      - alert: BackupMissing
+        expr: time() - max by (kind) (realtron_backup_last_success_timestamp_seconds{kind="backup"}) > 26 * 3600
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful database backup in the last 26 hours"
+          description: "The last successful backup finished {{ $value | humanizeDuration }} ago (a value of decades means never). Data written since then is at risk."
+          runbook: "docs/runbooks/backups.md#backupmissing"
+
+      - alert: BackupFailed
+        expr: max(realtron_backup_last_failure_timestamp_seconds{kind="backup"}) > max(realtron_backup_last_success_timestamp_seconds{kind="backup"})
+        labels:
+          severity: warning
+        annotations:
+          summary: "The latest database backup failed"
+          description: "A backup failed after the last successful one. The next scheduled run may recover; if not, BackupMissing follows."
+          runbook: "docs/runbooks/backups.md#backupfailed"
+
+      - alert: RestoreDrillOverdue
+        expr: time() - max(realtron_backup_last_success_timestamp_seconds{kind="drill"}) > 35 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "No successful restore drill in 35 days"
+          description: "Backups are only known to work once one has been restored. Last successful drill: {{ $value | humanizeDuration }} ago."
+          runbook: "docs/runbooks/backups.md#restoredrilloverdue"
+
+      - alert: BackupStatusAbsent
+        expr: absent(realtron_backup_last_success_timestamp_seconds{kind="backup"})
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup status is not being reported"
+          description: "The API's /metrics/ has no backup samples: it cannot read backup_runs, or the build predates T-6010."
+          runbook: "docs/runbooks/backups.md#backupstatusabsent"
+
+  # ── Audit trail (T-3070, ADR-060, KI-156) ───────────────────────────────────
+  # The daily check (beat verify-audit-chain) stamps one of two times; 0 means "not since this worker
+  # started". The windows remember the last check across worker restarts and deploys.
+  - name: realtron_audit
+    interval: 60s
+    rules:
+      - alert: AuditChainBroken
+        expr: |
+          max(max_over_time(realtron_audit_chain_last_broken_timestamp_seconds[3d]))
+          > max(max_over_time(realtron_audit_chain_last_ok_timestamp_seconds[3d]))
+        labels:
+          severity: critical
+        annotations:
+          summary: "The audit trail's hash chain is broken"
+          description: "The latest check found a row of audit_events that was changed, removed or inserted outside the application."
+          runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+      # `for` covers a new installation, which has had no check until the first night.
+      - alert: AuditChainUnchecked
+        expr: |
+          time() - max(max_over_time(realtron_audit_chain_last_ok_timestamp_seconds[3d])) > 25 * 3600
+          and
+          time() - max(max_over_time(realtron_audit_chain_last_broken_timestamp_seconds[3d])) > 25 * 3600
+        for: 25h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The audit trail has not been checked for two days"
+          description: "The daily verify-audit-chain task is not running or not finishing, so tampering would go unnoticed."
+          runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+      - alert: AuditWriteFailures
+        expr: sum(increase(realtron_audit_write_failures_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Actions are missing from the audit trail"
+          description: "Audit events that could not be written in the last 15 minutes: {{ $value | humanize }}."
+          runbook: "docs/runbooks/data-incident.md#audit-trail-alerts"
+
+  # ── Runbook alerts (MVP criterion 15) ───────────────────────────────────────
+  - name: realtron_runbook_alerts
+    interval: 60s
+    rules:
+      - alert: LLMProviderFailing
+        expr: sum by (provider) (rate(realtron_llm_provider_failures_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI provider {{ $labels.provider }} is failing"
+          description: "{{ printf \"%.2f\" $value }} failed calls/s. The router fails over when AI_PROVIDER_ORDER names another provider."
+          runbook: "docs/runbooks/llm-outage.md"
+
+      - alert: LLMUnavailable
+        expr: sum(increase(realtron_llm_unavailable_total[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No AI provider is answering"
+          description: "{{ $value | humanize }} model calls in 5 minutes got no answer from any provider; users get the canned reply."
+          runbook: "docs/runbooks/llm-outage.md"
+
+      - alert: WhatsAppTokenInvalid
+        expr: max by (scope) (increase(realtron_whatsapp_token_checks_total{result="invalid_token"}[7h])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A WhatsApp access token ({{ $labels.scope }}) is invalid or expired"
+          description: "The 6-hourly token check was refused by Meta. Messages to and from that number are not being sent."
+          runbook: "docs/runbooks/whatsapp-token-expiry.md"
+
+      - alert: WhatsAppAuthErrors
+        expr: sum by (status) (rate(realtron_whatsapp_api_errors_total{status=~"401|403"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "WhatsApp Cloud API refuses our token (HTTP {{ $labels.status }})"
+          description: "Sends are failing with {{ $labels.status }}; the token has expired, was revoked or lost a permission."
+          runbook: "docs/runbooks/whatsapp-token-expiry.md"
+
+      # A spike of blocked answers is the earliest automatic sign of harmful output or an attack.
+      - alert: AIGuardrailBlocksSpike
+        expr: |
+          (
+            sum(rate(realtron_ai_requests_total{route="guardrail_blocked"}[30m]))
+            / sum(rate(realtron_ai_requests_total[30m]))
+          ) > 0.05
+          and sum(increase(realtron_ai_requests_total[30m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of assistant turns are blocked by the guardrails"
+          description: "{{ $value | humanizePercentage }} of turns were blocked in the last 30 minutes."
+          runbook: "docs/runbooks/harmful-ai-output.md"

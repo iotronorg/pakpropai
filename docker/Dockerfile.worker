@@ -1,0 +1,61 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 — dependency builder (mirrors Dockerfile.web builder stage)
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        gcc g++ libpq-dev libffi-dev libxml2-dev libxslt-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements/base.txt requirements/prod.txt ./
+RUN pip install --upgrade pip --no-cache-dir \
+    && pip install --no-cache-dir --prefix=/install -r prod.txt
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stage 2 — Celery worker runtime
+# Same minimal base as the web image; runs celery worker / beat instead of
+# gunicorn. Shares build cache with Dockerfile.web for fast parallel builds.
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS worker
+
+# The image tag CI built this from (git short sha); /health/ reports it so a deploy can verify what runs.
+ARG APP_VERSION=dev
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONFAULTHANDLER=1 \
+    DJANGO_SETTINGS_MODULE=config.settings.prod \
+    APP_VERSION=${APP_VERSION} \
+    CELERY_LOGLEVEL=info \
+    CELERY_CONCURRENCY=4 \
+    PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus-multiproc \
+    WORKER_METRICS_PORT=9808
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq5 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r realtron \
+    && useradd -r -g realtron -d /app -s /sbin/nologin realtron
+
+COPY --from=builder /install /usr/local
+
+WORKDIR /app
+COPY --chown=realtron:realtron . .
+
+RUN chmod +x docker/entrypoint.worker.sh \
+    && mkdir -p /app/media \
+    && chown realtron:realtron /app /app/media
+
+USER realtron
+
+# Worker metrics for Prometheus (ADR-050).
+EXPOSE 9808
+
+ENTRYPOINT ["docker/entrypoint.worker.sh"]
+# Default: run the async task worker.
+# Override CMD in docker-compose to run beat scheduler instead:
+#   command: ["beat"]
+CMD ["worker"]

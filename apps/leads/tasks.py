@@ -1,0 +1,214 @@
+import logging
+from datetime import timedelta
+from celery import shared_task
+from django.db import models
+from django.utils import timezone
+from django.db import transaction
+from apps.notifications.delivery import enqueue_whatsapp_text
+
+AUTO_ASSIGN_DELAY_MINUTES = 30  # min age before a lead qualifies for auto-assign
+
+from apps.leads.privacy import phone_text, withheld
+
+logger = logging.getLogger(__name__)
+
+STALE_DAYS    = 7
+INACTIVE_DAYS = 14
+FOLLOWUP_RESEND_DAYS = 3  # don't re-remind an agent within this window
+
+
+@shared_task
+def auto_assign_unassigned_leads():
+    """
+    Every 15 min: assign unassigned leads (age >= 30 min) to the best available agent.
+    Only runs for orgs that have feature_auto_assign enabled.
+    """
+    from .models import Lead
+    from apps.organizations.models import OrganizationConfig
+    from apps.config.services import SystemConfigService
+
+    now = timezone.now()
+    cutoff = now - timedelta(minutes=AUTO_ASSIGN_DELAY_MINUTES)
+
+    # Collect org IDs with the feature on.
+    # Org-level overrides take precedence; if the platform default is 'true', all orgs qualify.
+    platform_on = SystemConfigService.get('feature_auto_assign', 'false') == 'true'
+    if platform_on:
+        # All orgs qualify unless explicitly opted out (no opt-out mechanism yet → all orgs)
+        unassigned = Lead.objects.filter(
+            assigned_agent__isnull=True,
+            organization__isnull=False,
+            created_at__lt=cutoff,
+            status__in=(Lead.Status.NEW, Lead.Status.WARM),
+        ).select_related('organization', 'user')
+    else:
+        # Only orgs that have explicitly set feature_auto_assign=true
+        opted_in_org_ids = OrganizationConfig.objects.filter(
+            key='feature_auto_assign', value='true'
+        ).values_list('organization_id', flat=True)
+        unassigned = Lead.objects.filter(
+            assigned_agent__isnull=True,
+            organization_id__in=opted_in_org_ids,
+            created_at__lt=cutoff,
+            status__in=(Lead.Status.NEW, Lead.Status.WARM),
+        ).select_related('organization', 'user')
+
+    # T-3040: the organization's assignment rules pick the agent (apps.leads.assignment).
+    from .assignment import auto_assign
+    assigned_count = 0
+    for lead in unassigned.exclude(routing_state=Lead.RoutingState.CLOSED):
+        try:
+            if auto_assign(lead) is not None:
+                assigned_count += 1
+        except Exception as exc:
+            logger.warning(f"auto_assign failed for lead {lead.id}: {exc}")
+
+    logger.info(f"auto_assign_unassigned_leads: assigned {assigned_count} leads")
+    return assigned_count
+
+
+@shared_task
+def mark_stale_leads():
+    """Daily: mark leads COLD when no contact in 7+ days, then re-engage client via WA."""
+    from .models import Lead, LeadActivity
+
+    cutoff = timezone.now() - timedelta(days=STALE_DAYS)
+    stale = Lead.objects.filter(
+        status__in=(Lead.Status.NEW, Lead.Status.WARM),
+        last_contacted_at__lt=cutoff,
+    ).select_related('organization', 'assigned_agent__user')
+
+    count = 0
+    for lead in stale:
+        LeadActivity.objects.create(
+            lead=lead,
+            actor=None,
+            action=LeadActivity.ActionType.STATUS,
+            notes=(
+                f"Auto-marked COLD: no contact for {STALE_DAYS}+ days "
+                f"(last contact: {lead.last_contacted_at.strftime('%Y-%m-%d') if lead.last_contacted_at else 'never'})."
+            ),
+            meta={'old_status': lead.status, 'new_status': Lead.Status.COLD},
+        )
+        lead.status = Lead.Status.COLD
+        lead.save(update_fields=['status'])
+        count += 1
+        _send_client_reengagement(lead)
+
+    logger.info(f"mark_stale_leads: marked {count} leads COLD (cutoff: {cutoff.date()})")
+    return count
+
+
+def _send_client_reengagement(lead) -> None:
+    """Send a re-engagement WhatsApp nudge to a client whose lead just went cold."""
+    from apps.config.services import SystemConfigService
+    if SystemConfigService.get('feature_follow_up_automation', 'false') != 'true':
+        return
+
+    try:
+        user = lead.user
+        if not user or not user.phone or withheld(lead):
+            return
+        from apps.whatsapp.optout import opted_out_users
+        if opted_out_users().filter(pk=user.pk).exists():        # FBG-083: marketing off, or STOP
+            return
+
+        city   = lead.city_interest or 'your area of interest'
+        intent = lead.get_intent_display() if lead.intent else 'a property'
+        msg = (
+            f"👋 *We miss you!*\n\n"
+            f"We noticed you were exploring *{intent}* options in *{city}*.\n\n"
+            f"New properties matching your criteria have been listed. "
+            f"Just reply here and our AI assistant will pick up right where you left off! 🏠"
+        )
+        now = timezone.now()
+        with transaction.atomic():  # T-1022a: queued together with the sent marker
+            enqueue_whatsapp_text(user.phone, msg, key=f'reengage:{lead.pk}:{now.date()}',
+                                  organization=lead.organization)
+            lead.follow_up_sent_at = now
+            lead.save(update_fields=['follow_up_sent_at'])
+    except Exception as exc:
+        logger.warning(f"Client re-engagement WA failed for lead {lead.id}: {exc}")
+
+
+@shared_task
+def send_stale_lead_reminders():
+    """
+    Daily: remind agents about leads with no contact in 14+ days.
+    Skips leads that already received a reminder within FOLLOWUP_RESEND_DAYS.
+    """
+    from .models import Lead
+
+    now    = timezone.now()
+    cutoff = now - timedelta(days=INACTIVE_DAYS)
+    resend_cutoff = now - timedelta(days=FOLLOWUP_RESEND_DAYS)
+
+    inactive_leads = (
+        Lead.objects
+        .filter(
+            status__in=(Lead.Status.NEW, Lead.Status.WARM, Lead.Status.COLD),
+            last_contacted_at__lt=cutoff,
+            assigned_agent__isnull=False,
+        )
+        .filter(
+            models.Q(follow_up_sent_at__isnull=True) |
+            models.Q(follow_up_sent_at__lt=resend_cutoff)
+        )
+        .select_related('organization', 'assigned_agent__user', 'user')
+    )
+
+    sent = 0
+    agent_lead_map: dict = {}
+    for lead in inactive_leads:
+        agent_lead_map.setdefault(lead.assigned_agent, []).append(lead)
+
+    for agent, leads in agent_lead_map.items():
+        if not agent.user or not agent.user.phone:
+            continue
+        try:
+            org = agent.organization or leads[0].organization
+            names = ', '.join(phone_text(l) for l in leads[:5])
+            more  = f" (+{len(leads) - 5} more)" if len(leads) > 5 else ""
+            msg = (
+                f"⏰ *Follow-up Reminder*\n\n"
+                f"You have {len(leads)} lead(s) with no contact in {INACTIVE_DAYS}+ days:\n"
+                f"📱 {names}{more}\n\n"
+                "Please reach out to keep your pipeline warm."
+            )
+            with transaction.atomic():  # T-1022a: queued together with the sent markers
+                enqueue_whatsapp_text(agent.user.phone, msg,
+                                      key=f'stale_reminder:{agent.pk}:{now.date()}',
+                                      organization=org)
+                Lead.objects.filter(
+                    id__in=[l.id for l in leads]
+                ).update(follow_up_sent_at=now)
+            sent += 1
+        except Exception as exc:
+            logger.warning(f"stale_lead_reminder failed for agent {agent.id}: {exc}")
+
+    logger.info(f"send_stale_lead_reminders: notified {sent} agents")
+    return sent
+
+
+@shared_task
+def expire_lead_offers():
+    """Every 15 min: open offers past their expiry become expired (T-4060)."""
+    from .offers import expire_due
+    return expire_due()
+
+
+@shared_task
+def send_lead_task_reminders():
+    """Every 5 min: reminders of tasks and follow-ups (T-3020)."""
+    from .follow_ups import send_reminders
+    return send_reminders()
+
+
+@shared_task
+def send_appointment_reminders():
+    """Every 15 min: visit reminders (a day and an hour before) and feedback requests (T-2060)."""
+    from apps.viewings.services import request_feedback, send_reminders
+    sent = send_reminders()
+    request_feedback()
+    logger.info(f"send_appointment_reminders: sent {sent} reminder(s)")
+    return sent

@@ -1,0 +1,276 @@
+# CI deploys (scripts/deploy/remote_deploy.sh) set WEB_IMAGE / WORKER_IMAGE to the registry images and
+# IMAGE_TAG to the tested build; locally the images are built from source as before.
+services:
+
+  # ── Database ───────────────────────────────────────────────────────────────
+  # In a managed-cloud deployment, replace this with an external DATABASE_URL
+  # env var pointing at RDS / Cloud SQL and remove this service entirely.
+  # Postgres 15.20 Alpine + pgvector (docker/Dockerfile.db default base, ADR-079). The deploy pulls the tested image
+  # and tags it realtron-db:current; pull_policy never: compose must not fetch anything else under
+  # that name. Locally: `docker compose -f docker/docker-compose.prod.yml build db`.
+  db:
+    image: realtron-db:current
+    build:
+      context: .
+      dockerfile: Dockerfile.db
+    pull_policy: never
+    restart: unless-stopped
+    # Sized per server from .env (owner decision 2026-11-30: no default size; runbooks/capacity.md has
+    # the values per host). The defaults are Postgres's own, so an unset .env changes nothing.
+    # shared_buffers and max_connections take effect only on a restart of this container.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-128MB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-4GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-4MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-100}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-realtron}
+      POSTGRES_USER: ${POSTGRES_USER:-realtron}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-realtron}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ──────────────────────────────────────────────────────────────────
+  # One instance is the Celery broker, the cache and the Channels layer. volatile-lru (KI-133): when full,
+  # only keys with an expiry (cache entries, throttles, locks, channel messages) are evicted, never the
+  # Celery queues, which have none. allkeys-lru could drop queued tasks (outbox relays, WhatsApp replies).
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── ClamAV daemon: malware scan of document uploads (KI-058, ADR-076) ──────
+  # Only web/worker reach it (no published port). Signatures update in the container (freshclam) and
+  # persist in the volume. The image's own HEALTHCHECK (clamdcheck.sh) is used. Until clamd is ready
+  # (1-2 min after a cold start) PDFs are refused with "try again later" (fail closed); photos are not
+  # scanned. Set CLAMAV_HOST to an empty value in .env to turn scanning off.
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    mem_limit: 2g
+
+  # ── Migration init job ─────────────────────────────────────────────────────
+  # Runs migrations once at deploy time then exits. The web/worker containers
+  # wait for this to succeed before starting.
+  migrate:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    image: ${WEB_IMAGE:-realtron-web}:${IMAGE_TAG:-latest}
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: on-failure
+
+  # ── Regional cluster migrations (GLOBAL-7) ─────────────────────────────────
+  # Only runs when EU_DATABASE_URL / UK_DATABASE_URL are set in .env.
+  # If the env var is blank, Django never registers the alias and the command
+  # exits 0 immediately (Django skips unknown databases).
+  # These run AFTER the default migrate completes.
+  migrate-eu:
+    image: ${WEB_IMAGE:-realtron-web}:${IMAGE_TAG:-latest}
+    command: >
+      sh -c "[ -z \"$$EU_DATABASE_URL\" ] && echo 'EU_DATABASE_URL not set — skipping' ||
+             python manage.py migrate --database eu_cluster --noinput"
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  migrate-uk:
+    image: ${WEB_IMAGE:-realtron-web}:${IMAGE_TAG:-latest}
+    command: >
+      sh -c "[ -z \"$$UK_DATABASE_URL\" ] && echo 'UK_DATABASE_URL not set — skipping' ||
+             python manage.py migrate --database uk_cluster --noinput"
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  # ── Django web: HTTP on gunicorn gthread (ADR-041, KI-132) ─────────────────
+  # Requests in flight are bounded by workers x threads (16), and so are DB connections: an overload
+  # queues here instead of exhausting Postgres max_connections. WebSockets are the `ws` service.
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    image: ${WEB_IMAGE:-realtron-web}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      CLAMAV_HOST: ${CLAMAV_HOST-clamav}
+      WEB_SERVER: gunicorn
+      # Workers ≈ CPUs given to web; threads cover I/O waits (capacity.md). Set per server in .env.
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-8}
+    ports:
+      # Loopback only: the HTTPS proxy on this host is the one way in. Docker's published ports bypass ufw,
+      # and a direct caller could forge X-Forwarded-For (rate limits, sign-in block). WEB_PORT is a number.
+      - "127.0.0.1:${WEB_PORT:-8000}:8000"
+    volumes:
+      - media_files:/app/media
+      - static_files:/app/staticfiles
+    depends_on:
+      clamav:
+        condition: service_started   # not healthy: a cold start must not hold the deploy
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      migrate-eu:
+        condition: service_completed_successfully
+      migrate-uk:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+  # ── Django WebSockets: daphne, /ws/ only (KI-132) ──────────────────────────
+  # The HTTPS proxy sends every /ws/ path (Upgrade: websocket) to WS_PORT and everything else to
+  # WEB_PORT (docs/runbooks/deploy.md). gunicorn cannot serve WebSockets. DB_CONN_MAX_AGE=0: daphne runs
+  # each socket's database work in a thread pool, and kept connections there would add up.
+  ws:
+    image: ${WEB_IMAGE:-realtron-web}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      WEB_SERVER: daphne
+      DB_CONN_MAX_AGE: "0"
+    ports:
+      - "127.0.0.1:${WS_PORT:-8001}:8000"   # loopback only, like web
+    volumes:
+      - media_files:/app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+  # ── Celery worker — default queue (notifications, scoring, billing) ─────────
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.worker
+    image: ${WORKER_IMAGE:-realtron-worker}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: ["worker"]
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      CLAMAV_HOST: ${CLAMAV_HOST-clamav}
+      CELERY_CONCURRENCY: "4"
+      CELERY_QUEUES: "default,outbound"  # outbound = outbox dispatch when OUTBOX_CELERY_QUEUE=outbound
+    # Metrics on :9808 (image default WORKER_METRICS_PORT; ADR-050), scraped as job realtron_worker.
+    expose:
+      - "9808"
+    volumes:
+      - media_files:/app/media
+    depends_on:
+      clamav:
+        condition: service_started   # not healthy: a cold start must not hold the deploy
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # ── Celery worker — high-resource queue (WA processing, STT, ML) ──────────
+  # WhatsApp processing, transcription, and ML tasks are routed here via
+  # CELERY_TASK_ROUTES. Without this service those tasks never execute.
+  worker-hr:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.worker
+    image: ${WORKER_IMAGE:-realtron-worker}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: ["worker"]
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      CLAMAV_HOST: ${CLAMAV_HOST-clamav}
+      CELERY_CONCURRENCY: "2"
+      CELERY_QUEUES: "high-resource"
+    expose:
+      - "9808"
+    volumes:
+      - media_files:/app/media
+    depends_on:
+      clamav:
+        condition: service_started   # not healthy: a cold start must not hold the deploy
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # ── Celery beat scheduler ──────────────────────────────────────────────────
+  beat:
+    image: ${WORKER_IMAGE:-realtron-worker}:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    command: ["beat"]
+    env_file: ../.env
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      WORKER_METRICS_PORT: "0"   # beat runs no tasks
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  clamav_db:
+  postgres_data:
+  redis_data:
+  media_files:
+  static_files:

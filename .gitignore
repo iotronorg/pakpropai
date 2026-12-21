@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
+.venv/
+venv/
+ENV/
+
+# Django
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+mediafiles/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ML datasets (contain conversation data even after scrubbing — never commit)
+datasets/
+docs/ml/eval-reports/
+# Generated artifacts that may contain personal data — never commit (T-0011)
+media/
+ruvector.db
+agentdb.rvf*
+.claude-flow/
+/openapi.yaml
+!.env.monitoring.example
+# Monitoring stack secrets (ADR-050)
+ops/secrets/
+# Local code-graph output (graphify): regenerated on demand, never part of the product
+graphify-out/
