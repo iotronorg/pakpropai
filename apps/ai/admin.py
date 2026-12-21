@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import AIInteraction, AIKillSwitch, AITrace, ModelPrice, PendingAction
+from .models import AIInteraction, AIKillSwitch, AIProviderConfig, AITrace, ModelPrice, PendingAction
 
 
 @admin.register(AIInteraction)
@@ -55,6 +55,25 @@ class AIKillSwitchAdmin(admin.ModelAdmin):
     list_display = ('scope', 'market', 'organization', 'reason', 'created_at', 'released_at')
     list_filter = ('scope', 'market')
     readonly_fields = [f.name for f in AIKillSwitch._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AIProviderConfig)
+class AIProviderConfigAdmin(admin.ModelAdmin):
+    """Read-only, without the key: organizations change these in their own settings (ADR-115)."""
+    list_display = ('organization', 'provider', 'model', 'is_active', 'status', 'last_error_code', 'last_success_at')
+    list_filter = ('provider', 'is_active', 'status')
+    fields = readonly_fields = ('id', 'organization', 'provider', 'key_hint', 'model', 'base_url', 'options',
+                                'platform_for_missing', 'is_active', 'status', 'last_error_code', 'last_tested_at',
+                                'last_success_at', 'activated_at', 'updated_by', 'created_at', 'updated_at')
 
     def has_add_permission(self, request):
         return False

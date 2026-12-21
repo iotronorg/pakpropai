@@ -10,6 +10,8 @@ ORG = OpenApiParameter('org', str, description='Platform admins: the organizatio
 token_budget = extend_schema(parameters=[ORG], responses={200: inline_serializer('TokenBudgetStatus', {
     'used': s.IntegerField(), 'limit': s.IntegerField(), 'percent': s.FloatField(),
     'state': s.CharField(help_text='ok | warning | throttled | hard_limit'),
+    'enforced': s.BooleanField(help_text='ADR-115: false while the organization uses its own AI provider; its '
+                                         'usage is recorded but the plan limit does not stop it'),
     'stopped': inline_serializer('AIStopState', {
         'scope': s.ChoiceField(['platform', 'market', 'organization']), 'since': s.DateTimeField()},
         allow_null=True, help_text='FBG-140: the stop of the assistant in force for this organization, or null')}),

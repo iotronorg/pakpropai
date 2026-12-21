@@ -65,6 +65,15 @@ class STTService:
             logger.info('STT: skipped, the assistant is stopped')
             return TranscriptResult(text='', language='', provider='none')
 
+        from apps.ai import providers
+        own = providers.active(organization)
+        if own is not None:
+            if providers.capabilities(own)['transcription']:
+                return cls._own_provider(own, audio_bytes, mime_type)
+            if not own.platform_for_missing:      # ADR-115: only with the organization's consent
+                logger.info('STT: %s cannot transcribe; the platform service is not allowed', own.provider)
+                return TranscriptResult(text='', language='', provider='none')
+
         result = cls._try_openai_whisper(audio_bytes, mime_type)
         if result:
             return result
@@ -75,6 +84,16 @@ class STTService:
 
         logger.error("All STT providers exhausted — returning empty transcript.")
         return TranscriptResult(text='', language='', provider='none')
+
+    @classmethod
+    def _own_provider(cls, own, audio_bytes: bytes, mime_type: str) -> TranscriptResult:
+        """The organization's own provider, with no fallback to another one."""
+        from apps.ai import llm
+        try:
+            _, _, text, ms = llm._run_own(own, lambda b: b.transcribe_audio(audio_bytes, mime_type), what='transcribe')
+        except llm.LLMUnavailable:
+            return TranscriptResult(text='', language='', provider='none')
+        return TranscriptResult(text=(text or '').strip(), language='', provider=own.provider, duration_ms=ms)
 
     # ── Provider implementations ───────────────────────────────────────────────
 

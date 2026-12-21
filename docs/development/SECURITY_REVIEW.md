@@ -87,6 +87,9 @@ Found while preparing it: `seed_data` had been failing on its first listing (`pr
 - Severity by CVSS 3.1.
 - Every high/critical is retested after the fix. The criterion is met when none is open.
 
+### Organization AI providers (ADR‑115), added 2026‑12‑19
+- Customers type addresses and secrets here: test `ai/providers/*` for SSRF (DNS rebinding, redirects, IPv6, encoded addresses), key disclosure (responses, errors, logs, audit trail) and access across organizations and roles.
+
 ### Before the test
 - [ ] Staging runs the release candidate, and `check_release` passes.
 - [ ] Test organizations, accounts and API keys are created and listed for the tester.

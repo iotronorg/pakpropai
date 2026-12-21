@@ -34,11 +34,12 @@ def score_property(property_obj) -> dict:
     return data
 
 
-def fraud_check(query: str, country: str | None = None, language: str = 'en') -> dict:
+def fraud_check(query: str, country: str | None = None, language: str = 'en',
+                organization=None) -> dict:
     """Return AI fraud risk assessment dict for a query string."""
     from .lang import WEB_LANGUAGES
     data = llm.complete_json('fraud.check', {'query': query, 'language': WEB_LANGUAGES[language]}, country=country,
-                             interaction_type='fraud_check', max_tokens=400)
+                             organization=organization, interaction_type='fraud_check', max_tokens=400)
     if not isinstance(data, dict) or not data:
         raise ValueError('AI fraud reply had no JSON object')
     return data

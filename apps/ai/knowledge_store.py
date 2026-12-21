@@ -177,7 +177,7 @@ def ingest(*, source: str, title: str, text: str, market: str, organization=None
         raise KnowledgeRefused(f'the text splits into {len(pieces)} passages; the limit is {max_passages}')
     stats = {'chunks': len(pieces), 'created': 0, 'changed': 0, 'unchanged': 0, 'deleted': 0,
              'embedded': 0, 'pending_embedding': 0}
-    model = embeddings.model_name()
+    model = embeddings.model_name(organization)
     with transaction.atomic():
         scope = KnowledgeChunk.objects.select_for_update().filter(market=market, organization=organization,
                                                                   source=source)
@@ -209,15 +209,41 @@ def ingest(*, source: str, title: str, text: str, market: str, organization=None
     return stats
 
 
+def _organization(org_id):
+    if org_id is None:
+        return None
+    from apps.organizations.models import Organization
+    return Organization.objects.get(pk=org_id)
+
+
+def outdated(organization=None) -> list[KnowledgeChunk]:
+    """Passages of one owner (None: the markets') without a vector of its current model."""
+    model = embeddings.model_name(organization)
+    if not model:
+        return []
+    return list(KnowledgeChunk.objects.filter(organization=organization).filter(
+        models.Q(embedding__isnull=True) | ~models.Q(embedding_model=model)))
+
+
 def embed_pending(chunks=None) -> dict:
     """Fill in missing or outdated vectors (all of them when ``chunks`` is None)."""
-    model = embeddings.model_name()
     if chunks is None:
-        chunks = list(KnowledgeChunk.objects.filter(models.Q(embedding__isnull=True) | ~models.Q(embedding_model=model)))
+        totals = {'embedded': 0, 'pending_embedding': 0}
+        owners = KnowledgeChunk.objects.order_by().values_list('organization_id', flat=True).distinct()
+        for org_id in owners:                  # each organization's text goes to its own provider only (ADR-115)
+            for k, v in embed_pending(outdated(_organization(org_id))).items():
+                totals[k] += v
+        return totals
     if not chunks:
         return {'embedded': 0, 'pending_embedding': 0}
+    if len({c.organization_id for c in chunks}) > 1:
+        raise ValueError('embed_pending: one organization at a time')
+    organization = _organization(chunks[0].organization_id)
+    model = embeddings.model_name(organization)
+    if not model:                              # no vectors for this organization: text search, nothing pending
+        return {'embedded': 0, 'pending_embedding': 0}
     try:
-        vectors = embeddings.embed([_embedding_text(c) for c in chunks], embeddings.DOCUMENT)
+        vectors = embeddings.embed([_embedding_text(c) for c in chunks], embeddings.DOCUMENT, organization)
     except embeddings.EmbeddingUnavailable as exc:
         logger.warning('knowledge: %d passages stored without vectors (%s)', len(chunks), exc)
         return {'embedded': 0, 'pending_embedding': len(chunks)}
@@ -230,7 +256,7 @@ def embed_pending(chunks=None) -> dict:
 def pending_for(*, organization, source: str, market: str | None = None) -> list[KnowledgeChunk]:
     """One organization source's passages that still need a vector for the current model."""
     qs = KnowledgeChunk.objects.filter(organization=organization, source=source).filter(
-        models.Q(embedding__isnull=True) | ~models.Q(embedding_model=embeddings.model_name()))
+        models.Q(embedding__isnull=True) | ~models.Q(embedding_model=embeddings.model_name(organization)))
     return list(qs.filter(market=market) if market else qs)
 
 
@@ -241,7 +267,7 @@ def org_sources(organization, source: str | None = None) -> list[dict]:
     qs = KnowledgeChunk.objects.filter(organization=organization)
     if source is not None:
         qs = qs.filter(source=source)
-    model = embeddings.model_name()
+    model = embeddings.model_name(organization) or '-'
     rows = (qs.values('source', 'market')
             .annotate(passages=models.Count('id'),
                       embedded=models.Count('id', filter=models.Q(embedding__isnull=False, embedding_model=model)),
@@ -300,12 +326,12 @@ def retrieve(query: str, *, market: str, organization=None, k: int | None = None
     found: dict[int, Hit] = {}
     mode = 'hybrid'
     try:
-        qvec = embeddings.embed_query(query)
+        qvec = embeddings.embed_query(query, organization)
     except embeddings.EmbeddingUnavailable:
         qvec, mode = None, 'text'
     if qvec is not None:
         dim = settings.KNOWLEDGE_EMBED_DIM
-        vector_hits = (base.filter(embedding__isnull=False, embedding_model=embeddings.model_name())
+        vector_hits = (base.filter(embedding__isnull=False, embedding_model=embeddings.model_name(organization))
                        .annotate(distance=CosineDistance('embedding', qvec, dim))
                        .filter(distance__lte=settings.KNOWLEDGE_MAX_DISTANCE)
                        .order_by('distance', 'id')[:CANDIDATES])

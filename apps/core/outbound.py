@@ -103,3 +103,33 @@ def put(url: str, **kwargs):
 
 def patch(url: str, **kwargs):
     return _request('PATCH', url, **kwargs)
+
+
+# ── Bounded requests (organization AI providers, ADR-115) ─────────────────────
+
+class ResponseTooLarge(ValueError):
+    """The answer is longer than the caller accepts, or arrives too slowly."""
+
+
+def bounded(method: str, url: str, *, timeout: float, max_bytes: int, guarded: bool = True, **kwargs):
+    """
+    ``(status, body, headers)`` of one request. Redirects are never followed (credentials travel in headers
+    that ``requests`` does not strip), the body is read up to ``max_bytes``, and ``timeout`` also limits the
+    whole read, so a slow answer cannot hold a worker. ``guarded=False`` is only for hosts the operator
+    allow-listed.
+    """
+    import time
+    deadline = time.monotonic() + timeout
+    with requests.Session() as session:
+        session.trust_env = False
+        if guarded:
+            session.mount('http://', _PublicOnlyAdapter())
+            session.mount('https://', _PublicOnlyAdapter())
+        with session.request(method, url, timeout=(min(timeout, 10), timeout), allow_redirects=False, stream=True,
+                             **kwargs) as response:
+            body = bytearray()
+            while chunk := response.raw.read1(65536, decode_content=True):
+                body += chunk
+                if len(body) > max_bytes or time.monotonic() > deadline:
+                    raise ResponseTooLarge('The answer was too large or too slow.')
+            return response.status_code, bytes(body), response.headers

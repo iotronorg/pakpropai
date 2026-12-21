@@ -114,7 +114,7 @@ class OllamaBackend(AIBackend):
                       prompt: str) -> str:
         """
         Uses LOCAL_VISION_MODEL (default: llava:7b) if available.
-        Falls back gracefully if the vision model is not pulled.
+        Raises when the vision model is not pulled; callers have their own replies.
         """
         vision_model = getattr(settings, 'LOCAL_VISION_MODEL', 'llava:7b')
         client = self._get_client()
@@ -136,11 +136,7 @@ class OllamaBackend(AIBackend):
             return (response.choices[0].message.content or '').strip()
         except Exception as exc:
             logger.warning(f"Ollama vision failed ({vision_model}): {exc}")
-            return (
-                "Image analysis requires a vision model.\n"
-                f"Run: *ollama pull {vision_model}*\n\n"
-                "For now, please describe the document in text and I'll help you."
-            )
+            raise                          # ADR-115: an error, not help text stored as if it were the result
 
     def transcribe_audio(self, audio_bytes: bytes, mime_type: str) -> str:
         """

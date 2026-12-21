@@ -22,15 +22,28 @@ def _api_key() -> str:
 class GeminiBackend(AIBackend):
     name = 'gemini'
 
-    def __init__(self):
+    def __init__(self, *, api_key: str = '', model: str = ''):
+        """``api_key`` and ``model``: an organization's own (ADR-115); without them the platform's."""
         self._client = None
         self._api_key = None
+        self._own_key, self._own_model = api_key, model
+
+    @property
+    def model(self) -> str:
+        return self._own_model or settings.GEMINI_MODEL
+
+    def _key(self) -> str:
+        return self._own_key or _api_key()
+
+    def _limit(self, max_tokens: int) -> int:
+        """Thinking counts against the limit; an organization may pick a model that thinks more."""
+        return max_tokens + settings.AI_REASONING_HEADROOM if self._own_key else max_tokens
 
     def is_configured(self) -> bool:
-        return bool(_api_key())
+        return bool(self._key())
 
     def _client_instance(self):
-        key = _api_key()
+        key = self._key()
         if self._client is None or key != self._api_key:
             from google import genai
             from google.genai import types
@@ -42,12 +55,12 @@ class GeminiBackend(AIBackend):
     def complete(self, prompt, *, system='', max_tokens=512, temperature=0.2,
                  json_mode=False, timeout=30.0) -> Completion:
         from google.genai import types
-        cfg = types.GenerateContentConfig(max_output_tokens=max_tokens, temperature=temperature,
+        cfg = types.GenerateContentConfig(max_output_tokens=self._limit(max_tokens), temperature=temperature,
                                           system_instruction=system or None,
                                           http_options=types.HttpOptions(timeout=int(timeout * 1000)))
         if json_mode:
             cfg.response_mime_type = 'application/json'
-        model = settings.GEMINI_MODEL
+        model = self.model
         response = self._client_instance().models.generate_content(model=model, contents=prompt, config=cfg)
         record_gemini_response(model, response)
         meta = getattr(response, 'usage_metadata', None)
@@ -60,7 +73,7 @@ class GeminiBackend(AIBackend):
     def step(self, system, messages, tools, *, max_tokens=1024, temperature=0.3, timeout=30.0) -> Step:
         from google.genai import types
         cfg = types.GenerateContentConfig(
-            system_instruction=system or None, temperature=temperature, max_output_tokens=max_tokens,
+            system_instruction=system or None, temperature=temperature, max_output_tokens=self._limit(max_tokens),
             http_options=types.HttpOptions(timeout=int(timeout * 1000)),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
@@ -68,7 +81,7 @@ class GeminiBackend(AIBackend):
             cfg.tools = [types.Tool(function_declarations=[
                 types.FunctionDeclaration(name=t['name'], description=t['description'],
                                           parameters_json_schema=t['parameters']) for t in tools])]
-        model = settings.GEMINI_MODEL
+        model = self.model
         response = self._client_instance().models.generate_content(
             model=model, contents=self._to_contents_v2(messages), config=cfg)
         record_gemini_response(model, response)          # per step: every round is counted
@@ -114,42 +127,56 @@ class GeminiBackend(AIBackend):
 
     def analyze_image(self, image_bytes: bytes, mime_type: str,
                       prompt: str) -> str:
-        from google import genai
         from google.genai import types
         client = self._client_instance()
         response = client.models.generate_content(
-            model=settings.GEMINI_MODEL,
+            model=self.model,
             contents=[
-                types.Part.from_text(prompt),
+                types.Part.from_text(text=prompt),
                 types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
             ],
             config=types.GenerateContentConfig(
-                max_output_tokens=800, temperature=0.1,
+                max_output_tokens=self._limit(800), temperature=0.1,
             ),
         )
-        record_gemini_response(settings.GEMINI_MODEL, response)
+        record_gemini_response(self.model, response)
         return (response.text or '').strip()
 
     def transcribe_audio(self, audio_bytes: bytes, mime_type: str) -> str:
-        from google import genai
         from google.genai import types
         client = self._client_instance()
         response = client.models.generate_content(
-            model=settings.GEMINI_MODEL,
+            model=self.model,
             contents=[
                 types.Part.from_text(
-                    "Transcribe this voice message exactly as spoken. "
+                    text="Transcribe this voice message exactly as spoken. "
                     "Output ONLY the transcription."
                 ),
                 types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
             ],
             config=types.GenerateContentConfig(
-                max_output_tokens=512, temperature=0.1,
+                max_output_tokens=self._limit(512), temperature=0.1,
             ),
         )
-        record_gemini_response(settings.GEMINI_MODEL, response)
+        record_gemini_response(self.model, response)
         return (response.text or '').strip()
+
+    def embed(self, texts, *, query=False) -> list:
+        from google.genai import types
+        response = self._client_instance().models.embed_content(
+            model=settings.GEMINI_EMBEDDING_MODEL, contents=texts, config=types.EmbedContentConfig(
+                task_type='RETRIEVAL_QUERY' if query else 'RETRIEVAL_DOCUMENT',
+                output_dimensionality=settings.KNOWLEDGE_EMBED_DIM))
+        return [e.values for e in (response.embeddings or [])]
+
+    def list_models(self) -> list[dict]:
+        rows = []
+        for m in self._client_instance().models.list():
+            if 'generateContent' in (m.supported_actions or ()):
+                name = (m.name or '').removeprefix('models/')
+                rows.append({'id': name, 'label': m.display_name or name})
+        return rows
 
     @property
     def label(self) -> str:
-        return f"gemini:{settings.GEMINI_MODEL}"
+        return f"gemini:{self.model}"

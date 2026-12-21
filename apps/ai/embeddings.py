@@ -5,6 +5,10 @@ Text embeddings for knowledge retrieval (T-4040c, owner decision 2026-11-30: Gem
 or raises :class:`EmbeddingUnavailable` (no key, provider error, wrong shape). Callers degrade:
 ingestion leaves the vector empty for a later run, retrieval falls back to full-text search.
 Query vectors are cached for a day (the same question costs one call).
+
+An organization with its own AI provider (ADR-115) has vectors of that provider's model, or none: the
+platform's model is used for it only with its consent. ``model_name`` names the vector space, so vectors of
+different models are never compared.
 """
 from __future__ import annotations
 
@@ -26,8 +30,22 @@ class EmbeddingUnavailable(RuntimeError):
     pass
 
 
-def model_name() -> str:
-    return settings.GEMINI_EMBEDDING_MODEL
+def _own(organization):
+    """(config, use it): the organization's provider, and whether it makes the vectors."""
+    from apps.ai import providers
+    config = providers.active(organization) if organization is not None else None
+    return config, config is not None and providers.capabilities(config)['embeddings']
+
+
+def model_name(organization=None) -> str:
+    """The vector space of an organization (None: the platform's); '' when it has none."""
+    config, own = _own(organization)
+    if config is None or (not own and config.platform_for_missing) or config.provider == 'gemini':
+        return settings.GEMINI_EMBEDDING_MODEL
+    if not own:
+        return ''
+    name = (config.options or {}).get('embedding_model') or settings.AI_ORG_OPENAI_EMBEDDING_MODEL
+    return f'{config.provider}:{name}'[:80]
 
 
 def _normalise(values) -> list[float]:
@@ -53,12 +71,23 @@ def _call(texts: list[str], task: str) -> list[list[float]]:
     return [e.values for e in (response.embeddings or [])]
 
 
-def embed(texts: list[str], task: str = DOCUMENT) -> list[list[float]]:
+def _call_own(config, texts: list[str], task: str) -> list[list[float]]:
+    from apps.ai import llm
+    try:
+        return llm._run_own(config, lambda b: b.embed(texts, query=task == QUERY), what='embed')[2]
+    except llm.LLMUnavailable as exc:
+        raise EmbeddingUnavailable(str(exc)) from None
+
+
+def embed(texts: list[str], task: str = DOCUMENT, organization=None) -> list[list[float]]:
+    config, own = _own(organization)
+    if config is not None and not own and not config.platform_for_missing:
+        raise EmbeddingUnavailable(f'{config.provider} makes no embeddings')
     out: list[list[float]] = []
     for i in range(0, len(texts), BATCH):
         batch = texts[i:i + BATCH]
         try:
-            vectors = _call(batch, task)
+            vectors = _call_own(config, batch, task) if own else _call(batch, task)
         except EmbeddingUnavailable:
             raise
         except Exception as exc:   # provider/network errors: never the caller's crash
@@ -70,15 +99,21 @@ def embed(texts: list[str], task: str = DOCUMENT) -> list[list[float]]:
     return out
 
 
-def embed_query(text: str) -> list[float]:
-    key = 'kq:' + hashlib.sha256(f'{model_name()}|{text}'.encode()).hexdigest()
+def embed_query(text: str, organization=None) -> list[float]:
+    space = model_name(organization)
+    if not space:
+        raise EmbeddingUnavailable('no embedding model')
+    config, own = _own(organization)
+    if own:                                    # one organization's server never answers for another
+        space = f'{organization.pk}|{space}'
+    key = 'kq:' + hashlib.sha256(f'{space}|{text}'.encode()).hexdigest()
     try:
         hit = cache.get(key)
     except Exception:
         hit = None
     if hit:
         return hit
-    vec = embed([text], QUERY)[0]
+    vec = embed([text], QUERY, organization)[0]
     try:
         cache.set(key, vec, QUERY_CACHE_S)
     except Exception:

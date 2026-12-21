@@ -1153,3 +1153,14 @@
 - **API / schema:** none. **Migration:** none.
 - **Tests:** `tests/test_fbg_admin.py::PersonalOrgOnLeavingTest` (4 new; the 2 removal cases fail on the old code, the 2 controls pass).
 
+## 2026-12-19 — Organization AI providers (ADR‑115, AI‑PRV)
+- **New:** `apps/ai/{providers,provider_views}.py`, `apps/ai/backends/{claude,chat_completions,ollama_native,wire,errors}.py`, `tests/test_org_ai_providers.py`.
+- **Changed, resolver:** `apps/ai/{llm,agent,service,faq,embeddings,knowledge_store,knowledge_views,tasks,scoring,views,openapi,urls,models,admin,kill_switch}.py`, `apps/ai/backends/{gemini,ollama}.py`, `apps/whatsapp/{router,stt_services}.py`, `apps/properties/{search,comparison_views,investment_views}.py`, `apps/verification/{services,views}.py`.
+- **Changed, support:** `apps/core/{outbound,throttles,log_filters}.py`, `apps/infra/db_router.py`, `config/settings/base.py`, `.env.example`.
+- **Migration:** `ai 0015_organization_ai_providers`: new table; `ai_interactions` gains `organization`, `own_provider` and an index. Reversible; the reverse deletes the stored keys.
+- **API:** additive: `ai/providers/…`, `ai/token-budget/` → `enforced`.
+- **Bugs found and fixed on the way:**
+  - Gemini photo and voice reading failed with the installed SDK (`Part.from_text` takes keywords only).
+  - Ollama returned setup help text as if it were the photo's content, so it could be stored as a document reading. It now raises.
+  - The comparison text, investment commentary and scam check did not pass the caller's organization, so its kill switch did not cover them.
+  - Clients were told that voice messages "need a Gemini API key".

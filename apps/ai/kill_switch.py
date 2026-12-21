@@ -47,6 +47,11 @@ def scope(organization=None, market: str | None = ''):
         _scope.reset(token)
 
 
+def current_organization():
+    """The organization of the surrounding turn, or None."""
+    return _scope.get()[0]
+
+
 def active(organization=None, market: str | None = ''):
     """The stop in force for a call, or None. Missing values come from the surrounding scope, else the default market."""
     from apps.markets.services import default_market_code, org_country

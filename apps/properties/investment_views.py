@@ -20,7 +20,7 @@ from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 
 from apps.ai.lang import AI_UNAVAILABLE_CODES, WEB_LANGUAGE_CHOICES
-from apps.core.permissions import FeatureEnabled
+from apps.core.permissions import FeatureEnabled, get_user_org
 
 from . import investment as I
 
@@ -187,7 +187,7 @@ class CommentaryView(APIView):
         lang = web_language(request.query_params.get('lang') or body.get('lang'))
         result = _calculate(request)
         try:
-            text = commentary(result, user=request.user, lang=lang)
+            text = commentary(result, user=request.user, lang=lang, organization=get_user_org(request.user))
         except LLMUnavailable as exc:
             stopped = isinstance(exc, AIStopped)
             return Response({**result, 'commentary': None,

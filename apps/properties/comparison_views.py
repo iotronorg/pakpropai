@@ -237,7 +237,8 @@ class CompareNarrativeView(APIView):
         out = K.compare(listings, currency=currency, viewer_org=viewer_org)
         headers = {'Cache-Control': 'private, no-store'}
         try:
-            text = narrative(out, country=listings[0].country, user=request.user, lang=lang)
+            text = narrative(out, country=listings[0].country, user=request.user, lang=lang,
+                             organization=viewer_org)
         except LLMUnavailable as exc:
             stopped = isinstance(exc, AIStopped)
             return Response({**out, 'narrative': None, 'code': 'ai.stopped' if stopped else 'ai.unavailable'},

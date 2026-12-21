@@ -112,7 +112,10 @@ def answer(message: str, intent, organization) -> Answer | None:
     fragment = P.market_fragment(country)
     if fragment is None:
         return None
-    key = _key(message, organization.pk, country, fragment.text)
+    from apps.ai import providers
+    own = providers.active(organization)       # a new provider does not repeat the old one's answers
+    owner = f'{organization.pk}:{own.provider}:{own.model}' if own else organization.pk
+    key = _key(message, owner, country, fragment.text)
     hit = cache.get(key)
     if hit:
         return None if hit == NOT_FAQ else Answer(hit, True)

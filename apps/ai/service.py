@@ -756,15 +756,16 @@ class AIServiceManager:
         from apps.resilience.resilience_engine import llm_provider_circuit
         _CANNED_FALLBACK = "I'm having a bit of trouble right now — please try again in a moment."
 
+        options = {'organization': organization, 'extra_context': extra_context,
+                   **({} if interactive else {'interactive': False})}
+        from apps.ai import providers
         try:
-            reply = llm_provider_circuit.call(
-                agent.chat,
-                phone, enriched_message, user,
-                organization=organization,
-                extra_context=extra_context,
-                **({} if interactive else {'interactive': False}),
-                fallback_fn=lambda: _CANNED_FALLBACK,
-            )
+            if providers.active(organization) is not None:
+                # ADR-115: the shared circuit is about the platform's providers; this one has its own.
+                reply = agent.chat(phone, enriched_message, user, **options)
+            else:
+                reply = llm_provider_circuit.call(agent.chat, phone, enriched_message, user, **options,
+                                                  fallback_fn=lambda: _CANNED_FALLBACK)
         except Exception as exc:
             logger.error("agent.chat failed phone=%s: %s", phone, exc, exc_info=True)
             reply = _CANNED_FALLBACK
@@ -835,7 +836,10 @@ class AIServiceManager:
     def _check_token_throttle(organization, org_id: str) -> Optional[str]:
         """Return fallback message string if org is throttled/hard_limited, else None."""
         try:
+            from apps.ai import providers
             from apps.ai.token_governor import BillingAlertService, SlidingWindowTokenBudget
+            if providers.active(organization) is not None:
+                return None                  # owner decision 2026-12-19: its own key is recorded, never limited
             if BillingAlertService.is_throttled(org_id):
                 from apps.config.services import SystemConfigService
                 return SystemConfigService.get(
@@ -1087,7 +1091,8 @@ class AIServiceManager:
             org_id=org_id, tokens_in=usage.tokens_in, tokens_out=usage.tokens_out,
             model=usage.model or 'llm', intent=intent.intent, cache_hit=False,
         )
-        if usage.total:
+        from apps.ai import kill_switch, providers
+        if usage.total and providers.active(kill_switch.current_organization()) is None:
             SlidingWindowTokenBudget.record_tokens(org_id, usage.tokens_in, usage.tokens_out)
 
     def _finish_faq(self, general, user, intent, message, org_id, organization, start) -> str:
@@ -1116,8 +1121,9 @@ class AIServiceManager:
             return
         try:
             from apps.ai.models import AIInteraction
+            from apps.ai.llm import log_organization
             AIInteraction.objects.create(
-                user=user,
+                user=user, organization_id=log_organization(),
                 interaction_type='chat',
                 model_used='direct_route' if direct else 'llm',
                 response_ms=response_ms,

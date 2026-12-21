@@ -60,6 +60,11 @@ class AIInteraction(models.Model):
                            null=True, blank=True,
                            related_name='ai_interactions'
                        )
+    # ADR-115: whose call it was; null = the platform's (and every row before 2026-12-19)
+    organization     = models.ForeignKey('organizations.Organization', on_delete=models.SET_NULL, null=True, blank=True,
+                                         related_name='ai_interactions')
+    # True: the organization's own provider answered, False: the platform's
+    own_provider     = models.BooleanField(default=False, db_default=False)
     interaction_type = models.CharField(max_length=30, choices=InteractionType.choices)
     prompt_tokens    = models.PositiveIntegerField(default=0)
     response_tokens  = models.PositiveIntegerField(default=0)
@@ -78,6 +83,7 @@ class AIInteraction(models.Model):
     class Meta:
         db_table = 'ai_interactions'
         ordering = ['-created_at']
+        indexes = [models.Index(fields=['organization', 'created_at'], name='ai_inter_org_created')]
 
     def __str__(self):
         return f"{self.interaction_type} — {self.model_used} ({self.prompt_tokens}+{self.response_tokens} tokens)"
@@ -336,3 +342,56 @@ class KnowledgeChunk(models.Model):
 
     def __str__(self):
         return f'{self.market} {self.title} #{self.position}'
+
+
+class AIProviderConfig(models.Model):
+    """
+    One AI provider an organization set up (ADR-115). At most one is in use (``is_active``); without one the
+    organization uses the platform's AI. Written through ``apps.ai.providers`` only; the key is encrypted at
+    rest and never leaves the server.
+    """
+    class Provider(models.TextChoices):
+        LOCAL    = 'local',    'Local'
+        GEMINI   = 'gemini',   'Google Gemini'
+        CLAUDE   = 'claude',   'Anthropic Claude'
+        OPENAI   = 'openai',   'OpenAI'
+        DEEPSEEK = 'deepseek', 'DeepSeek'
+
+    class Status(models.TextChoices):
+        UNTESTED  = 'untested',  'Not tested'
+        CONNECTED = 'connected', 'Connected'
+        FAILED    = 'failed',    'Connection failed'
+
+    id              = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization    = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE,
+                                        related_name='ai_provider_configs')
+    provider        = models.CharField(max_length=20, choices=Provider.choices)
+    api_key         = EncryptedTextField(blank=True, default='')
+    key_hint        = models.CharField(max_length=4, blank=True, default='')      # last four characters
+    model           = models.CharField(max_length=120, blank=True, default='')
+    base_url        = models.CharField(max_length=300, blank=True, default='')
+    options         = models.JSONField(default=dict, blank=True)      # provider-specific, see providers.CATALOGUE
+    # Owner decision 2026-12-19: voice notes and knowledge search may use the platform's AI only if allowed here.
+    platform_for_missing = models.BooleanField(default=False)
+    is_active       = models.BooleanField(default=False)
+    status          = models.CharField(max_length=10, choices=Status.choices, default=Status.UNTESTED)
+    last_error_code = models.CharField(max_length=40, blank=True, default='')
+    last_tested_at  = models.DateTimeField(null=True, blank=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    activated_at    = models.DateTimeField(null=True, blank=True)
+    updated_by      = models.ForeignKey('users.User', on_delete=models.SET_NULL, null=True, blank=True,
+                                        related_name='+')
+    created_at      = models.DateTimeField(auto_now_add=True)
+    updated_at      = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'ai_provider_configs'
+        ordering = ['organization', 'provider']
+        constraints = [
+            models.UniqueConstraint(fields=['organization', 'provider'], name='ai_provider_one_per_org'),
+            models.UniqueConstraint(fields=['organization'], condition=models.Q(is_active=True),
+                                    name='ai_provider_one_active'),
+        ]
+
+    def __str__(self):
+        return f'{self.organization_id} {self.provider}{" (active)" if self.is_active else ""}'

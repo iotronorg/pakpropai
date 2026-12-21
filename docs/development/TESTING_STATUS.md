@@ -406,3 +406,9 @@ Not measured yet (no coverage run executed). CI is configured with `--cov=apps`.
 - New: `test_ki123_privacy_log_on_trail` (8). Run on the old code before the change (first 7 tests): 4 failed (old table needed, request link lost, reversible subject, ID not matched); the 3 that compare fields, filters and readers passed on both.
 - `check`, `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean; schema identical to the frontend snapshot.
 - Not run: e2e journey, live providers.
+
+## 2026-12-19 — Organization AI providers (AI‑PRV)
+- Full suite on the final code: **3778 passed, 1 skipped, 0 failed** (1215 subtests, 1025 s). Bandit clean; migration `ai 0015` rehearsed forward, back and forward.
+- New: `test_org_ai_providers`: two organizations with different providers and keys, switching, no fallback, trust checks, each adapter's wire format, the settings API and who may use it, encryption, addresses (with a real local server), breaker, voice, photos, knowledge vectors, plan limits, a WhatsApp turn.
+- `makemigrations --check`, `spectacular --validate --fail-on-warn`: clean.
+- **Not run: real providers.** All five were simulated from their documentation (AI‑PRV‑9).

@@ -196,7 +196,7 @@ class OrgKnowledgeSourceView(APIView):
         if market:
             qs = qs.filter(market=market)
         from . import embeddings
-        model = embeddings.model_name()
+        model = embeddings.model_name(org) or '-'
         passages = [{'market': c.market, 'position': c.position, 'section': c.section, 'content': c.content,
                      'embedded': c.embedding is not None and c.embedding_model == model}
                     for c in qs.only('market', 'position', 'section', 'content', 'embedding', 'embedding_model')]

@@ -174,6 +174,20 @@ Priority: P0 (blocker) → P3.
 | T‑6040 | [x] | P2 | Release check command | ADR‑072. `apps/core/release_checks.py` + `manage.py check_release` (`--environment/--json/--strict/--verbose-ok`): settings (ENVIRONMENT, DEBUG, settings module, SECRET_KEY, hosts, encryption/hash/audit keys, https URLs, HTTPS flags, metrics token/IPs, DEFAULT_MARKET, AI provider keys, required platform config, geocoding key), frozen flags (fail in production, warn on staging; org overrides warn), dormant modules (regional DBs, partner feeds), pending migrations, Django deploy checks. `remote_deploy.sh` runs it before switching (older builds skip). Runbook + checklist §72. **Owner:** set `ENVIRONMENT`, run it on each server before the first deploy |
 | T‑6050 | [x] | P2 | Capacity and recovery notes | ADR‑075, [capacity runbook](../runbooks/capacity.md). Owner: RPO 24 h / RTO 4 h (RTO budget 3 h 15 min + margin), WAL archiving documented as the upgrade path. **KI‑132 done (option A):** `web` = gunicorn gthread 2×8, new `ws` = daphne for `/ws/`, deploy and rollback include it, proxy rule in deploy.md. **KI‑133 fixed** (Redis `volatile-lru`). Sizing per server, DB-connection budget (~30/100), PgBouncer threshold. Also **KI‑128 fixed** (`PLATFORM_ONLY_KEYS`) |
 
+## AI‑PRV — Organization AI providers (owner request 2026‑12‑19, ADR‑115)
+
+| ID | Status | P | Task | Notes |
+|---|---|---|---|---|
+| AI‑PRV‑1 | [x] | P1 | Assessment and architecture | ADR‑115; three owner decisions |
+| AI‑PRV‑2 | [x] | P1 | Guarded transport, error codes, five providers | `apps/ai/backends/`, `core/outbound.bounded` |
+| AI‑PRV‑3 | [x] | P1 | Model, encryption, resolver, health | `apps/ai/{models,providers}.py`, migration `ai 0015` |
+| AI‑PRV‑4 | [x] | P1 | Settings API: list, save, test, models, switch, back, delete | `apps/ai/provider_views.py` |
+| AI‑PRV‑5 | [x] | P1 | Every AI call site uses the resolver | chat, tools, photos, documents, voice, knowledge, FAQ, search, summaries, replies, campaigns, listing texts, comparison, investment, scam check |
+| AI‑PRV‑6 | [x] | P1 | Settings page | `/w/{org}/settings/ai-provider`, en/ar/ur |
+| AI‑PRV‑7 | [x] | P1 | Tests: adapters, two organizations, API, addresses, call sites, page | `tests/test_org_ai_providers.py`; web `ai-provider.test.tsx`, `smoke/ai-provider.spec.ts` |
+| AI‑PRV‑8 | [x] | P2 | Docs | ADR‑115, checklist §97, user guide |
+| AI‑PRV‑9 | [!] | P1 | Check with a real key of each provider | Needs the owner's keys. So far the providers were simulated |
+
 ## MVP acceptance criteria (MVP_SCOPE §6) — cross-milestone
 
 | ID | Status | P | Task | Notes |

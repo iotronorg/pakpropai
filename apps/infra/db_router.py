@@ -27,7 +27,9 @@ _ctx = threading.local()
 # Models that live on the primary database only, whatever the org's region (ADR-080): the knowledge
 # corpus is market content, not personal data, and needs pgvector, which regional clusters need not have.
 # Org-scoped knowledge for a regionally resident org is refused at ingestion (apps.ai.knowledge_store).
-PRIMARY_ONLY = frozenset({'ai.knowledgechunk'})
+# ``ai.aiproviderconfig`` is read by workers, which have no region in context: one place, or a worker would not
+# find the organization's choice (ADR-115). It holds no personal data.
+PRIMARY_ONLY = frozenset({'ai.knowledgechunk', 'ai.aiproviderconfig'})
 
 
 # ── Public API for middleware ─────────────────────────────────────────────────

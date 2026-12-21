@@ -1632,3 +1632,39 @@ Format: ID · Date · Context · Problem · Options · Decision · Reasoning · 
 - The subject is `blind_index('privacy-subject:' + phone)`. **Rule:** never store a plain hash of a phone or ID number.
 - **Security events (KI‑163, owner 2026‑12‑14: redact on erasure, no retention period):** `security/events/` reads the trail in the same shape; `record_hash` is now the trail's. Erasure also empties the older table's copy, which breaks that table's own chain, so its check is removed: `security/chain-verify/` checks the newest rows of the trail, whose chain survives redaction.
 - Limit: an event with only an address and no account cannot be tied to a person and is not emptied.
+
+### ADR‑115 — An organization can use its own AI provider (2026‑12‑19, AI‑PRV)
+- **Decision:** each organization uses the platform's AI (default) or one provider of its own: Local, Gemini, Claude, OpenAI or DeepSeek. `apps/ai/providers.py` is the only place that decides: `active(organization)` is read on every model call, in web requests and workers alike, so a change applies to the next call.
+- **Owner decisions (2026‑12‑19):**
+  - What a provider cannot do (voice notes, knowledge vectors) uses the platform's AI only if the organization allows it (`platform_for_missing`, off by default). Otherwise: "please type" and text search.
+  - Usage with an own key is recorded, never limited. The plan limit counts platform usage only (`token-budget/` → `enforced`).
+  - Listing photo review, property score and verification documents always run on the platform's AI (`PLATFORM_CHECKS`): an organization does not choose who grades it. The settings page says so.
+- **No silent fallback:** with an own provider there is no failover. A failure raises `LLMUnavailable` (`FeatureUnsupported` when the provider lacks the ability) and users see the existing "unavailable" replies. If the choice cannot be read, the call fails; it does not go to the platform.
+- **Who the organization is:** the one passed to `llm.*`, else the one of the surrounding turn (`kill_switch.scope`). No organization (a person on their own, the platform's WhatsApp number) = platform AI. Never taken from a request body.
+
+| Piece | Where |
+|---|---|
+| Interface | methods `complete`, `step` (one model call with tools), `analyze_image`, `transcribe_audio`, `embed`, `list_models`; `label`. Tool loops stay in `apps/ai/runtime.py` |
+| Adapters | `backends/claude.py`, `backends/gemini.py`, `backends/chat_completions.py` (OpenAI, DeepSeek, Local), `backends/ollama_native.py` (Local, Ollama's own API) |
+| Errors | `backends/errors.py`: one code per cause; provider texts are never shown, stored or logged (they can quote the key) |
+| Transport | `backends/wire.py` → `core/outbound.bounded`: public peers only (checked on the connected socket), no redirects, size cap, overall deadline, no proxy variables |
+| Storage | `AIProviderConfig` (`ai_provider_configs`): one row per organization and provider, one active (database constraint). `api_key` is an `EncryptedTextField`, covered by `rotate_field_keys` |
+| API | `apps/ai/provider_views.py`, `/api/v1/ai/providers/…`, owner and org admin only |
+
+| | Conversations, tools | Photos | Voice notes | Knowledge vectors |
+|---|---|---|---|---|
+| Gemini | yes | yes | yes | yes |
+| OpenAI | yes | yes | yes (`whisper-1`) | yes (`text-embedding-3-small`, 768 dimensions) |
+| Claude | yes | yes | no | no |
+| DeepSeek | yes | no | no | no |
+| Local | yes (the model must support tools) | with a photo model | with a voice model (not with Ollama) | with a model of 768 dimensions |
+
+- **Connected means tested:** switching on, or changing the one in use, first makes a real call with a tool definition; if it fails nothing is saved. Saving alone gives `untested`.
+- **Keys:** write‑only; responses carry `has_api_key` and the last four characters. The stored key is never sent to a changed address (`required_for_new_address`), or an admin could read it on their own server.
+- **Local addresses:** public `https://` only. The operator can allow internal hosts with `AI_LOCAL_ALLOWED_HOSTS`; then every organization can use them.
+- **Health:** a circuit breaker per configuration; another organization with the same provider is unaffected. A refused key, empty balance or repeated failure marks the configuration and notifies the owner once a day.
+- **Knowledge vectors:** `embedding_model` names the vector space, so vectors of different models are never compared. Switching queues `reembed_org_knowledge_task`; text search works meanwhile. `embed_pending()` works per organization, so one organization's text never goes to another provider.
+- **Caches:** model answers and FAQ answers of an own provider are keyed by organization, provider and model.
+- **Models are not listed in code:** the page reads the provider's own list with the key; a name can also be typed. Parameters a model refuses are learned from its error and remembered (`chat_completions.py`).
+- **Adding a provider:** an adapter, a `CATALOGUE` entry, a branch in `build`, a `Provider` choice (migration); in the web app a name, texts and a logo.
+- **Rejected:** vendor SDKs (they would bypass the guarded transport and add dependencies; Gemini keeps its SDK, with a fixed Google address); storing the choice in `SystemConfig` (platform‑wide).

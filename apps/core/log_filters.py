@@ -30,9 +30,15 @@ _PHONE = re.compile(r'(?<![\w.])(?<!id=)\+?\d{10,15}(?![\w.])')
 _EMAIL = re.compile(r'([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})')
 
 
+# ADR-115: provider keys organizations typed in. Nothing should log one; if something does, it stays unreadable.
+_SECRET = re.compile(r'\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|enc1:[A-Za-z0-9_=-]{20,})'
+                     r'|(?<=Bearer )[A-Za-z0-9._~+/=-]{12,}')
+
+
 def mask_personal(text: str) -> str:
     if not text:
         return text
+    text = _SECRET.sub('[secret]', text)
     text = _PHONE.sub(lambda m: ('+' if m.group().startswith('+') else '') + '…' + m.group()[-3:], text)
     return _EMAIL.sub(r'\1***@\2', text)
 
@@ -79,7 +85,7 @@ class PersonalDataFilter(logging.Filter):
 # variables of every frame (the SDK's default), and in this product those are phone numbers, client
 # message text and document fields: ``include_local_variables`` is off in settings, and every string left
 # in the event (breadcrumbs, extra, tags, request) goes through the same masking as the logs.
-SENTRY_SCRUB_KEYS = ('password', 'token', 'otp', 'secret', 'api_key', 'access_token', 'code', 'cnic',
+SENTRY_SCRUB_KEYS = ('password', 'token', 'otp', 'secret', 'api_key', 'credential', 'access_token', 'code', 'cnic',
                      'national_id', 'tax_id', 'ntn')
 
 

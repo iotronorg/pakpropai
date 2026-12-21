@@ -4,8 +4,15 @@ from apps.ai.cost_views import AICostReportView
 from apps.ai.kill_switch_views import KillSwitchListView, KillSwitchReleaseView
 from apps.ai import ops_views as O
 from apps.ai.knowledge_views import OrgKnowledgeSourceView, OrgKnowledgeView
+from apps.ai import provider_views as V
 
 urlpatterns = [
+    # An organization's own AI provider (ADR-115)
+    path('providers/', V.AIProviderListView.as_view(), name='ai-providers'),
+    path('providers/use-platform/', V.AIProviderUsePlatformView.as_view(), name='ai-providers-use-platform'),
+    path('providers/<str:provider>/', V.AIProviderDetailView.as_view(), name='ai-provider'),
+    path('providers/<str:provider>/test/', V.AIProviderTestView.as_view(), name='ai-provider-test'),
+    path('providers/<str:provider>/models/', V.AIProviderModelsView.as_view(), name='ai-provider-models'),
     path('token-usage/', TokenUsageStatsView.as_view(), name='ai-token-usage'),
     path('token-budget/', TokenBudgetStatusView.as_view(), name='ai-token-budget'),
     path('costs/', AICostReportView.as_view(), name='ai-costs'),

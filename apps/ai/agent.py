@@ -51,7 +51,7 @@ class RealTronAgent:
         voice, evals): side-effect tools are then not offered (T-2012).
         """
         from apps.ai import llm
-        if not llm.any_configured():           # T-1120: any provider in AI_PROVIDER_ORDER
+        if not llm.any_configured(organization):           # T-1120: any provider in AI_PROVIDER_ORDER
             return (
                 "AI service is not configured yet.\n"
                 "Please ask the admin to set the Gemini API key in System Setup.\n\n"
@@ -81,7 +81,8 @@ class RealTronAgent:
 
         result = None
         try:
-            result = llm.chat(message, history, tools, system_prompt, user=user, log=False)
+            result = llm.chat(message, history, tools, system_prompt, user=user, log=False,
+                              organization=organization)
             reply = result.text
             tracing.note_llm(result)
         except Exception as exc:
@@ -89,7 +90,7 @@ class RealTronAgent:
             logger.error(f"Backend chat failed phone={phone}: {exc}", exc_info=True)
             reply = self._error_reply()
 
-        self._log(user, message, reply, int((time.time() - start) * 1000), result)
+        self._log(user, message, reply, int((time.time() - start) * 1000), result, organization)
         return reply
 
     def chat_with_image(self, phone: str, image_bytes: bytes, mime_type: str,
@@ -98,7 +99,7 @@ class RealTronAgent:
         from apps.ai import kill_switch, llm
         if kill_switch.is_stopped(organization):
             return kill_switch.paused_reply(caption)
-        if not llm.any_configured():
+        if not llm.any_configured(organization):
             return "AI service not configured. Please set the Gemini API key in System Setup."
 
         from apps.ai import tools as tool_module
@@ -111,6 +112,8 @@ class RealTronAgent:
                                {'caption': caption or 'User sent a property-related image.'},
                                country=getattr(organization, 'country', None), organization=organization, user=user,
                                interaction_type='ocr').text
+        except llm.FeatureUnsupported:         # ADR-115: say so; another photo would not help
+            reply = "I can't read photos here. Please describe in text what you need help with."
         except Exception as exc:
             logger.error(f"Image analysis failed: {exc}")
             reply = "Unable to analyze the image right now. Please describe what you need help with."
@@ -132,10 +135,12 @@ class RealTronAgent:
         doc_type = detect_doc_type(caption, org_country=org_country)
         prompt   = ocr_prompt(doc_type, caption, org_country=org_country)
 
-        try:
-            from apps.ai import llm                  # KI-059: provider failover + prompt provenance
+        from apps.ai import llm
+        try:                                         # KI-059: provider failover + prompt provenance
             raw_ocr = llm.vision('document.ocr.whatsapp', image_bytes, mime_type, {'guidance': prompt},
                                  country=org_country, organization=organization, user=user).text
+        except llm.FeatureUnsupported:               # ADR-115
+            return "I can't read documents here. Please type the details, or ask for an agent to help you."
         except Exception as exc:
             logger.error(f"Document OCR failed: {exc}")
             return (
@@ -310,16 +315,18 @@ class RealTronAgent:
 
     # ─── Logging ──────────────────────────────────────────────────────────────
 
-    def _log(self, user, message: str, reply: str, response_ms: int, result=None):
+    def _log(self, user, message: str, reply: str, response_ms: int, result=None, organization=None):
         try:
+            from apps.ai.llm import log_organization
             from apps.ai.models import AIInteraction
             from apps.ai.usage import current_usage
             usage = current_usage()
             AIInteraction.objects.create(
-                user=user,
+                user=user, organization_id=log_organization(organization),
                 interaction_type='chat',                              # KI-020
                 model_used=(result.model if result else 'unknown')[:50],
                 provider=result.provider if result else '',
+                own_provider=bool(result and result.own),
                 **(result.prompt.ref if result and result.prompt else {}),
                 prompt_tokens=usage.tokens_in,
                 response_tokens=usage.tokens_out,

@@ -288,6 +288,7 @@ REST_FRAMEWORK = {
         'search_parse':      env('SEARCH_PARSE_RATE', default='60/hour'),       # FBG-147, model calls
         'investment_commentary': env('INVESTMENT_COMMENTARY_RATE', default='20/hour'),   # T-4010, model calls
         'knowledge_upload':  env('KNOWLEDGE_UPLOAD_RATE', default='30/hour'),   # T-4040d, embedding calls
+        'ai_provider':       env('AI_PROVIDER_CHANGE_RATE', default='30/hour'),   # ADR-115: each one calls a provider
         'whatsapp_webhook':  '300/min',  # 300 msgs/min per phone_number_id (~5/sec burst cap)
         'public_verify':     '50/min',   # viral referral click-tracking
         'public_convert':    '20/min',   # viral referral lead creation
@@ -350,6 +351,7 @@ SPECTACULAR_SETTINGS = {
     'SORT_OPERATIONS': True,
     # Agent and membership both have an `employment_type` choice set.
     'ENUM_NAME_OVERRIDES': {
+        'AIProviderEnum': 'apps.ai.models.AIProviderConfig.Provider',
         'AgentEmploymentTypeEnum': 'apps.agents.models.Agent.EmploymentType',
         'MembershipEmploymentTypeEnum': 'apps.organizations.models.OrganizationMembership.EmploymentType',
         'AreaUnitEnum': 'apps.properties.models.Property.AreaUnit',   # size_unit + deprecated area_unit
@@ -796,6 +798,16 @@ LOCAL_MODEL        = env('LOCAL_MODEL',        default='qwen2.5:7b')
 LOCAL_VISION_MODEL = env('LOCAL_VISION_MODEL', default='llava:7b')
 OLLAMA_BASE_URL    = env('OLLAMA_BASE_URL',    default='http://localhost:11434')
 
+# ADR-115: an organization's own AI provider (Settings > AI provider). Keys are stored encrypted
+# (FIELD_ENCRYPTION_KEYS); the variables above stay the platform's own AI.
+# Internal hosts organizations may use as a Local endpoint ("host" or "host:port"). Empty: public HTTPS only.
+AI_LOCAL_ALLOWED_HOSTS = env.list('AI_LOCAL_ALLOWED_HOSTS', default=[])
+# Output tokens added to every limit for organization providers: models that reason count it as output.
+AI_REASONING_HEADROOM  = env.int('AI_REASONING_HEADROOM', default=4096)
+# Used for OpenAI organizations that name no other model for these two jobs.
+AI_ORG_OPENAI_TRANSCRIPTION_MODEL = env('AI_ORG_OPENAI_TRANSCRIPTION_MODEL', default='whisper-1')
+AI_ORG_OPENAI_EMBEDDING_MODEL     = env('AI_ORG_OPENAI_EMBEDDING_MODEL', default='text-embedding-3-small')
+
 # Media files (uploaded docs, generated PDFs)
 MEDIA_URL  = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
@@ -979,4 +991,7 @@ PRIVACY_MASK_FIELD_ALLOWLIST = [
     # and emails included; the file upload's text follows the same rule (ai.knowledge_views).
     {'path': r'^/api/v1/ai/knowledge/$', 'methods': ['POST'],
      'fields': ['text', 'title']},
+    # ADR-115: digits inside a key, model id or address are not personal data; a masked key would not work.
+    {'path': r'^/api/v1/ai/providers/(local|gemini|claude|openai|deepseek)/(models/|test/)?$', 'methods': ['POST', 'PUT'],
+     'fields': ['api_key', 'model', 'base_url', 'options']},
 ]

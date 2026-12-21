@@ -734,3 +734,11 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - A fresh database (production) needs nothing.
 - **Behaviour change:** erasing a person empties the address and request details of their security events.
 - A server that already holds data: people erased before this version keep those details in `api_security_events`. Security events from before the audit trail are not listed. The privacy log and the organizations' erasure list start from what the audit trail has, and erasure requests from before this version are not linked to their organization there. Sanction records with an ID number: run `sync_sanctions` again, and remove and re‑add the ones entered in the console.
+
+## 97. Organization AI providers (ADR‑115)
+- [ ] Migration `ai 0015` (new table; two columns and an index on `ai_interactions`). `FIELD_ENCRYPTION_KEYS` must be set: the providers' keys are encrypted with it.
+- [ ] Web **and** worker servers need outbound https to `api.openai.com`, `api.anthropic.com`, `api.deepseek.com`, `generativelanguage.googleapis.com` and to organizations' own servers. A proxy set by environment variable is not used.
+- Optional settings (`.env.example`): `AI_LOCAL_ALLOWED_HOSTS` (leave empty in production unless you host a shared model), `AI_REASONING_HEADROOM`, `AI_PROVIDER_CHANGE_RATE`, `AI_ORG_OPENAI_TRANSCRIPTION_MODEL`, `AI_ORG_OPENAI_EMBEDDING_MODEL`.
+- [ ] Before announcing it, test one real key per provider: Settings → AI provider → Test connection, then a WhatsApp message, a photo and a voice note.
+- Nothing changes for an organization until its owner or an admin switches.
+- **Rollback:** to send everyone back to the platform's AI without a deploy: `AIProviderConfig.objects.update(is_active=False)`. Reversing the migration deletes the stored keys.

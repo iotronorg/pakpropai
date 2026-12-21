@@ -439,8 +439,11 @@ class PropertySearchService:
             return
         try:
             from django.conf import settings
-            if getattr(settings, 'AI_BACKEND', 'gemini') == 'local':
-                return  # skip Gemini call in local mode — no quota to burn
+
+            from apps.ai import providers
+            own = providers.active()           # ADR-115: the organization of the surrounding turn
+            if (own.provider if own else getattr(settings, 'AI_BACKEND', 'gemini')) == 'local':
+                return  # a local model is too slow for this extra call
             from apps.ai.scoring import batch_verdicts
             verdicts = batch_verdicts(unscored)
             for r in unscored:

@@ -88,7 +88,8 @@ class FraudCheckService:
         return bool(cache.get(cls._key(token)))
 
     @classmethod
-    def check(cls, query: str, user=None, market: str | None = None, language: str = 'en') -> dict:
+    def check(cls, query: str, user=None, market: str | None = None, language: str = 'en',
+              organization=None) -> dict:
         """
         FBG-165: the fixed answers carry codes beside their English text (``code``, ``flag_codes``,
         ``recommendation_code``, ``verify_step_codes``, ``params``); the steps are the market's. The
@@ -112,7 +113,7 @@ class FraudCheckService:
 
         # 2. AI-powered analysis
         try:
-            ai_result = _ai_fraud_check(query, country=market, language=language)
+            ai_result = _ai_fraud_check(query, country=market, language=language, organization=organization)
         except Exception as exc:
             logger.error(f"Fraud AI failed: {exc}")
             return {

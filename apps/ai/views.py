@@ -146,12 +146,13 @@ class TokenBudgetStatusView(APIView):
             from apps.core.scope import ADMINS, VIEWER, org_for_roles
             org = org_for_roles(request.user, ADMINS + (VIEWER,))
         status = SlidingWindowTokenBudget.check_budget(str(org.id), org)
-        from apps.ai import kill_switch
+        from apps.ai import kill_switch, providers
         stop = kill_switch.active(organization=org)                      # FBG-140: the platform's stop in force
         return Response({
             'used': status.used,
             'limit': status.limit,
             'percent': status.percent,
             'state': status.state,
+            'enforced': providers.active(org) is None,          # ADR-115: not with the organization's own provider
             'stopped': {'scope': stop.scope, 'since': stop.created_at} if stop else None,
         })

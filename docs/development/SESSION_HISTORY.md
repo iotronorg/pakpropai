@@ -1111,3 +1111,12 @@
 ### Handoff → session 72
 1. `git status`: sessions 70 and 71 uncommitted on `25b6922`; new files also `tests/test_ki123_privacy_log_on_trail.py`, `tests/test_ki163_security_events_on_trail.py`. **Do not commit** unless the owner asks.
 2. No approved task is free of owner inputs. With a server: QA‑REL‑001. With credentials: INT‑PRV‑001. After the first production release: PROD‑MIG‑001, and ask the owner about dropping the three old log tables (writers would then call `audit.record` directly).
+
+## 2026-12-19 — Organization AI providers (AI‑PRV, ADR‑115)
+- **Objective:** every organization chooses its own AI provider; the owner's request, with three owner decisions (ADR‑115).
+- **Completed:** assessment, adapters, resolver, API, every AI call site, settings page (frontend), tests, docs. Task list: DEVELOPMENT_TASKS → "AI‑PRV".
+- **Tests:** Full suite on the final code: **3778 passed, 1 skipped, 0 failed** (1215 subtests, 1025 s). Bandit clean; migration `ai 0015` rehearsed forward, back and forward. **Not committed.**
+
+### Handoff
+1. `git status` in both repos: all of this is uncommitted. Deploy the backend first (migration `ai 0015`), then the web app.
+2. Open: AI‑PRV‑9, a check with real keys of each provider (owner).

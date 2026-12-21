@@ -215,8 +215,8 @@ class MessageRouter:
                 # rather than a dead-end error message.
                 text = (
                     "The user sent a voice message but it could not be transcribed. "
-                    "Apologize briefly, explain that voice messages need a Gemini API key to work "
-                    "when using the local AI backend, and ask them to type their question instead. "
+                    "Apologize briefly, say that you cannot listen to voice messages right now, "
+                    "and ask them to type their question instead. "
                     "Keep it short and bilingual (English + Urdu)."
                 )
             display_body = f"[voice] {text}"
@@ -579,6 +579,10 @@ class MessageRouter:
             logger.debug(f"[AUDIO] phone={phone} downloading media_id={media_id}")
             audio_bytes = get_wa_client(org).download_media(media_id)
             logger.debug(f"[AUDIO] downloaded {len(audio_bytes)} bytes, mime={mime_type}")
+            from apps.ai import providers
+            if providers.active(org) is not None:            # ADR-115: not through the platform's circuit
+                from apps.whatsapp.stt_services import STTService
+                return STTService.transcribe(audio_bytes, mime_type, organization=org).text
             from apps.ai.agent import get_agent
             from apps.resilience.resilience_engine import whisper_stt_circuit
             from apps.resilience.fallbacks import WhisperLocalFallback

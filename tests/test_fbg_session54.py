@@ -121,7 +121,7 @@ class FraudDeskTest(TestCase):
     def test_ai_answer_in_the_language_and_market(self):
         with patch('apps.verification.services._ai_fraud_check', return_value={'risk': 'low', 'flags': []}) as ai:
             r = self.check(self.dev, market='AE', language='ar')
-        self.assertEqual(ai.call_args.kwargs, {'country': 'AE', 'language': 'ar'})
+        self.assertEqual(ai.call_args.kwargs, {'country': 'AE', 'language': 'ar', 'organization': self.org})
         self.assertEqual((r.data['source'], r.data['code'], r.data['language']), ('ai', None, 'ar'))
 
     def test_unavailable_and_bad_input(self):

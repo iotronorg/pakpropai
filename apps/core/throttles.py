@@ -123,6 +123,11 @@ class KnowledgeUploadThrottle(RoleAwareUserThrottle):
     scope = 'knowledge_upload'
 
 
+class AIProviderThrottle(RoleAwareUserThrottle):
+    """ADR-115: saving, testing and listing models call the provider (and an address the user typed)."""
+    scope = 'ai_provider'
+
+
 class ScorePropertyThrottle(RoleAwareUserThrottle):
     """15 rescores/min — each rescore queues an AI Celery task."""
     scope = 'score_property'

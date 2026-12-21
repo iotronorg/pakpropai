@@ -75,8 +75,10 @@ class FraudCheckView(APIView):
         if len(query) > 500:
             raise ApiError('query too long (max 500 chars)', 'verification.query_too_long', 400)
         from apps.ai.lang import web_language
+        from apps.core.permissions import get_user_org
         language = web_language(request.data.get('language'), field='language')
-        result = FraudCheckService.check(query, user=request.user, market=_fraud_market(request), language=language)
+        result = FraudCheckService.check(query, user=request.user, market=_fraud_market(request), language=language,
+                                         organization=get_user_org(request.user))
         return Response(result)
 
 

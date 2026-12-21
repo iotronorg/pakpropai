@@ -110,3 +110,19 @@ def embed_org_knowledge_task(self, org_id: str, source: str, market: str) -> Non
         except self.MaxRetriesExceededError:
             logger.warning('embed_org_knowledge: %d passages left without vectors org=%s',
                            stats['pending_embedding'], org_id)
+
+
+@shared_task(bind=True, ignore_result=True, max_retries=5, default_retry_delay=300, queue='default')
+def reembed_org_knowledge_task(self, org_id: str) -> None:
+    """ADR-115: after a provider change the organization's passages need vectors of the new model.
+    Text search covers them meanwhile."""
+    from apps.ai import knowledge_store as K
+    from apps.organizations.models import Organization
+    org = Organization.objects.filter(pk=org_id).first()
+    if org is None:
+        return
+    if K.embed_pending(K.outdated(org)).get('pending_embedding'):
+        try:
+            raise self.retry()
+        except self.MaxRetriesExceededError:
+            logger.warning('reembed_org_knowledge: passages left without vectors org=%s', org_id)
