@@ -75,3 +75,8 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑22 | QA‑BE‑059 | `config/settings/base.py`, `apps/whatsapp/`, `apps/campaigns/campaign_manager.py` | One Meta address, v25.0 |
 | 2026‑12‑22 | QA‑BE‑060 | `apps/leads/privacy.py`, `scope.py`, `views.py`; `apps/organizations/`; `apps/marketplace/views.py`; `apps/voice/views.py`; `apps/verification/serializers.py`; `apps/whatsapp/control.py`, `views.py`; `apps/properties/serializers.py` | Constant queries; photo without a file |
 | 2026‑12‑22 | (test) | `tests/test_qa_paid_and_queued.py` (9), `tests/test_qa_list_queries.py` (10); four existing tests adapted to queueing after the save | Regression tests |
+| 2026‑12‑22 | QA‑BE‑061 | `apps/leads/` (`scope.py`, `assignment.py`, `pipeline.py`, `signals.py`), `apps/enquiries/services.py`, `apps/viewings/services.py`, `apps/organizations/membership.py`, `apps/compliance/erasure.py` | Membership decides without the header too; leads, tasks, viewings and listings handed over when someone leaves |
+| 2026‑12‑22 | QA‑BE‑062, 063 | `apps/whatsapp/media_services.py`, `tasks.py`, `inbound_resilience.py` | Organization's own token, normalised type; retries, late acknowledgement, dead‑letter list |
+| 2026‑12‑22 | QA‑BE‑064, 065 | `apps/whatsapp/router.py`, `apps/leads/views.py` | Refused text logged to the conversation; viewing status re‑read under a lock |
+| 2026‑12‑22 | QA‑BE‑066, 067 | `apps/whatsapp/resend.py`, `apps/leads/messaging.py` | Number before buffer, one failure does not stop the rest; key claimed before the send |
+| 2026‑12‑22 | (test) | `tests/test_qa_former_members.py` (15), `tests/test_qa_whatsapp_media.py` (10), `tests/test_qa_message_sends.py` (5) | Regression tests |

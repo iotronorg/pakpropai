@@ -304,6 +304,8 @@ class MessageRouter:
             except ValueError:
                 cls._close_confirmation(phone, org)
                 logger.warning("Injection attempt from %s: %d characters", phone, len(raw_text))   # QA-BE-028: no message text
+                # QA-BE-064: ordinary text can match ("Security system: yes"); the AI does not read it, the team can.
+                cls._log_inbound(message_data, session_db, raw_text.replace('\x00', '')[:_MAX_TEXT_LEN], msg_type)
                 cls._send_and_log(
                     phone,
                     "I can't process that message. Please ask about properties, verification, or tax advice.",

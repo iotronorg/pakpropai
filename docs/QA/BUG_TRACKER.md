@@ -446,3 +446,37 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - **Severity:** P3 · organizations (4 queries per row), marketplace submissions and ledger (2), voice calls (2), viewings, verification queue, AI statistics, WhatsApp conversations nobody answered (1)
 - **Fix:** each list now uses the same number of queries whatever its length. A photo row without a file no longer fails the whole listings list with a 500.
 - **Scan:** repeated with 6–18 more rows per table, tables that were empty filled with 8: 95 of 250 list answers (path and role) had 5 or more rows, and none grows with its rows. The rest stayed short or empty and are not proven.
+
+## Session 11 (2026‑12‑22): people who left an organization, WhatsApp media, messages lost or sent twice
+
+### QA‑BE‑061 — Former members kept seeing the old agency's leads and stayed on its records
+- **Severity:** P1 (privacy) · `apps/leads/scope.py`, `assignment.py`, `pipeline.py`, `signals.py`, `views.py`; `apps/enquiries/services.py`; `apps/viewings/services.py`; `apps/organizations/membership.py`; `apps/compliance/erasure.py`
+- **Found:** an agent removed from an organization, or moved to another, could still read its leads and viewings by leaving out the organization header: without it "assigned to me" decided, not membership. They also kept getting hot‑lead WhatsApp alerts with the client's number, and hand‑off notices. Their clients were offered no viewing times and listings still named them. The app tells the owner "They lose access to this organization at once".
+- **Fix:** without the header, an agent sees only leads and viewings of organizations they still work for (or of none). When someone is removed, made a viewer, leaves or erases their account: open leads go back to the organization's queue with an activity row, open tasks and upcoming viewings lose their agent, listings lose the assigned agent, and the managers are told in the app. Closed leads and past viewings keep the name. A reopened lead or a returning client never goes back to someone who left.
+- **Behaviour to know:** existing rows of people who left before this change are not rewritten; access is closed for them all the same.
+
+### QA‑BE‑062 — Voice notes were never transcribed; media of organizations on their own number never fetched
+- **Severity:** P1 · `apps/whatsapp/media_services.py`, `tasks.py`
+- **Root cause:** WhatsApp sends voice notes as `audio/ogg; codecs=opus`, refused by an exact type match. Files were asked for with the platform's token, but a media id only answers to the account that received it.
+- **Not verified:** a download from the real Meta (no account here).
+
+### QA‑BE‑063 — Photos, voice notes and documents lost on a passing fault
+- **Severity:** P2 · `apps/whatsapp/tasks.py`, `media_services.py`, `inbound_resilience.py`
+- **Root cause:** Meta 5xx, 403 and cut‑off downloads were not caught; the last rate‑limit retry dropped the message; a killed worker lost the task; a message counted as answered before it was queued; a database outage was swallowed.
+- **Fix:** passing faults are retried, then the client is answered; the task survives a killed worker; what cannot be queued goes to the dead‑letter list.
+
+### QA‑BE‑064 — A message refused by the injection filter never appeared in the inbox
+- **Severity:** P3 · `apps/whatsapp/router.py` · ordinary text such as "Security system: yes" could be refused with nobody on the team seeing it. It is now logged to the conversation.
+
+### QA‑BE‑065 — Confirming a viewing could overwrite the client's cancellation
+- **Severity:** P3 · `apps/leads/views.py` · the status is read again under a lock before it changes.
+
+### QA‑BE‑066 — One organization without a WhatsApp number stopped every other organization's resends
+- **Severity:** P2 · `apps/whatsapp/resend.py`
+- **Root cause:** replies waiting to be sent again were taken out of the buffer before the organization's number was looked up. A disconnected number raised an error: its replies were lost and organizations after it in the list waited for the next run. Replies of a deleted organization would have gone out from the platform's own number.
+- **Fix:** the number first; without one the replies stay until they expire (1 hour). One failing reply goes back to the buffer and the rest continue.
+
+### QA‑BE‑067 — The same dashboard message could reach the client twice
+- **Severity:** P3 · `apps/leads/messaging.py`
+- **Root cause:** a repeat with the same `Idempotency-Key` was recognised only once the first was saved, after the send. A repeat during the send was sent too.
+- **Fix:** the key is claimed before the send; a repeat meanwhile gets 409 `idempotency_request_in_progress`, later the first message. A failed send frees the key.

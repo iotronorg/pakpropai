@@ -15,6 +15,20 @@ from apps.core.scope import (AGENTS, CHAT_ADMINS, LEAD_ADMINS, STAFF, VIEWER, is
                              use_membership)
 
 
+def _still_member(user, field: str) -> Q:
+    """
+    QA-BE-061: rows of organizations the caller still works for, or of none. The legacy rule below asks only who a
+    lead or visit is assigned to; somebody who left kept reading their former agency's clients that way.
+    """
+    from apps.leads.assignment import agent_org_ids
+    from apps.organizations.models import OrganizationMembership
+    ids = set(OrganizationMembership.objects.filter(user=user, is_active=True).values_list('organization_id', flat=True))
+    agent = getattr(user, 'agent_profile', None)
+    if agent is not None:
+        ids |= agent_org_ids(agent)
+    return Q(**{f'{field}__in': ids}) | Q(**{f'{field}__isnull': True})
+
+
 def scope_leads(user, qs, *, aggregates: bool = False):
     if user.role == 'admin':
         return qs if is_admin_for(user, LEAD_ADMINS) else qs.none()
@@ -29,7 +43,7 @@ def scope_leads(user, qs, *, aggregates: bool = False):
         return qs.none()
     if user.role == 'agent':
         agent = getattr(user, 'agent_profile', None)
-        return qs.filter(assigned_agent=agent) if agent is not None else qs.none()
+        return qs.filter(_still_member(user, 'organization_id'), assigned_agent=agent) if agent is not None else qs.none()
     if user.role == 'developer':
         from apps.core.permissions import get_user_org
         org = get_user_org(user)
@@ -64,7 +78,7 @@ def scope_appointments(user, qs):
         return qs.none()
     if user.role == 'agent':
         agent = getattr(user, 'agent_profile', None)
-        return qs.filter(agent=agent) if agent is not None else qs.none()
+        return qs.filter(_still_member(user, 'lead__organization_id'), agent=agent) if agent is not None else qs.none()
     if user.role == 'developer':
         from apps.core.permissions import get_user_org
         org = get_user_org(user)

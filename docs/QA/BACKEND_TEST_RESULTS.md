@@ -80,4 +80,10 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | List scan with more data | 7 lists grew with their rows before, 0 after |
 | **Final code (QA‑BE‑056…060)** | **3890 passed, 1 skipped, 0 failed**; journey 94/94; fuzz 1912 jobs, 0 failing, 0 server errors; role suite 375/375; schema same as the web copy; no missing migration; Bandit 0 medium/high (run just before the last list fix) |
 
+### Session 11 (2026‑12‑22)
+| Run | Result |
+|---|---|
+| New tests on old code | former members 7 of 9 written then failed (one only through a mistake in the test); media: 5 passed, the rest failed; sends 4 of 5 failed (the fifth guards existing behaviour) |
+| **Final code (QA‑BE‑061…067)** | **3920 passed, 1 skipped, 0 failed**; journey 94/94 and fuzz 1912 jobs, 0 failing, 0 server errors (both started just before the last small change to `resend.py`); role suite 375/375; schema same as the web copy; no missing migration; Bandit 0 medium/high; `pip-audit` 1 (QA‑BE‑049) |
+
 Faster full run: split the test files over 6 pytest containers, each with its own database name and its own Redis (shared Redis or database breaks both runs): 4–5 min instead of 17–26.

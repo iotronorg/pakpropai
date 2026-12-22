@@ -16,6 +16,7 @@ Messages a team member sends to a lead's person on WhatsApp from the dashboard
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 
@@ -30,6 +31,7 @@ from .models import ConversationMessage as CM
 
 logger = logging.getLogger(__name__)
 TEMPLATE_RATE = 20
+SEND_CLAIM_S = 120                      # longer than a send with its retries can take
 
 
 def idempotency_key(request, *, required: bool = False) -> str:
@@ -112,6 +114,19 @@ def interactive_enabled() -> bool:
 
 def send_text(lead, user, body: str, *, key: str = '', buttons=None):
     """Send now; raises ``ApiError`` (409/502) and records nothing when it did not go out."""
+    if not key:
+        return _send_text(lead, user, body, key='', buttons=buttons)
+    # QA-BE-067: claimed before the send. Two requests with one key at the same time both sent the message.
+    claim = f'wa:send:{user.pk}:{hashlib.sha256(key.encode()).hexdigest()}'
+    if not cache.add(claim, 1, SEND_CLAIM_S):
+        raise ApiError('This message is still being sent.', 'idempotency_request_in_progress', 409)
+    try:
+        return _send_text(lead, user, body, key=key, buttons=buttons)
+    finally:
+        cache.delete(claim)
+
+
+def _send_text(lead, user, body: str, *, key: str, buttons):
     if (prior := replay(user, key)) is not None:
         return prior, False
     phone, session = _context(lead)

@@ -182,6 +182,52 @@ def hand_over_listings(user_id, organization_id, *, to=None) -> None:
     listings.filter(listed_by_agent__user_id=user_id, owner__isnull=True).update(owner_id=to)
     listings.filter(listed_by_agent__user_id=user_id).update(listed_by_agent=None)
     listings.filter(owner_id=user_id).update(owner_id=to)
+    listings.filter(assigned_agent__user_id=user_id).update(assigned_agent=None)
+
+
+def hand_over_leads(user_id, organization_id) -> None:
+    """
+    QA-BE-061: "Their leads stay with the organization" (the team page's promise). The open leads, open tasks and
+    upcoming viewings of a member who leaves, or becomes a viewer, go back to the team without an agent, and its
+    managers are told. Before, the lead kept pointing at them: hot-lead and hand-off alerts with the client's number
+    went on reaching them, and the client was offered no viewing times. Closed leads and past visits keep the name.
+    """
+    from apps.agents.models import Agent
+    from apps.leads.models import Appointment, Lead, LeadActivity, LeadTask
+    agent = Agent.objects.filter(user_id=user_id).first()
+    if agent is None:
+        return
+    leads = Lead.objects.filter(organization_id=organization_id, assigned_agent=agent).exclude(
+        routing_state=Lead.RoutingState.CLOSED)
+    ids = list(leads.select_for_update(of=('self',)).values_list('pk', flat=True))
+    Lead.objects.filter(pk__in=ids).update(assigned_agent=None, routing_state=Lead.RoutingState.ORG_QUEUE)
+    LeadActivity.objects.bulk_create([
+        LeadActivity(lead_id=pk, action=LeadActivity.ActionType.ASSIGNED,
+                     notes='Back in the queue: the agent left the team',
+                     meta={'old_agent_id': agent.pk, 'new_agent_id': None, 'auto': True}) for pk in ids], batch_size=500)
+    LeadTask.objects.filter(organization_id=organization_id, assignee=agent, status=LeadTask.Status.OPEN).update(
+        assignee=None)
+    S = Appointment.Status
+    visits = Appointment.objects.filter(
+        lead__organization_id=organization_id, agent=agent, scheduled_at__gt=timezone.now(),
+        status__in=(S.SCHEDULED, S.CONFIRMED, S.RESCHEDULED)).update(agent=None)
+    if ids or visits:
+        _tell_managers(organization_id, agent, len(ids), visits)
+    logger.info('membership.leads_handed_over org=%s agent=%s leads=%d visits=%d', organization_id, agent.pk,
+                len(ids), visits)
+
+
+def _tell_managers(organization_id, agent, leads: int, visits: int) -> None:
+    from apps.notifications.services import notify_user
+    from apps.compliance.erasure import _DELETED
+    name = '' if agent.name == _DELETED else agent.name           # an erased account has no name left
+    for m in _model().objects.filter(organization_id=organization_id, is_active=True, user__is_active=True,
+                                     role__in=(OWNER, 'org_admin', 'team_manager')).select_related(
+                                         'user', 'organization').order_by('pk')[:25]:
+        notify_user(m.user, title='Leads need a new agent', send_whatsapp=False, event='team.member_left',
+                    message=f"{name or 'An agent'} no longer works these: open leads {leads}, "
+                            f'upcoming viewings {visits}. Choose a new agent for them.',
+                    path='/leads?agent=none' if leads else '/calendar', organization=m.organization)
 
 
 @transaction.atomic
@@ -199,6 +245,7 @@ def deactivate_membership(user_id, organization_id, *, keep_owner=True, next_own
     changed = qs.update(is_active=False, left_at=timezone.now())
     if changed:
         hand_over_listings(user_id, organization_id, to=next_owner_id)
+        hand_over_leads(user_id, organization_id)
         logger.info('membership.deactivated user=%s org=%s', user_id, organization_id)
     return bool(changed)
 
@@ -661,6 +708,7 @@ def change_role(actor, membership, role, employment_type=None, *, request=None):
     membership.save(update_fields=['role', 'employment_type'])
     if role == 'viewer':
         hand_over_listings(membership.user_id, membership.organization_id)
+        hand_over_leads(membership.user_id, membership.organization_id)
     _audit(actor, AuditLog.Action.UPDATE, membership, 'membership.role_changed',
            before=before, after=_snapshot(membership), request=request)
     logger.info('membership.role_changed id=%s %s→%s by=%s', membership.pk,
@@ -767,6 +815,7 @@ def remove_member(membership, *, actor=None, request=None) -> None:
     before = _snapshot(membership)
     membership.deactivate()
     hand_over_listings(membership.user_id, membership.organization_id)
+    hand_over_leads(membership.user_id, membership.organization_id)
     _audit(actor, AuditLog.Action.DELETE, membership, 'membership.removed',
            before=before, after=_snapshot(membership), request=request)
     agent = Agent.objects.filter(

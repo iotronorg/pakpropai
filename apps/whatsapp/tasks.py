@@ -152,9 +152,9 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                 "WA inbound audio phone=%s msg_id=%s media_id=%s — dispatching STT worker",
                 phone, msg_id, media_id,
             )
-            remember_answered(msg_id)  # the media worker replies
-            transcribe_audio_task.delay(media_id, mime, phone, phone_number_id, message)
-            return
+            return _to_media_worker(
+                transcribe_audio_task, (media_id, mime, phone, phone_number_id, message),
+                message, phone_number_id, otel_context)
 
     elif msg_type == 'image':
         image    = message.get('image', {})
@@ -165,11 +165,9 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                 "WA inbound image phone=%s msg_id=%s media_id=%s — dispatching Vision worker",
                 phone, msg_id, media_id,
             )
-            remember_answered(msg_id)  # the media worker replies
-            process_image_task.delay(
-                media_id, mime, phone, phone_number_id, image.get('caption', ''), message
-            )
-            return
+            return _to_media_worker(
+                process_image_task, (media_id, mime, phone, phone_number_id, image.get('caption', ''), message),
+                message, phone_number_id, otel_context)
 
     elif msg_type == 'document':
         doc      = message.get('document', {})
@@ -180,11 +178,9 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
                 "WA inbound document phone=%s msg_id=%s media_id=%s — dispatching OCR worker",
                 phone, msg_id, media_id,
             )
-            remember_answered(msg_id)  # the media worker replies
-            process_document_task.delay(
-                media_id, mime, phone, phone_number_id, doc.get('filename', ''), doc.get('caption', ''), message
-            )
-            return
+            return _to_media_worker(
+                process_document_task, (media_id, mime, phone, phone_number_id, doc.get('filename', ''), doc.get('caption', ''), message),
+                message, phone_number_id, otel_context)
 
     # ── WhatsApp AI token guard ────────────────────────────────────────────────
     try:
@@ -244,8 +240,71 @@ def _process_incoming(self, message: dict, phone_number_id: str = '', otel_conte
 
 
 # ── Dedicated media workers ────────────────────────────────────────────────────
+#
+# QA-BE-063: a voice note, photo or document is the client's message. It is kept in the queue until its worker is
+# done (a killed worker's message is delivered again, and answered once), and it reaches the conversation even when
+# WhatsApp does not hand over the file.
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
+def _to_media_worker(task, args: tuple, message: dict, phone_number_id: str, otel_context: str):
+    """Queue the message for its media worker, then mark it: a re-delivery is not queued twice."""
+    from apps.whatsapp.inbound_resilience import dead_letter, remember_answered
+    try:
+        task.delay(*args)
+    except Exception as exc:  # noqa: BLE001 - broker trouble: park it rather than lose it
+        if not dead_letter(message, phone_number_id, otel_context, exc):
+            raise
+        return 'dead_letter'
+    remember_answered(message.get('id', ''))
+    return 'ok'
+
+
+def _media_key(message: dict) -> str:
+    """The marker of the media worker's own answer (the plain id means: handed to that worker)."""
+    return f"{message['id']}:media" if message.get('id') else ''
+
+
+def _media_done(message: dict) -> bool:
+    from apps.whatsapp.inbound_resilience import already_answered
+    if not already_answered(_media_key(message)):
+        return False
+    logger.warning('WA media msg_id=%s already answered by an earlier delivery — skipped', message.get('id'))
+    return True
+
+
+def _download_media(self, media_id: str, mime_type: str, phone_number_id: str):
+    """The file, or None when WhatsApp does not give it (after the retries, for trouble that may pass)."""
+    from apps.whatsapp.inbound_resilience import TRANSIENT_DB_ERRORS
+    from apps.whatsapp.media_services import (
+        MediaError, MediaRateLimitError, MediaUnavailableError, WhatsAppMediaDownloader,
+    )
+    from apps.whatsapp.numbers import org_for_number
+    try:
+        return WhatsAppMediaDownloader.download(media_id, mime_type, organization=org_for_number(phone_number_id))
+    except (MediaRateLimitError, MediaUnavailableError, *TRANSIENT_DB_ERRORS) as exc:
+        if self.request.retries < self.max_retries:
+            logger.warning('Media download media_id=%s: %s — retry %d/%d', media_id, type(exc).__name__,
+                           self.request.retries + 1, self.max_retries)
+            raise self.retry(exc=exc)
+        logger.error('Media download given up media_id=%s: %s', media_id, exc)
+    except MediaError as exc:
+        logger.error('Media download failed media_id=%s: %s', media_id, exc)
+    return None
+
+
+def _route_media(self, message: dict, phone: str, phone_number_id: str) -> None:
+    """Route; when the database was away and nothing was sent yet, try again, and park the message at the end."""
+    failed = _safe_route(message, phone, phone_number_id)
+    if not isinstance(failed, Exception):
+        return
+    if self.request.retries < self.max_retries:
+        raise self.retry(exc=failed)
+    from apps.whatsapp.inbound_resilience import dead_letter, forget_answered
+    forget_answered(message.get('id', ''))
+    dead_letter(message, phone_number_id, '', failed)
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True, acks_late=True,
+             reject_on_worker_lost=True)
 def transcribe_audio_task(
     self,
     media_id: str,
@@ -270,30 +329,17 @@ def transcribe_audio_task(
 
 
 def _transcribe_audio(self, media_id, mime_type, phone, phone_number_id, message_data):
-    from apps.whatsapp.media_services import (
-        WhatsAppMediaDownloader,
-        MediaRateLimitError,
-        MediaError,
-    )
     from apps.whatsapp.stt_services import STTService
 
+    if _media_done(message_data):
+        return
+
     # ── 1. Download ───────────────────────────────────────────────────────────
-    try:
-        result = WhatsAppMediaDownloader.download(media_id, mime_type)
-    except MediaRateLimitError as exc:
-        logger.warning(
-            "Audio download rate-limited media_id=%s — scheduling retry %d/%d",
-            media_id, self.request.retries + 1, self.max_retries,
-        )
-        raise self.retry(exc=exc)
-    except MediaError as exc:
-        logger.error(
-            "Audio download failed media_id=%s phone=%s: %s — routing with empty transcript",
-            media_id, phone, exc,
-        )
+    result = _download_media(self, media_id, mime_type, phone_number_id)
+    if result is None:
         # Route anyway so the user gets a graceful error reply.
         message_data.setdefault('audio', {})['_transcript'] = ''
-        _safe_route(message_data, phone, phone_number_id)
+        _route_media(self, message_data, phone, phone_number_id)
         return
 
     # ── 2. Transcribe ─────────────────────────────────────────────────────────
@@ -302,7 +348,7 @@ def _transcribe_audio(self, media_id, mime_type, phone, phone_number_id, message
     if not automation.ai_replies_to(phone, MessageRouter._resolve_org(phone_number_id)):
         if result.cdn_url:                        # FBG-066/083: kept for the team, not read by the AI
             message_data.setdefault('audio', {})['_cdn_url'] = result.cdn_url
-        _safe_route(message_data, phone, phone_number_id)
+        _route_media(self, message_data, phone, phone_number_id)
         return
     transcript = STTService.transcribe(result.data, result.mime_type,
                                        organization=MessageRouter._resolve_org(phone_number_id))
@@ -319,10 +365,11 @@ def _transcribe_audio(self, media_id, mime_type, phone, phone_number_id, message
         audio_meta['_cdn_url'] = result.cdn_url
 
     # ── 4. Route ──────────────────────────────────────────────────────────────
-    _safe_route(message_data, phone, phone_number_id)
+    _route_media(self, message_data, phone, phone_number_id)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
+@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True, acks_late=True,
+             reject_on_worker_lost=True)
 def process_image_task(
     self,
     media_id: str,
@@ -346,32 +393,16 @@ def process_image_task(
 
 
 def _process_image(self, media_id, mime_type, phone, phone_number_id, caption, message_data):
-    from apps.whatsapp.media_services import (
-        WhatsAppMediaDownloader,
-        MediaRateLimitError,
-        MediaError,
-    )
-
-    try:
-        result = WhatsAppMediaDownloader.download(media_id, mime_type)
-        if result.cdn_url:
-            message_data.setdefault('image', {})['_cdn_url'] = result.cdn_url
-    except MediaRateLimitError as exc:
-        logger.warning(
-            "Image download rate-limited media_id=%s — retry %d/%d",
-            media_id, self.request.retries + 1, self.max_retries,
-        )
-        raise self.retry(exc=exc)
-    except MediaError as exc:
-        logger.error(
-            "Image download failed media_id=%s phone=%s: %s — routing without S3 URL",
-            media_id, phone, exc,
-        )
-
-    _safe_route(message_data, phone, phone_number_id)
+    if _media_done(message_data):
+        return
+    result = _download_media(self, media_id, mime_type, phone_number_id)
+    if result is not None and result.cdn_url:
+        message_data.setdefault('image', {})['_cdn_url'] = result.cdn_url
+    _route_media(self, message_data, phone, phone_number_id)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True)
+@shared_task(bind=True, max_retries=3, default_retry_delay=30, ignore_result=True, acks_late=True,
+             reject_on_worker_lost=True)
 def process_document_task(
     self,
     media_id: str,
@@ -396,41 +427,35 @@ def process_document_task(
 
 
 def _process_document(self, media_id, mime_type, phone, phone_number_id, filename, caption, message_data):
-    from apps.whatsapp.media_services import (
-        WhatsAppMediaDownloader,
-        MediaRateLimitError,
-        MediaError,
-    )
-
-    try:
-        result = WhatsAppMediaDownloader.download(media_id, mime_type)
-        if result.cdn_url:
-            message_data.setdefault('document', {})['_cdn_url'] = result.cdn_url
-    except MediaRateLimitError as exc:
-        logger.warning(
-            "Document download rate-limited media_id=%s — retry %d/%d",
-            media_id, self.request.retries + 1, self.max_retries,
-        )
-        raise self.retry(exc=exc)
-    except MediaError as exc:
-        logger.error(
-            "Document download failed media_id=%s phone=%s: %s",
-            media_id, phone, exc,
-        )
-
-    _safe_route(message_data, phone, phone_number_id)
+    if _media_done(message_data):
+        return
+    result = _download_media(self, media_id, mime_type, phone_number_id)
+    if result is not None and result.cdn_url:
+        message_data.setdefault('document', {})['_cdn_url'] = result.cdn_url
+    _route_media(self, message_data, phone, phone_number_id)
 
 
-def _safe_route(message_data: dict, phone: str, phone_number_id: str) -> None:
-    """Call MessageRouter.route, logging any crash without re-raising."""
+def _safe_route(message_data: dict, phone: str, phone_number_id: str) -> Exception | None:
+    """
+    Call MessageRouter.route, logging any crash without re-raising. The first thing sent marks the message
+    answered. Returns the error when the database was away and nothing had been sent: routing again is safe.
+    """
+    from apps.whatsapp.inbound_resilience import TRANSIENT_DB_ERRORS, track_side_effects
     try:
         from apps.whatsapp.router import MessageRouter
-        MessageRouter.route(message_data, phone, phone_number_id)
+        with track_side_effects(_media_key(message_data)) as effects:
+            try:
+                MessageRouter.route(message_data, phone, phone_number_id)
+            except TRANSIENT_DB_ERRORS as exc:
+                if effects.count == 0:
+                    return exc
+                raise
     except Exception:
         logger.exception(
             "MessageRouter crashed in media worker phone=%s type=%s",
             phone, message_data.get('type', '?'),
         )
+    return None
 
 
 # ── Scheduled health checks ────────────────────────────────────────────────────

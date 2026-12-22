@@ -539,15 +539,18 @@ class AppointmentViewSet(viewsets.ModelViewSet):
 
     def _transition(self, request, pk, allowed_from, new_status, extra=None):
         appt = self.get_object()
-        if appt.status not in allowed_from:
-            return Response(
-                {'detail': f"Cannot transition from '{appt.status}' to '{new_status}'."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         fields = {'status': new_status, **(extra or {})}
-        for k, v in fields.items():
-            setattr(appt, k, v)
-        appt.save(update_fields=list(fields.keys()) + ['updated_at'])
+        with transaction.atomic():
+            # QA-BE-065: read again under the lock; "confirm" used to overwrite a cancellation made meanwhile.
+            appt.status = Appointment.objects.select_for_update().values_list('status', flat=True).get(pk=appt.pk)
+            if appt.status not in allowed_from:
+                return Response(
+                    {'detail': f"Cannot transition from '{appt.status}' to '{new_status}'."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            for k, v in fields.items():
+                setattr(appt, k, v)
+            appt.save(update_fields=list(fields.keys()) + ['updated_at'])
         self._notify_appointment(appt, new_status)
         return Response(AppointmentSerializer(appt).data)
 

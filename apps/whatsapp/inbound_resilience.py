@@ -89,6 +89,15 @@ def remember_answered(msg_id: str) -> None:
         logger.warning('WA inbound: could not record answered marker msg_id=%s', msg_id, exc_info=True)
 
 
+def forget_answered(msg_id: str) -> None:
+    """Before parking a message whose answer never went out: its replay must not be taken for a duplicate."""
+    from django.core.cache import cache
+    try:
+        cache.delete(ANSWERED_KEY.format(msg_id))
+    except Exception:
+        logger.warning('WA inbound: could not clear answered marker msg_id=%s', msg_id, exc_info=True)
+
+
 def already_answered(msg_id: str) -> bool:
     """True if an earlier delivery of this message already responded (cache errors → False)."""
     if not msg_id:

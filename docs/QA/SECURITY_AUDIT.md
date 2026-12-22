@@ -94,3 +94,5 @@ Every schema operation that could be filled with a real id (353 of 467) was call
 ### In‑organization role sweep (2026‑12‑16, ASVS V8.2)
 Every operation with organization A's ids, as its owner, a viewer and a CRM operator, each with a client account and with a developer account. Client‑account staff: membership rules held everywhere. Developer‑account staff: owner rights without the header (QA‑BE‑027). After the fix the remaining 2xx/400 answers for viewers are self‑service, public, or refused further in.
 
+### People who left an organization (session 11, 2026‑12‑22, ASVS V8.2)
+Removed, moved, demoted and erased agents were checked with and without the organization header on leads and viewings, and on what is sent to them. Without the header the old assignment still opened the old agency's leads, and WhatsApp alerts kept carrying client numbers (QA‑BE‑061, P1). Fixed.

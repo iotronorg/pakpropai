@@ -175,7 +175,8 @@ def candidates(p: Property, user=None) -> list[int]:
         role=OrganizationMembership.Role.VIEWER).values('user_id'))
     lead = (Lead.objects.filter(user=user, organization=p.organization_id, assigned_agent__isnull=False)
             .order_by('-created_at').first() if user else None)
-    if lead:
+    from apps.leads.assignment import working_agent
+    if lead and working_agent(lead):
         return list(members.filter(pk=lead.assigned_agent_id).values_list('pk', flat=True))
     own = list(members.filter(pk=p.listed_by_agent_id).values_list('pk', flat=True))
     return own or list(members.order_by('pk').values_list('pk', flat=True))
@@ -252,7 +253,7 @@ def book(user, p: Property, start: datetime, *, note: str = '', participants=(),
         e, _ = E.create(user, message=text, listing=p, via=via, source=source, preferred_channel=preferred_channel)
         agent = Agent.objects.select_related('user').get(pk=slot.agent_id)
         lead = e.lead
-        if lead.assigned_agent_id is None:
+        if lead.assigned_agent_id is None:               # E.create dropped an agent who left
             lead.assigned_agent, lead.routing_state = agent, Lead.RoutingState.AGENT_ASSIGNED
             lead.save(update_fields=['assigned_agent', 'routing_state'])
             LeadActivity.objects.create(lead=lead, action=LeadActivity.ActionType.ASSIGNED,

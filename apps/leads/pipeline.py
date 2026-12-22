@@ -265,6 +265,9 @@ def _move(lead: Lead, target: PipelineStage, user, *, current_stage, note=''):
     if target.kind in (K.WON, K.LOST):
         lead.routing_state = R.CLOSED
     elif lead.routing_state == R.CLOSED:
+        from .assignment import working_agent
+        lead.assigned_agent = working_agent(lead)
+        fields.append('assigned_agent')
         lead.routing_state = R.AGENT_ASSIGNED if lead.assigned_agent_id else R.ORG_QUEUE
     if lead.routing_state != routing_before:
         fields.append('routing_state')

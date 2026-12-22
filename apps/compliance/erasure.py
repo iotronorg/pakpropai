@@ -385,6 +385,9 @@ def _account(user):
     OrganizationInvite.objects.filter(Q(invitee=user) | Q(phone__in=_phones(user)), status='pending').update(
         status='revoked')
     OrganizationInvite.objects.filter(Q(invitee=user) | Q(phone__in=_phones(user))).update(phone='')
+    from apps.organizations.membership import deactivate_membership
+    for org_id in OrganizationMembership.objects.filter(user=user, is_active=True).values_list('organization_id', flat=True):
+        deactivate_membership(user.pk, org_id, keep_owner=False)          # QA-BE-061: their clients keep an agency
     for model in (MFADevice, MFARecoveryCode, UserSession, OrganizationMembership, LogEntry):
         model.objects.filter(user=user).delete()
     OutstandingToken.objects.filter(user=user).update(user=None)

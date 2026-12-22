@@ -163,7 +163,8 @@ def _lead(user, kind, org, responder, listing, requirement, source) -> Lead:
     elif lead.status == Lead.Status.COLD:
         lead.status = Lead.Status.WARM
     lead.priority = max(lead.priority, 1)
-    lead.assigned_agent = lead.assigned_agent or agent
+    from apps.leads.assignment import working_agent
+    lead.assigned_agent = working_agent(lead) or agent
     R = Lead.RoutingState
     lead.routing_state = (R.AGENT_ASSIGNED if lead.assigned_agent else R.ORG_QUEUE if org else R.AI_QUEUE)
     new = lead._state.adding

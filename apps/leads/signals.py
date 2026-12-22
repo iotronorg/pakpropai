@@ -62,7 +62,8 @@ def write_score_history(sender, instance, created, **kwargs):
 def _fire_hot_lead_alert(lead) -> None:
     """Send an instant WhatsApp alert to the assigned agent when a lead goes hot."""
     try:
-        agent = lead.assigned_agent
+        from .assignment import working_agent
+        agent = working_agent(lead)                       # never the client's number to somebody who left
         if not agent or not agent.user or not agent.user.phone:
             return
         from apps.notifications.delivery import enqueue_whatsapp_text

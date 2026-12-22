@@ -168,6 +168,20 @@ def agent_org_ids(agent) -> set:
     return ids if agent.is_active else set()
 
 
+def working_agent(lead):
+    """
+    The lead's agent while they still work for its organization, else None. A closed lead keeps the name of an
+    agent who left (QA-BE-061); when it opens again it goes to the team, not back to them.
+    """
+    agent = lead.assigned_agent if lead.assigned_agent_id else None
+    if agent is None or lead.organization_id is None:
+        return agent
+    from apps.organizations.models import OrganizationMembership as M
+    member = agent.user_id and M.objects.filter(user_id=agent.user_id, organization_id=lead.organization_id,
+                                                is_active=True).exclude(role=M.Role.VIEWER).exists()
+    return agent if member or lead.organization_id in agent_org_ids(agent) else None
+
+
 def open_leads(agent_ids, org=None) -> dict:
     qs = Lead.objects.filter(assigned_agent_id__in=list(agent_ids)).exclude(
         routing_state=Lead.RoutingState.CLOSED).exclude(status=Lead.Status.BLOCKED_MALICIOUS)

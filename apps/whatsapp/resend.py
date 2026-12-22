@@ -22,7 +22,7 @@ def resend_buffered(now: float | None = None) -> dict:
     from apps.resilience.fallbacks import MetaLocalBuffer
     from apps.resilience.resilience_engine import meta_cloud_api_circuit
 
-    from .client import WhatsAppSendFailed, get_wa_client, is_within_24h_window
+    from .client import OrgWhatsAppNotConfigured, WhatsAppSendFailed, get_wa_client, is_within_24h_window
 
     counts = dict.fromkeys(('resent', 'expired', 'window_closed', 'document', 'failed_again'), 0)
     if meta_cloud_api_circuit.is_open():
@@ -30,13 +30,24 @@ def resend_buffered(now: float | None = None) -> dict:
     now = now or time.time()
     max_age = settings.WA_RESEND_MAX_AGE_SECONDS
     for org_id in MetaLocalBuffer.buffered_org_ids():
-        entries = MetaLocalBuffer.flush_buffer(org_id)
-        if not entries:
+        # QA-BE-066: the client first. An organization without a number now (disconnected, deleted) keeps its
+        # replies until they expire, never sends from the platform's number, and does not stop the others.
+        org = _org(org_id)
+        if org is None and _window_org(org_id) not in (None, 'None'):
             continue
-        client = get_wa_client(_org(org_id))
+        try:
+            client = get_wa_client(org)
+        except OrgWhatsAppNotConfigured:
+            continue
+        entries = MetaLocalBuffer.flush_buffer(org_id)
         for e in entries:
-            outcome = _one(client, e, now, max_age, lambda phone: is_within_24h_window(phone, _window_org(org_id)),
-                           WhatsAppSendFailed, org_id)
+            try:
+                outcome = _one(client, e, now, max_age, lambda phone: is_within_24h_window(phone, _window_org(org_id)),
+                               WhatsAppSendFailed, org_id)
+            except Exception:  # noqa: BLE001 - one reply must not lose the rest, which left the buffer already
+                logger.exception('whatsapp.resend_failed org=%s', org_id)
+                MetaLocalBuffer.buffer_message(org_id, e['phone'], e['text'], at=e['at'])     # expires in time
+                outcome = 'failed_again'
             counts[outcome] += 1
             M.labels(outcome).inc()
     if any(counts.values()):
@@ -68,7 +79,7 @@ def _one(client, e, now, max_age, in_window, send_failed, org_id) -> str:
 
 
 def _org(org_id: str):
-    if not org_id or org_id == 'None':
+    if _window_org(org_id) in (None, 'None'):
         return None
     from apps.organizations.models import Organization
     return Organization.objects.filter(pk=org_id).first()

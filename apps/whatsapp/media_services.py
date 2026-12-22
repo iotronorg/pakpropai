@@ -50,6 +50,10 @@ class MediaRateLimitError(MediaError):
     """WA Cloud API returned 429 — caller must back off and retry."""
 
 
+class MediaUnavailableError(MediaError):
+    """WhatsApp did not answer, or answered 5xx — worth trying again."""
+
+
 class MediaSizeError(MediaError):
     """Downloaded payload exceeds the platform size cap."""
 
@@ -78,9 +82,10 @@ class WhatsAppMediaDownloader:
     """
 
     @classmethod
-    def download(cls, media_id: str, mime_type: str) -> MediaDownloadResult:
+    def download(cls, media_id: str, mime_type: str, organization=None) -> MediaDownloadResult:
         """
-        Download media from WhatsApp and (optionally) upload to S3.
+        Download media from WhatsApp and (optionally) upload to S3. ``organization``: whose number the message
+        came to (None: the platform's); Meta gives a file only to the token of the account that received it.
 
         Raises:
             MediaAuthError      — 401/403 from WA API
@@ -88,9 +93,11 @@ class WhatsAppMediaDownloader:
             MediaRateLimitError — 429 (caller should retry with backoff)
             MediaSizeError      — payload exceeds 16 MB cap
             MediaCorruptedError — empty payload or unsupported MIME type
-            MediaError          — network / unexpected failures
+            MediaUnavailableError — network failure or 5xx (caller may retry)
+            MediaError          — other refusals
         """
-        token = cls._token()
+        mime_type = (mime_type or '').split(';')[0].strip().lower()       # voice notes: "audio/ogg; codecs=opus"
+        token = cls._token() if organization is None else cls._org_token(organization)
         url   = cls._resolve_url(media_id, token)
         data  = cls._fetch_bytes(url, token)
         cls._validate(data, mime_type)
@@ -120,6 +127,22 @@ class WhatsAppMediaDownloader:
         from apps.config.services import SystemConfigService
         return SystemConfigService.get('wa_access_token')
 
+    @staticmethod
+    def _org_token(organization) -> str:
+        from apps.whatsapp.client import _org_config
+        cfg = _org_config(organization)
+        if cfg is None:
+            raise MediaAuthError("The organization has no active WhatsApp configuration.")
+        return cfg.access_token
+
+    @staticmethod
+    def _refuse(resp, doing: str) -> None:
+        """Any other error status, as a MediaError: an HTTPError here used to lose the client's message."""
+        if resp.status_code >= 500:
+            raise MediaUnavailableError(f"WhatsApp answered HTTP {resp.status_code} while {doing}.")
+        if resp.status_code >= 400:
+            raise MediaError(f"WhatsApp refused {doing} (HTTP {resp.status_code}).")
+
     @classmethod
     def _resolve_url(cls, media_id: str, token: str) -> str:
         """Step 1: exchange media_id → transient signed URL."""
@@ -130,9 +153,9 @@ class WhatsAppMediaDownloader:
                 timeout=10,
             )
         except requests.exceptions.Timeout:
-            raise MediaError(f"Timeout resolving media_id={media_id}")
+            raise MediaUnavailableError(f"Timeout resolving media_id={media_id}")
         except requests.exceptions.RequestException as exc:
-            raise MediaError(f"Network error resolving media_id={media_id}: {exc}")
+            raise MediaUnavailableError(f"Network error resolving media_id={media_id}: {type(exc).__name__}")
 
         if resp.status_code == 401:
             raise MediaAuthError("WhatsApp token is invalid or expired.")
@@ -146,8 +169,8 @@ class WhatsAppMediaDownloader:
             raise MediaRateLimitError(
                 "WhatsApp API rate limit hit — back off before retrying."
             )
+        cls._refuse(resp, 'resolving the media')
         try:
-            resp.raise_for_status()
             return resp.json()['url']
         except (KeyError, ValueError) as exc:
             raise MediaCorruptedError(
@@ -165,24 +188,27 @@ class WhatsAppMediaDownloader:
                 stream=True,
             )
         except requests.exceptions.Timeout:
-            raise MediaError("Timeout downloading media binary.")
+            raise MediaUnavailableError("Timeout downloading media binary.")
         except requests.exceptions.RequestException as exc:
-            raise MediaError(f"Network error downloading media: {exc}")
+            raise MediaUnavailableError(f"Network error downloading media: {type(exc).__name__}")
 
-        if resp.status_code == 401:
+        if resp.status_code in (401, 403):
             raise MediaAuthError("Token rejected while downloading media binary.")
         if resp.status_code == 429:
             raise MediaRateLimitError("Rate limit hit while downloading media binary.")
-        resp.raise_for_status()
+        cls._refuse(resp, 'downloading the media')
 
         chunks, total = [], 0
-        for chunk in resp.iter_content(chunk_size=64 * 1024):
-            total += len(chunk)
-            if total > _MAX_MEDIA_BYTES:
-                raise MediaSizeError(
-                    f"Media payload exceeds {_MAX_MEDIA_BYTES // (1024 * 1024)} MB cap."
-                )
-            chunks.append(chunk)
+        try:
+            for chunk in resp.iter_content(chunk_size=64 * 1024):
+                total += len(chunk)
+                if total > _MAX_MEDIA_BYTES:
+                    raise MediaSizeError(
+                        f"Media payload exceeds {_MAX_MEDIA_BYTES // (1024 * 1024)} MB cap."
+                    )
+                chunks.append(chunk)
+        except requests.exceptions.RequestException as exc:
+            raise MediaUnavailableError(f"Media download cut off: {type(exc).__name__}") from exc
         return b''.join(chunks)
 
     @staticmethod
