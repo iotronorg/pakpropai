@@ -146,7 +146,7 @@ def room(config):
     Around every operation on an organization's provider. How long it takes is up to a server the customer
     chose, and a web process has few threads, so in web processes at most ``AI_OWN_WEB_CALLS`` run at once
     (``AI_OWN_WEB_CALLS_PER_ORG`` of one organization); more are refused with ``busy``. The whole operation has
-    one time limit. Background workers queue instead, with their own limit. A model call made inside another
+    one time limit. Background workers have their own slots and limit (``worker_room``). A model call made inside another
     one (a tool that ranks results) shares its slot and its time.
     """
     from celery import current_task
@@ -156,7 +156,8 @@ def room(config):
         yield
         return
     if current_task:
-        with time_limit(settings.AI_OWN_WORKER_LIMIT_S):
+        from .worker_room import slot
+        with slot(), time_limit(settings.AI_OWN_WORKER_LIMIT_S):
             yield
         return
     org = str(config.organization_id)

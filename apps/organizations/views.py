@@ -68,7 +68,7 @@ class OrganizationListView(APIView):
         paginator = PageNumberPagination()
         paginator.page_size = 20
         page = paginator.paginate_queryset(qs, request)
-        serializer = OrganizationListSerializer(page, many=True)
+        serializer = OrganizationListSerializer(page, many=True, context=OrganizationListSerializer.totals(page))
         return paginator.get_paginated_response(serializer.data)
 
     @API.org_create
@@ -537,12 +537,13 @@ class OrgAIStatsView(APIView):
 
         new_this_week = leads.filter(created_at__gte=week_ago).count()
 
+        from apps.leads.privacy import prefetch_lead
         # Recent conversation snapshot: last 15 inbound messages across org leads
         recent_messages = (
             ConversationMessage.objects
             .filter(Q(enquiry__isnull=True) | Q(enquiry__organization=org),
                     lead__organization=org, direction='inbound')
-            .select_related('lead__user')
+            .prefetch_related(prefetch_lead())
             .order_by('-created_at')[:15]
         )
 

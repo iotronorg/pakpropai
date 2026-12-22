@@ -1,9 +1,12 @@
 import logging
 import time
+from datetime import timedelta
 
 import requests
 
 from celery import shared_task
+from django.db import transaction
+from django.utils import timezone
 
 from apps.whatsapp.client import WA_API_URL
 
@@ -38,7 +41,7 @@ def _retry_inbound(task, exc, message: dict, phone_number_id: str, otel_context:
     max_retries=INBOUND_MAX_RETRIES,
 )
 def process_incoming_whatsapp_task(self, message: dict, phone_number_id: str = '', otel_context: str = '',
-                                   received_at: float | None = None):
+                                   received_at: float | None = None, waited: int = 0):
     """
     Process one inbound WhatsApp message and record the webhook SLO metrics (ADR-050):
     receipt → pickup delay (first attempt only; ``received_at`` is the webhook's wall
@@ -47,14 +50,19 @@ def process_incoming_whatsapp_task(self, message: dict, phone_number_id: str = '
     from celery.exceptions import Retry
     from apps.core.metrics import webhook_processed_total, webhook_queue_delay_seconds
 
-    if received_at and not (self.request.retries or 0):
+    if received_at and not (self.request.retries or 0) and not waited:
         try:
             webhook_queue_delay_seconds.labels(gateway='whatsapp').observe(
                 max(time.time() - float(received_at), 0.0))
         except (TypeError, ValueError):
             pass
     try:
-        outcome = _process_incoming(self, message, phone_number_id, otel_context)
+        from apps.ai.worker_room import turn
+        text_turn = message.get('type', 'text') not in ('audio', 'image', 'document')     # media: their own tasks
+        with turn(self, message.get('from', '') if text_turn else '', phone_number_id, waited) as go:
+            if not go:
+                return None
+            outcome = _process_incoming(self, message, phone_number_id, otel_context)
     except Retry:
         webhook_processed_total.labels(gateway='whatsapp', result='retry').inc()
         raise
@@ -245,6 +253,7 @@ def transcribe_audio_task(
     phone: str,
     phone_number_id: str,
     message_data: dict,
+    waited: int = 0,
 ):
     """
     STT pipeline for inbound voice notes.
@@ -254,6 +263,13 @@ def transcribe_audio_task(
     3. Inject transcript into message_data so MessageRouter skips re-download
     4. Route through MessageRouter → AI → reply
     """
+    from apps.ai.worker_room import turn
+    with turn(self, phone, phone_number_id, waited) as go:
+        if go:
+            _transcribe_audio(self, media_id, mime_type, phone, phone_number_id, message_data)
+
+
+def _transcribe_audio(self, media_id, mime_type, phone, phone_number_id, message_data):
     from apps.whatsapp.media_services import (
         WhatsAppMediaDownloader,
         MediaRateLimitError,
@@ -315,6 +331,7 @@ def process_image_task(
     phone_number_id: str,
     caption: str,
     message_data: dict,
+    waited: int = 0,
 ):
     """
     Vision/OCR pipeline for inbound images.
@@ -322,6 +339,13 @@ def process_image_task(
     Downloads the image (archiving to S3 when configured), then routes through
     MessageRouter which handles vision analysis via the existing agent.
     """
+    from apps.ai.worker_room import turn
+    with turn(self, phone, phone_number_id, waited) as go:
+        if go:
+            _process_image(self, media_id, mime_type, phone, phone_number_id, caption, message_data)
+
+
+def _process_image(self, media_id, mime_type, phone, phone_number_id, caption, message_data):
     from apps.whatsapp.media_services import (
         WhatsAppMediaDownloader,
         MediaRateLimitError,
@@ -357,6 +381,7 @@ def process_document_task(
     filename: str,
     caption: str,
     message_data: dict,
+    waited: int = 0,
 ):
     """
     OCR pipeline for inbound documents (PDF / image-as-document).
@@ -364,6 +389,13 @@ def process_document_task(
     Archives to S3 when configured, then routes through MessageRouter for
     vision-LLM extraction and DocumentScan persistence.
     """
+    from apps.ai.worker_room import turn
+    with turn(self, phone, phone_number_id, waited) as go:
+        if go:
+            _process_document(self, media_id, mime_type, phone, phone_number_id, filename, caption, message_data)
+
+
+def _process_document(self, media_id, mime_type, phone, phone_number_id, filename, caption, message_data):
     from apps.whatsapp.media_services import (
         WhatsAppMediaDownloader,
         MediaRateLimitError,
@@ -597,7 +629,53 @@ def provision_organization_live(self, org_id: str):
         service.run(org_id)
     except Exception as exc:
         logger.error("provision_organization_live: unexpected error org=%s: %s", org_id, exc)
+        if self.request.retries >= self.max_retries:
+            _provisioning_gave_up(org_id)
         raise self.retry(exc=exc)
+
+
+# QA-BE-057: going live was one queued task. Lost on the way (broker down or restarted, a worker killed), the
+# organization stayed in the sandbox, or at "provisioning", for ever; after a payment nothing started it again.
+# The record is now the request: written with the plan, and queued again until the run ends in production or failed.
+PROVISIONING_REDRIVE_AFTER = timedelta(minutes=15)
+PROVISIONING_REDRIVE_WINDOW = timedelta(days=3)
+
+
+def request_provisioning(org) -> None:
+    """Record that ``org`` should go live, in the caller's transaction, and queue it after commit."""
+    from apps.organizations.models import OrgProvisioningRecord
+    OrgProvisioningRecord.get_or_create_for_org(org).save(update_fields=['updated_at'])
+    org_id = str(org.pk)
+    transaction.on_commit(lambda: provision_organization_live.delay(org_id), robust=True)
+
+
+def _provisioning_gave_up(org_id: str) -> None:
+    """Out of retries: say so, so an admin sees "failed" with Retry instead of "provisioning"."""
+    from apps.organizations.models import Organization, OrgProvisioningRecord
+    from apps.whatsapp.production_provisioner import ProductionProvisioningService
+    try:
+        record = OrgProvisioningRecord.objects.select_related('organization').filter(organization_id=org_id).first()
+        if record is not None and record.operational_mode != Organization.OperationalMode.PRODUCTION:
+            ProductionProvisioningService()._fail(record.organization, record, record.last_step,
+                                                  'Setup stopped unexpectedly. Try again.')
+    except Exception:  # noqa: BLE001 - the sweep tries again
+        logger.exception('provision_organization_live: could not record the failure org=%s', org_id)
+
+
+@shared_task(ignore_result=True)
+def redrive_stalled_provisioning(now=None) -> int:
+    from apps.organizations.models import Organization, OrgProvisioningRecord
+    now = now or timezone.now()
+    Mode = Organization.OperationalMode
+    ids = list(OrgProvisioningRecord.objects.filter(
+        operational_mode__in=(Mode.SANDBOX, Mode.PROVISIONING), organization__is_active=True,
+        updated_at__lt=now - PROVISIONING_REDRIVE_AFTER, updated_at__gte=now - PROVISIONING_REDRIVE_WINDOW,
+    ).values_list('organization_id', flat=True))
+    for pk in ids:
+        provision_organization_live.delay(str(pk))
+    if ids:
+        logger.warning('redrive_stalled_provisioning: re-queued %d organization(s)', len(ids))
+    return len(ids)
 
 
 @shared_task(bind=True, max_retries=2, queue='default', name='whatsapp.process_copilot_recommendations')

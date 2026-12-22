@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.billing.ledger import UsageLedger
 from apps.billing.permissions import WithinAgentSeatLimit
+from apps.core.errors import ApiError
 from apps.core.permissions import IsAdminOrDeveloper
 from apps.organizations.models import Organization
 from . import openapi as API
@@ -507,7 +508,7 @@ class AgentAvailableListView(generics.ListAPIView):
 class TeamView(APIView):
     """
     GET  /agents/team/  — developer sees their approved team members.
-    POST /agents/team/  — developer adds an existing agent to their org.
+    POST /agents/team/  — retired (410, QA-BE-052): invite them with organizations/me/members/.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -526,28 +527,11 @@ class TeamView(APIView):
     def post(self, request):
         if request.user.role not in ('admin', 'developer'):
             raise PermissionDenied("Developer or admin access required.")
-        org = _get_developer_org(request.user)
-        agent_id = request.data.get('agent_id')
-        if not agent_id:
-            return Response({'detail': 'agent_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            agent = Agent.objects.get(id=agent_id, organization__isnull=True)
-        except Agent.DoesNotExist:
-            return Response(
-                {'detail': 'Agent not found or already affiliated with an organization.'},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        plan = getattr(org, 'plan', 'trial')
-        if not UsageLedger.within_limit(str(org.id), plan, 'agents'):
-            from apps.billing.permissions import PlanLimitExceeded
-            raise PlanLimitExceeded('Agent seat limit reached. Upgrade your plan.')
-
-        agent.organization    = org
-        agent.employment_type = Agent.EmploymentType.INTERNAL
-        agent.save(update_fields=['organization', 'employment_type', 'updated_at'])
-        UsageLedger.increment_agents(str(org.id))
-        return Response(AgentSerializer(agent).data, status=status.HTTP_200_OK)
+        # QA-BE-052: this put any independent agent into the caller's organization without asking them, and
+        # answered with their phone, email and licence number (ids are sequential). Joining needs the person's
+        # acceptance (owner decision 2026-11-23, KI-041).
+        raise ApiError('Invite the agent by phone number instead: they join when they accept.',
+                       'agents.team_add_retired', 410)
 
 
 class TeamMemberView(APIView):

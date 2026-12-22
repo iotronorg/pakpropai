@@ -1,5 +1,6 @@
 import logging
 
+from django.db import transaction
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -49,8 +50,7 @@ class ProvisioningStartView(APIView):
 
     @API.provisioning_start
     def post(self, request):
-        from apps.organizations.models import OrgProvisioningRecord
-        from apps.whatsapp.tasks import provision_organization_live
+        from apps.whatsapp.tasks import request_provisioning
 
         from apps.core.permissions import get_admin_org
         org = get_admin_org(request.user)
@@ -82,8 +82,8 @@ class ProvisioningStartView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        OrgProvisioningRecord.get_or_create_for_org(org)
-        provision_organization_live.delay(str(org.id))
+        with transaction.atomic():
+            request_provisioning(org)
 
         return Response({'detail': 'Provisioning started.'}, status=status.HTTP_202_ACCEPTED)
 

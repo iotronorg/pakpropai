@@ -99,6 +99,21 @@ def owner_of(organization):
     return organization.admin_user if organization.admin_user_id else None
 
 
+def owners_of(organizations) -> dict:
+    """``owner_of`` for a page of organizations: ``{organization id: user}``."""
+    out = {}
+    rows = (_model().objects.filter(organization__in=organizations, role=OWNER, is_active=True)
+            .select_related('user').order_by('joined_at', 'pk'))
+    for m in rows:
+        out.setdefault(m.organization_id, m.user)
+    legacy = {o.pk: o.admin_user_id for o in organizations if o.pk not in out and o.admin_user_id}
+    if legacy:
+        from apps.users.models import User
+        users = User.objects.in_bulk(set(legacy.values()))
+        out.update({pk: users[uid] for pk, uid in legacy.items() if uid in users})
+    return out
+
+
 def owned_organization_ids(user) -> list:
     """Ids of every org the user owns (active owner memberships), oldest first."""
     if user is None or not getattr(user, 'pk', None):
@@ -329,7 +344,7 @@ def _holds_seat(user, organization) -> bool:
     return m is not None and (m.role in SEAT_ROLES or hasattr(user, 'agent_profile'))
 
 
-def _lock_seats(organization) -> None:
+def lock_seats(organization) -> None:
     """QA-BE-047: counting seats and taking one is a single step, or two people accepting at the same moment both
     get the last seat. Inside a transaction, before any membership row is locked (as ownership transfer does)."""
     type(organization).objects.select_for_update(no_key=True).get(pk=organization.pk)
@@ -363,7 +378,7 @@ def invite_member(actor, organization, user, role, employment_type='internal', *
     """
     from apps.core.models import AuditLog
 
-    _lock_seats(organization)
+    lock_seats(organization)
     check_invite(actor, organization, role, employment_type, user=user)
     Membership = _model()
     membership = (Membership.objects.select_for_update()
@@ -619,7 +634,7 @@ def change_role(actor, membership, role, employment_type=None, *, request=None):
 
     _validate_choices(role, employment_type)
     Membership = _model()
-    _lock_seats(membership.organization)
+    lock_seats(membership.organization)
     membership = Membership.objects.select_for_update().get(pk=membership.pk)
     if not membership.is_active:
         raise MembershipConflict('The membership is not active.')

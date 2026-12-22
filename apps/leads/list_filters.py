@@ -89,12 +89,15 @@ def _uuids(params, name):
 
 
 def annotate_activity(qs):
-    """``last_activity_at``, ``last_message_preview``, ``last_inbound_at``, ``last_outbound_at``."""
+    """``last_activity_at``, ``last_message_preview``, ``last_inbound_at``, ``last_outbound_at``, ``latest_session_id``."""
+    from apps.whatsapp.models import WhatsAppSession
+    sessions = WhatsAppSession.objects.filter(user=OuterRef('user'), organization=OuterRef('organization'))
     msgs = ConversationMessage.objects.filter(lead=OuterRef('pk')).order_by('-created_at')
     inbound = msgs.filter(direction=ConversationMessage.Direction.INBOUND)
     outbound = msgs.filter(direction=ConversationMessage.Direction.OUTBOUND)
     return qs.annotate(
         stage_position=F('stage__position'),
+        latest_session_id=Subquery(sessions.order_by('-last_message_at').values('pk')[:1]),      # QA-BE-054
         last_message_at=Subquery(msgs.values('created_at')[:1], output_field=DateTimeField()),
         last_message_preview=Subquery(msgs.annotate(p=Substr('body', 1, PREVIEW)).values('p')[:1]),
         last_inbound_at=Subquery(inbound.values('created_at')[:1], output_field=DateTimeField()),

@@ -103,7 +103,7 @@ class MetaTierRateLimiter:
 # ── MetaTemplateFetcher ───────────────────────────────────────────────────────
 
 _TEMPLATE_CACHE_TTL = 600  # 10 minutes
-_META_GRAPH_URL = "https://graph.facebook.com/v20.0"
+_META_GRAPH_URL = settings.WA_API_URL
 
 
 @dataclass

@@ -14,11 +14,12 @@ from __future__ import annotations
 import logging
 
 import requests
+from django.conf import settings
 from django.db import IntegrityError, transaction
 
 logger = logging.getLogger(__name__)
 
-GRAPH_API_BASE = 'https://graph.facebook.com/v18.0'
+GRAPH_API_BASE = settings.WA_API_URL
 MAX_PAGES = 20
 
 

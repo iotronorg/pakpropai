@@ -458,9 +458,8 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):
             return Appointment.objects.none()
-        qs = Appointment.objects.select_related(
-            'lead__user', 'property', 'agent', 'created_by'
-        )
+        from .privacy import prefetch_lead
+        qs = Appointment.objects.select_related('property', 'agent', 'created_by').prefetch_related(prefetch_lead())
         from .scope import scope_appointments              # FBG-002: membership first
         qs = scope_appointments(self.request.user, qs)
 

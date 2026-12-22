@@ -29,20 +29,32 @@ class OrganizationListSerializer(serializers.ModelSerializer):
             'created_at',
         )
 
+    @staticmethod
+    def totals(organizations) -> dict:
+        """Context: owners and counts of a page of organizations, one query each (QA-BE-060: was four per row)."""
+        from django.db.models import Count
+        from apps.agents.models import Agent
+        from apps.leads.models import Lead
+        from apps.properties.models import Property
+        from .membership import owners_of
+
+        def count(rows):
+            return dict(rows.filter(organization__in=organizations).order_by().values('organization_id')
+                        .annotate(n=Count('pk')).values_list('organization_id', 'n'))
+        return {'owners': owners_of(organizations), 'agents': count(Agent.objects.filter(is_active=True)),
+                'leads': count(Lead.objects.all()), 'properties': count(Property.objects.filter(is_active=True))}
+
     def get_admin_phone(self, obj) -> str | None:
-        return _owner_attr(obj, 'phone')
+        return getattr(self.context['owners'].get(obj.pk), 'phone', None)
 
     def get_agent_count(self, obj) -> int:
-        from apps.agents.models import Agent
-        return Agent.objects.filter(organization=obj, is_active=True).count()
+        return self.context['agents'].get(obj.pk, 0)
 
     def get_lead_count(self, obj) -> int:
-        from apps.leads.models import Lead
-        return Lead.objects.filter(organization=obj).count()
+        return self.context['leads'].get(obj.pk, 0)
 
     def get_property_count(self, obj) -> int:
-        from apps.properties.models import Property
-        return Property.objects.filter(organization=obj, is_active=True).count()
+        return self.context['properties'].get(obj.pk, 0)
 
 
 class OrganizationDetailSerializer(serializers.ModelSerializer):

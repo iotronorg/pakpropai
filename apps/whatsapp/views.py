@@ -243,7 +243,9 @@ class NotificationListView(APIView):
         from apps.core.query_params import limit_offset
         limit, offset = limit_offset(request.query_params, default=50, maximum=200)
         total  = qs.count()
-        page   = qs[offset: offset + limit]
+        page   = list(qs[offset: offset + limit])
+        from .control import read_last_inbound
+        read_last_inbound(page)
 
         results = [
             {
@@ -435,7 +437,7 @@ class OrgWhatsAppVerifyView(APIView):
             )
         try:
             r = _http_requests.get(
-                f"https://graph.facebook.com/v20.0/{config.phone_number_id}",
+                f"{settings.WA_API_URL}/{config.phone_number_id}",
                 headers={'Authorization': f'Bearer {config.access_token}'},
                 timeout=10,
             )

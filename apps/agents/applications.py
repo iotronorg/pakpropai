@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -54,6 +55,7 @@ def _membership_role(agent):
     return ('freelance_agent', 'freelance') if freelance else ('agent', 'internal')
 
 
+@transaction.atomic
 def approve(agent: Agent, *, request, check_seats: bool):
     """
     Approve ``agent``: account unlocked, membership active, seat counted, audited, agent told.
@@ -65,6 +67,8 @@ def approve(agent: Agent, *, request, check_seats: bool):
 
     org = agent.organization
     if check_seats and org is not None:
+        from apps.organizations.membership import lock_seats
+        lock_seats(org)                                    # QA-BE-053
         if not UsageLedger.within_limit(str(org.id), getattr(org, 'plan', 'trial'), 'agents'):
             from apps.billing.permissions import PlanLimitExceeded
             raise PlanLimitExceeded('Agent seat limit reached. Upgrade your plan.')

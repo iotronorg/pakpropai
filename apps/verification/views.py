@@ -2,6 +2,7 @@ import json
 import logging
 
 from django.db.models import Q
+from django.db import transaction
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -145,10 +146,11 @@ class VerificationReviewView(APIView):
         return Response(VerificationSerializer(v).data)
 
     @API.review
+    @transaction.atomic
     def patch(self, request, pk):
         try:
             verification = (
-                Verification.objects
+                Verification.objects.select_for_update(of=('self',))
                 .select_related('property')
                 .prefetch_related('document_scans')
                 .get(pk=pk)
@@ -181,11 +183,13 @@ class VerificationReviewView(APIView):
         _audit_decision(request, verification, old_status,                              # FBG-109
                         f'Verification {new_status}' + (f': {verification.notes[:300]}' if verification.notes else ''))
 
-        notify_verification_status_change.delay(str(verification.pk))
+        # QA-BE-058: the notice is saved with the decision (inbox row and outbox); a queued task could be lost.
+        notify_verification_status_change(str(verification.pk))
 
         if new_status == Verification.Status.PASSED:
             from .tasks import generate_certificate_task
-            generate_certificate_task.delay(str(verification.pk))
+            pk = str(verification.pk)                                  # lost → redrive_missing_certificates
+            transaction.on_commit(lambda: generate_certificate_task.delay(pk), robust=True)
 
         return Response(VerificationSerializer(verification).data)
 
@@ -635,23 +639,28 @@ class BulkRejectVerificationsView(APIView):
         qs = Verification.objects.filter(
             id__in=ids,
             status=Verification.Status.PENDING,
-        ).select_related('property')
+        )
 
         count = 0
-        for v in qs:
-            v.status      = Verification.Status.FAILED
-            v.notes       = notes
-            v.reviewer    = request.user
-            v.verified_at = timezone.now()
-            v.save()
+        for pk in qs.values_list('pk', flat=True):
+            # QA-BE-058: each decision is saved with its notice, and one made meanwhile is left alone.
+            with transaction.atomic():
+                v = (Verification.objects.select_for_update(of=('self',)).select_related('property')
+                     .filter(pk=pk, status=Verification.Status.PENDING).first())
+                if v is None:
+                    continue
+                v.status      = Verification.Status.FAILED
+                v.notes       = notes
+                v.reviewer    = request.user
+                v.verified_at = timezone.now()
+                v.save()
 
-            if v.property:
-                v.property.legal_status = 'unverified'
-                v.property.save(update_fields=['legal_status'])
-            _audit_decision(request, v, Verification.Status.PENDING,                    # FBG-109
-                            'Verification failed (bulk reject)' + (f': {str(notes)[:300]}' if notes else ''))
-
-            notify_verification_status_change.delay(str(v.pk))
+                if v.property:
+                    v.property.legal_status = 'unverified'
+                    v.property.save(update_fields=['legal_status'])
+                _audit_decision(request, v, Verification.Status.PENDING,                # FBG-109
+                                'Verification failed (bulk reject)' + (f': {str(notes)[:300]}' if notes else ''))
+                notify_verification_status_change(str(v.pk))
             count += 1
 
         return Response({'rejected': count})

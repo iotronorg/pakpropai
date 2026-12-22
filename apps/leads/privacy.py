@@ -19,6 +19,21 @@ def contactable(leads):
     return leads.exclude(withheld_q())
 
 
+def marked(leads=None):
+    """Leads with their person and the ``contact_withheld`` annotation, so ``withheld`` costs no query per row."""
+    from django.db.models import BooleanField, Case, When
+    from .models import Lead
+    leads = Lead.objects.all() if leads is None else leads
+    return leads.select_related('user').annotate(
+        contact_withheld=Case(When(withheld_q(), then=True), default=False, output_field=BooleanField()))
+
+
+def prefetch_lead():
+    """For lists of rows with a ``lead`` (QA-BE-060)."""
+    from django.db.models import Prefetch
+    return Prefetch('lead', queryset=marked())
+
+
 def withheld(lead) -> bool:
     """Uses the ``contact_withheld`` annotation when the queryset has it."""
     if lead is None:

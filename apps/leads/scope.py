@@ -39,11 +39,9 @@ def scope_leads(user, qs, *, aggregates: bool = False):
 
 def scoped_leads(user, *, aggregates: bool = False):
     """Visible leads with ``contact_withheld`` annotated (the list, contacts and the board read this)."""
-    from django.db.models import BooleanField, Case, When
     from .models import Lead
-    from .privacy import withheld_q
-    qs = Lead.objects.select_related('user', 'assigned_agent', 'stage', 'organization').annotate(
-        contact_withheld=Case(When(withheld_q(), then=True), default=False, output_field=BooleanField()))
+    from .privacy import marked
+    qs = marked(Lead.objects.select_related('assigned_agent', 'stage', 'organization'))
     return scope_leads(user, qs, aggregates=aggregates)
 
 

@@ -425,7 +425,7 @@ class PropertyListSerializer(ListingOwnershipMixin, PublicTextMixin, GeoPointMix
 
     def get_primary_image(self, obj) -> str | None:
         first = obj.images.first()
-        if not first:
+        if not first or not first.image:             # a photo row without a file must not fail the whole list
             return None
         request = self.context.get('request')
         url = first.image.url
@@ -511,7 +511,7 @@ class PropertyDetailSerializer(ListingOwnershipMixin, PublicTextMixin, GeoPointM
 
     def get_primary_image(self, obj) -> str | None:
         first = obj.images.first()
-        if not first:
+        if not first or not first.image:             # a photo row without a file must not fail the whole list
             return None
         request = self.context.get('request')
         url = first.image.url

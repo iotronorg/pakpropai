@@ -1,6 +1,6 @@
 import logging
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -227,37 +227,39 @@ class StripeWebhookView(APIView):
             mark(request, 'unconfigured' if isinstance(exc, WebhookNotConfigured) else 'invalid_sig')
             return Response({'detail': 'Invalid signature.'}, status=400)
 
-        # Idempotency guard: skip already-processed events
+        # Idempotency guard: skip already-processed events. QA-BE-056: the "processed" row and what the event does
+        # are saved together (as KI-157 did for the other gateways): a web process killed in between left the row,
+        # and Stripe's retry was skipped as a duplicate: paid, no plan.
         from .models import WebhookEvent
-        try:
-            with transaction.atomic():
-                WebhookEvent.objects.create(gateway='stripe', event_id=event.id)
-        except IntegrityError:
-            logger.info('Stripe webhook: duplicate event %s — skipping', event.id)
-            mark(request, 'duplicate')
-            return Response({'received': True})
-
         event_type = event.type
         obj        = event.data.object
 
         try:
-            from .stripe_service import StripeService, as_dict
-            if event_type in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
-                StripeService.handle_checkout_completed(as_dict(obj))           # QA-BE-011: paid sessions only
-            elif event_type in ('customer.subscription.updated', 'customer.subscription.created'):
-                StripeService.handle_subscription_updated(as_dict(obj))
-            elif event_type == 'customer.subscription.deleted':
-                StripeService.handle_subscription_deleted(as_dict(obj))
-            elif event_type == 'invoice.payment_failed':
-                StripeService.handle_payment_failed(as_dict(obj))
-            else:
-                logger.debug('Stripe webhook: unhandled event type %s', event_type)
+            with transaction.atomic():
+                _, created = WebhookEvent.objects.get_or_create(gateway='stripe', event_id=event.id)
+                if created:
+                    self._handle(event_type, obj)
         except Exception as exc:
             logger.error('Stripe webhook handler error event=%s: %s', event_type, exc)
-            WebhookEvent.objects.filter(gateway='stripe', event_id=event.id).delete()     # Stripe's retry must run
-            return Response({'detail': 'Handler error.'}, status=500)
-
+            return Response({'detail': 'Handler error.'}, status=500)                     # Stripe's retry must run
+        if not created:
+            logger.info('Stripe webhook: duplicate event %s — skipping', event.id)
+            mark(request, 'duplicate')
         return Response({'received': True})
+
+    @staticmethod
+    def _handle(event_type, obj) -> None:
+        from .stripe_service import StripeService, as_dict
+        if event_type in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
+            StripeService.handle_checkout_completed(as_dict(obj))           # QA-BE-011: paid sessions only
+        elif event_type in ('customer.subscription.updated', 'customer.subscription.created'):
+            StripeService.handle_subscription_updated(as_dict(obj))
+        elif event_type == 'customer.subscription.deleted':
+            StripeService.handle_subscription_deleted(as_dict(obj))
+        elif event_type == 'invoice.payment_failed':
+            StripeService.handle_payment_failed(as_dict(obj))
+        else:
+            logger.debug('Stripe webhook: unhandled event type %s', event_type)
 
 
 class OrgPaymentSettingsView(APIView):

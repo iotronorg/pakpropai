@@ -2,6 +2,7 @@ import logging
 
 import stripe
 from django.conf import settings
+from django.db import transaction
 
 
 def _stripe_key() -> str:
@@ -203,6 +204,7 @@ class StripeService:
     # ── Internal helpers ───────────────────────────────────────────────────────
 
     @classmethod
+    @transaction.atomic
     def _activate_plan(cls, org_id: str, plan: str, sub_id: str, customer_id: str,
                        status: str, period_end=None, cancel_at_period_end: bool = False) -> None:
         from apps.billing.models import OrgSubscription
@@ -210,7 +212,7 @@ class StripeService:
         from datetime import datetime, timezone
 
         try:
-            org = Organization.objects.get(id=org_id)
+            org = Organization.objects.select_for_update(no_key=True).get(id=org_id)
         except Organization.DoesNotExist:
             logger.error('StripeService._activate_plan: org %s not found', org_id)
             return
@@ -234,9 +236,9 @@ class StripeService:
 
         # Queue provisioning when moving out of trial
         if was_trial and plan != 'trial' and org.operational_mode == 'sandbox':
-            from apps.whatsapp.tasks import provision_organization_live
-            provision_organization_live.delay(str(org.id))
-            logger.info('StripeService: queued provisioning for org %s', org_id)
+            from apps.whatsapp.tasks import request_provisioning
+            request_provisioning(org)
+            logger.info('StripeService: requested provisioning for org %s', org_id)
 
     @classmethod
     def _record_status(cls, org_id, sub_id, customer_id, status, period_end, cancel_at_period_end) -> None:

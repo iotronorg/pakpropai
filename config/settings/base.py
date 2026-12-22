@@ -688,6 +688,10 @@ CELERY_BEAT_SCHEDULE = {
         'task':     'apps.verification.tasks.redrive_missing_certificates',
         'schedule': 1800,  # every 30 minutes; passed in the last 7 days, no certificate after 10 min
     },
+    'redrive-stalled-provisioning': {
+        'task':     'apps.whatsapp.tasks.redrive_stalled_provisioning',
+        'schedule': 900,  # QA-BE-057, every 15 minutes: going live asked for, no progress for 15 min
+    },
     'cleanup-expired-otps': {
         'task':     'apps.users.tasks.cleanup_expired_otps',
         'schedule': 86400,  # daily
@@ -740,8 +744,10 @@ CHANNEL_LAYERS = {
 }
 
 # WhatsApp
-# Only the local end-to-end run points this elsewhere. Access tokens are sent there.
-WA_API_URL = env('WA_API_URL', default='https://graph.facebook.com/v20.0').rstrip('/')
+# Every call to Meta uses this address (QA-BE-059); only the local end-to-end run points it elsewhere. Access tokens
+# are sent there. Meta keeps a version about two years: v25.0 expires on 2028-07-29
+# (developers.facebook.com/docs/graph-api/changelog/versions).
+WA_API_URL = env('WA_API_URL', default='https://graph.facebook.com/v25.0').rstrip('/')
 WA_VERIFY_TOKEN    = env('WA_VERIFY_TOKEN', default='')
 WA_APP_SECRET      = env('WA_APP_SECRET', default='')
 WA_ACCESS_TOKEN    = env('WA_ACCESS_TOKEN', default='')
@@ -813,6 +819,8 @@ AI_REASONING_HEADROOM  = env.int('AI_REASONING_HEADROOM', default=4096)
 AI_OWN_WEB_CALLS         = env.int('AI_OWN_WEB_CALLS', default=max(1, env.int('GUNICORN_THREADS', default=8) // 2))
 AI_OWN_WEB_CALLS_PER_ORG = env.int('AI_OWN_WEB_CALLS_PER_ORG', default=3)
 AI_OWN_WEB_LIMIT_S       = env.float('AI_OWN_WEB_LIMIT_S', default=110.0)
+# QA-BE-051: the same per worker container: all processes but one (``CELERY_CONCURRENCY``), at least one.
+AI_OWN_WORKER_CALLS      = env.int('AI_OWN_WORKER_CALLS', default=max(1, env.int('CELERY_CONCURRENCY', default=4) - 1))
 AI_OWN_WORKER_LIMIT_S    = env.float('AI_OWN_WORKER_LIMIT_S', default=240.0)
 # Used for OpenAI organizations that name no other model for these two jobs.
 AI_ORG_OPENAI_TRANSCRIPTION_MODEL = env('AI_ORG_OPENAI_TRANSCRIPTION_MODEL', default='whisper-1')

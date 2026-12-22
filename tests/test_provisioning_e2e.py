@@ -203,8 +203,9 @@ class StripeTrialToPaidTriggerTest(TestCase):
         dev, org = make_developer()
         self.assertEqual(org.operational_mode, 'sandbox')
 
-        StripeService._activate_plan(
-            str(org.id), 'basic', 'sub_123', 'cus_456', 'active'
-        )
+        with self.captureOnCommitCallbacks(execute=True):               # QA-BE-057: queued once the plan is saved
+            StripeService._activate_plan(
+                str(org.id), 'basic', 'sub_123', 'cus_456', 'active'
+            )
 
         mock_delay.assert_called_once_with(str(org.id))

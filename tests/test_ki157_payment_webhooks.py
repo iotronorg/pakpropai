@@ -79,12 +79,11 @@ class PaidPlanTest(Base):
                 OrgSubscription.objects.filter(organization=self.org).delete()
                 order = self.order()
                 _store_pending(self.org, 'professional', order, gateway)
-                self.provision.side_effect = ConnectionError('broker down')
                 send = lambda: self.send(f'{B}{gateway}/', body(order), header)                # noqa: E731
-                self.counted(gateway, 'error', send, status=500)
+                with patch('apps.whatsapp.tasks.request_provisioning', side_effect=RuntimeError):
+                    self.counted(gateway, 'error', send, status=500)
                 self.assertEqual(self.plan(), 'trial')                    # nothing half done
                 self.assertFalse(WebhookEvent.objects.filter(event_id=order).exists())
-                self.provision.side_effect = None
                 self.counted(gateway, 'ok', send)
                 self.assertEqual(self.plan(), 'professional')
                 self.counted(gateway, 'duplicate', send)

@@ -85,6 +85,9 @@ Reference: OWASP ASVS 5.0, tailored. Earlier reviews: `docs/development/SECURITY
 - Load and abuse testing beyond the local run: needs staging.
 - **Before the voice freeze is lifted:** `ws/voice/stream/{call_sid}/` admits any signed‑in user who knows a call id and cannot authenticate Twilio (no JWT); `ws/voice/room/{org}/` admits any member, viewers included. Inert while `feature_voice_calls` is off (no call rows); needs its own design.
 
+### Joining without consent (2026‑12‑22)
+`POST agents/team/` let an organization add any unaffiliated agent and read their phone, email and licence number (QA‑BE‑052). Retired; invitations are the only way in, apart from an applicant's own registration.
+
 ### Admin sub‑role sweep (2026‑12‑15, ASVS V8.2 / V8.3)
 Every schema operation that could be filled with a real id (353 of 467) was called as a client, an AI admin and an admin with no platform role; the other 88 were read. Four defects (QA‑BE‑023…026), one of them P1. Root pattern: `role == 'admin'` treated as "platform admin" without the sub‑role the matrix requires (the same pattern as KI‑159). Remaining `role == 'admin'` checks were each traced to a sub‑role gate or a harmless answer (BUG_TRACKER, "Not defects").
 

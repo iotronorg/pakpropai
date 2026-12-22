@@ -111,6 +111,8 @@ class LeadSerializer(serializers.ModelSerializer):
     def get_wa_session_id(self, obj) -> str | None:
         if privacy.withheld(obj):
             return None
+        if obj.organization_id and hasattr(obj, 'latest_session_id'):      # list_filters.annotate_activity
+            return str(obj.latest_session_id) if obj.latest_session_id else None
         from apps.whatsapp.models import WhatsAppSession
         session = (
             WhatsAppSession.objects

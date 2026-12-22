@@ -56,7 +56,7 @@ class VerificationSerializer(serializers.ModelSerializer):
         return sum(len(s.red_flags) for s in obj.document_scans.all())
 
     def get_document_types(self, obj) -> list[str]:
-        return list(obj.document_scans.values_list('document_type', flat=True).distinct())
+        return list(dict.fromkeys(s.document_type for s in obj.document_scans.all()))      # prefetched (QA-BE-060)
 
 
 REVIEWABLE_FIELDS = ('owner_name', 'cnic_number', 'property_address', 'area', 'registration_number', 'issue_date',

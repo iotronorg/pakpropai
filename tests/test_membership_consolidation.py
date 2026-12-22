@@ -146,11 +146,15 @@ class WriterPathTest(TestCase):
         self.assertIsNone(_active(user, self.org))
         self.assertIsNone(get_user_org(user))
 
-    def test_team_add_grants_membership(self):
+    def test_team_add_is_retired(self):
+        """QA-BE-052: nobody is put into an organization without accepting, and no contact details come back."""
         user, agent = make_agent()
         r = self.client.post('/api/v1/agents/team/', {'agent_id': agent.id}, format='json')
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertEqual(get_user_org(user), self.org)
+        self.assertEqual(r.status_code, 410, r.content)
+        self.assertNotIn(user.phone, r.content.decode())
+        self.assertIsNone(_active(user, self.org))
+        agent.refresh_from_db()
+        self.assertIsNone(agent.organization_id)
 
     def test_member_api_delete_clears_agent_projection(self):
         user, agent = make_agent(org=self.org)

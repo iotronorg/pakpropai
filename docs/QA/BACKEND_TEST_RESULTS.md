@@ -65,4 +65,19 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | New tests on old code | both races failed (3 of 4 `IntegrityError`; 4 of 4 took 1 seat); 1 of the 2 wall‑clock cases failed (slow headers); overlay read `.env` |
 | **Final code (QA‑BE‑045…048, 050)** | **3861 passed, 1 skipped, 0 failed**; journey 94/94; fuzz 1912 jobs, 0 failing, 0 server errors; role suite 375/375; no missing migration |
 
+### Session 9 (2026‑12‑22)
+| Run | Result |
+|---|---|
+| New tests on old code | consent, both races, both worker‑queue cases, the query count and all four list orders failed |
+| Worker drill, real Celery | other organization waited 7.0 s before, 0.0 s after |
+| After QA‑BE‑051…053 | 3871 passed, 1 skipped, 0 failed |
+| **Final code (QA‑BE‑051…055)** | **3873 passed, 1 skipped, 0 failed**; journey 94/94; fuzz 1912 jobs, 0 failing, 0 server errors; role suite 375/375; no missing migration |
+
+### Session 10 (2026‑12‑22)
+| Run | Result |
+|---|---|
+| New tests on old code | payments, going live, verification, Meta version: 8 of 9 failed (the ninth guards existing behaviour); lists: 6 failed |
+| List scan with more data | 7 lists grew with their rows before, 0 after |
+| **Final code (QA‑BE‑056…060)** | **3890 passed, 1 skipped, 0 failed**; journey 94/94; fuzz 1912 jobs, 0 failing, 0 server errors; role suite 375/375; schema same as the web copy; no missing migration; Bandit 0 medium/high (run just before the last list fix) |
+
 Faster full run: split the test files over 6 pytest containers, each with its own database name and its own Redis (shared Redis or database breaks both runs): 4–5 min instead of 17–26.

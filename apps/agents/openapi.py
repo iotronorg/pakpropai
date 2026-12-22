@@ -78,7 +78,7 @@ freelance = extend_schema(
 freelance_get = extend_schema(responses={200: FREELANCE, 403: ERROR, 404: ERROR},
                               description='FBG-158: the caller\'s licence and its status (agents only).')
 team = extend_schema(operation_id='agents_team_list', responses={200: AgentSerializer(many=True), 403: ERROR})
-team_add = extend_schema(request=inline_serializer('TeamAddRequest', {'agent_id': s.IntegerField()}),
-                         responses={200: AgentSerializer, 400: ERROR, 402: ERROR, 403: ERROR, 404: ERROR},
-                         description='Adds an unaffiliated agent; 402 when out of agent seats.')
+team_add = extend_schema(request=None, responses={403: ERROR, 410: ERROR}, deprecated=True,
+                         description='Retired: always 410 `agents.team_add_retired`. Invite the person instead '
+                                     '(`organizations/me/members/`).')
 team_remove = extend_schema(responses={204: None, 403: ERROR, 404: ERROR})

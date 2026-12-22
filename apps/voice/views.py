@@ -238,7 +238,8 @@ class VoiceCallListView(APIView):
         if status_filter:
             qs = qs.filter(status=status_filter)
 
-        qs = qs.order_by('-created_at')[:200]
+        from apps.leads.privacy import prefetch_lead
+        qs = qs.prefetch_related(prefetch_lead()).order_by('-created_at')[:200]
         return Response(VoiceCallSessionSerializer(qs, many=True).data)
 
 

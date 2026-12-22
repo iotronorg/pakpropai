@@ -353,13 +353,11 @@ class ExternalInventoryView(APIView):
         # no expiry date.
         from django.db import IntegrityError, transaction
         from apps.properties.models import Property
-        from .models import Organization
         from apps.properties.views import _check_trial_limit, save_new_listing
         org = api_key.organization
         user = request.user if getattr(request.user, 'pk', None) else None
         try:
             with transaction.atomic():
-                Organization.objects.select_for_update().filter(pk=org.pk).first()    # cap: one push at a time
                 _check_trial_limit(org)
                 extra = {'organization': org, 'listing_owner_type': Property.ListingOwnerType.ORGANIZATION}
                 if user is not None:

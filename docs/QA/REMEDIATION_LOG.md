@@ -64,3 +64,14 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑22 | QA‑BE‑048 | `config/settings/base.py` | Only named settings read `.env` |
 | 2026‑12‑22 | QA‑BE‑050 | `apps/properties/serializers.py` | One lookup per person in the listing history |
 | 2026‑12‑22 | (test) | `tests/test_qa_own_provider_limits.py` (10), `tests/test_qa_dotenv_guard.py` (2) | Regression tests |
+| 2026‑12‑22 | QA‑BE‑051 | `apps/ai/worker_room.py` (new), `apps/ai/providers.py`, `apps/whatsapp/tasks.py`, `config/settings/base.py`, `.env.example` | Worker slots; messages wait in the queue |
+| 2026‑12‑22 | QA‑BE‑052 | `apps/agents/views.py`, `openapi.py`; web: OpenAPI, client, `src/lib/api.ts` | `POST agents/team/` retired (410) |
+| 2026‑12‑22 | QA‑BE‑053 | `apps/properties/views.py`, `apps/organizations/external_api.py`, `membership.py`, `apps/agents/applications.py` | Organization lock around the trial cap and approval |
+| 2026‑12‑22 | QA‑BE‑054, 055 | `apps/leads/list_filters.py`, `serializers.py`, `apps/marketplace/views.py` | Constant queries; fixed order |
+| 2026‑12‑22 | (test) | `tests/test_qa_worker_room.py` (10), `tests/test_qa_list_queries.py` (2), `test_membership_consolidation.py` (now expects 410) | Regression tests |
+| 2026‑12‑22 | QA‑BE‑056 | `apps/billing/views.py`, `stripe_service.py` | Stripe event and its effects in one transaction |
+| 2026‑12‑22 | QA‑BE‑057 | `apps/whatsapp/tasks.py`, `provisioning_views.py`, `config/settings/base.py` | Saved request, sweep every 15 min, "failed" after the last try |
+| 2026‑12‑22 | QA‑BE‑058 | `apps/verification/views.py` | Decision and notice saved together; bulk reject row by row under a lock |
+| 2026‑12‑22 | QA‑BE‑059 | `config/settings/base.py`, `apps/whatsapp/`, `apps/campaigns/campaign_manager.py` | One Meta address, v25.0 |
+| 2026‑12‑22 | QA‑BE‑060 | `apps/leads/privacy.py`, `scope.py`, `views.py`; `apps/organizations/`; `apps/marketplace/views.py`; `apps/voice/views.py`; `apps/verification/serializers.py`; `apps/whatsapp/control.py`, `views.py`; `apps/properties/serializers.py` | Constant queries; photo without a file |
+| 2026‑12‑22 | (test) | `tests/test_qa_paid_and_queued.py` (9), `tests/test_qa_list_queries.py` (10); four existing tests adapted to queueing after the save | Regression tests |

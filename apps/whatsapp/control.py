@@ -95,9 +95,24 @@ def last_inbound(session):
         return None
     if session.last_inbound_at is not None:
         return session.last_inbound_at
+    if hasattr(session, '_last_inbound'):
+        return session._last_inbound
     from .history import session_log
     row = session_log(session).filter(direction='inbound').order_by('-created_at').values('created_at').first()
     return row['created_at'] if row else None
+
+
+def read_last_inbound(sessions) -> None:
+    """For a page of sessions: one query for all that have no stored time (nobody wrote to us there; QA-BE-060)."""
+    from django.db.models import Max
+    from apps.leads.models import UnifiedMessage
+    unknown = [s for s in sessions if s.last_inbound_at is None]
+    if not unknown:
+        return
+    at = dict(UnifiedMessage.objects.filter(session_id__in=[s.pk for s in unknown], direction='inbound').order_by()
+              .values('session_id').annotate(at=Max('created_at')).values_list('session_id', 'at'))
+    for s in unknown:
+        s._last_inbound = at.get(s.pk)
 
 
 def window_expires_at(session):

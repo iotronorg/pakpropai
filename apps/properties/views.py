@@ -167,8 +167,11 @@ def apply_geo_filters(qs, params):
 
 
 def _check_trial_limit(org):
-    """TRIAL plan gate: at most 10 listings per organization."""
+    """TRIAL plan gate: at most 10 listings per organization. Inside the transaction that creates the listing."""
     from apps.organizations.models import Organization
+    if org and org.plan == Organization.Plan.TRIAL:
+        # QA-BE-053: one at a time, or listings created at the same moment all pass at nine.
+        Organization.objects.select_for_update(no_key=True).filter(pk=org.pk).first()
     if org and org.plan == Organization.Plan.TRIAL and Property.objects.filter(organization=org).count() >= 10:
         from rest_framework.exceptions import PermissionDenied
         raise PermissionDenied("Trial plan limit reached (10 properties). Upgrade to add more listings.")

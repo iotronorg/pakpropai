@@ -393,3 +393,56 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 
 **Reviewed, no defect:** provider keys (encrypted, write‑only, never sent to a changed address, masked in logs, not kept in the browser), SSRF guard, Claude adapter against the 2026‑10‑21 API guide, two‑step move to a new phone, invitations, invoice requests, moderation additions, listing transitions, payment return page.
 **Drill:** live‑chat socket (daphne) with Redis restarted, then stopped for 6 s and returned empty: closes with 1011, connects again about 1 s after Redis is back, events arrive.
+
+## Session 9 (2026‑12‑22): leftovers of session 8, consent, plan limits, query counts
+
+### QA‑BE‑051 — An organization's slow AI server held up WhatsApp for everyone (left over from QA‑BE‑045)
+- **Severity:** P2 · `apps/ai/worker_room.py` (new), `apps/ai/providers.py`, `apps/whatsapp/tasks.py`, `config/settings/base.py`
+- **Root cause:** production answers WhatsApp with two worker processes shared by all organizations; two messages to one slow customer server took both, up to 240 s each.
+- **Fix:** per worker container all processes but one (`AI_OWN_WORKER_CALLS`, default `CELERY_CONCURRENCY` − 1, at least 1) may work on organizations' own providers. A WhatsApp message that finds no slot goes back to the queue for 5 s, up to 120 s, then the client gets the usual fallback answer. Slots are Redis keys that expire (540 s); without Redis messages are answered with no limit.
+- **Drill (real Celery worker, 2 processes, 3 messages to an 8 s server, then one of another organization):** the other one waited **7.0 s** on the old code, **0.0 s** now.
+- **Limits:** with `CELERY_CONCURRENCY=1` no process can stay free. Messages that went back to the queue may be answered in a different order.
+
+### QA‑BE‑052 — An organization could add any independent agent without asking, and read their contact details
+- **Severity:** P2 (consent, personal data) · `POST agents/team/` (`apps/agents/views.py`)
+- **Root cause:** an older path around invitations (KI‑041, owner decision 2026‑11‑23: nobody joins before accepting). Agent ids are sequential; the answer held phone, email and licence number.
+- **Fix:** the endpoint answers 410 `agents.team_add_retired`; invite with `organizations/me/members/`. No screen used it; the unused web client functions are removed.
+
+### QA‑BE‑053 — Trial listing cap and seat check at approval passed by parallel requests
+- **Severity:** P2 (paid limits) · `apps/properties/views.py`, `apps/agents/applications.py`. Counting and creating were separate steps (as in QA‑BE‑047). Both now happen under the organization's lock; approval is one transaction.
+
+### QA‑BE‑054 — Leads list: one extra query per lead
+- **Severity:** P3 · `apps/leads/list_filters.py`, `serializers.py`. The WhatsApp conversation id was looked up row by row (6 more leads: 6 more queries; now 0).
+
+### QA‑BE‑055 — Marketplace lists paged without an order
+- **Severity:** P3 · `apps/marketplace/views.py`. Listings, partnerships, submissions and ledger: rows could repeat or go missing between pages. Now newest first.
+
+**Query scan:** the 152 list endpoints without parameters as super admin, owner and agent on seeded data. No other query repeated per row was seen; the seed has few rows, so lists that were empty are not proven. `auth/me/` repeats its configuration lookups with a cold cache only.
+**KI‑056:** searched again; no code writes a listing's status in bulk.
+
+## Session 10 (2026‑12‑22): payments and going live, verification notices, Meta version, lists with more data
+
+### QA‑BE‑056 — A paid plan could be lost when the server stopped while handling Stripe's event
+- **Severity:** P1 (money) · `apps/billing/views.py`, `stripe_service.py`
+- **Root cause:** the event was saved as "seen" before its work was done. A process killed in between (deploy, out of memory) left Stripe's retry looking like a duplicate: paid, no plan, no error.
+- **Fix:** the event and everything it changes are saved in one transaction; a failure answers 500 and leaves nothing, so the retry does the work. The organization row is locked during activation.
+
+### QA‑BE‑057 — Going live could stay "in progress" for ever
+- **Severity:** P2 · `apps/whatsapp/tasks.py`, `provisioning_views.py`, `config/settings/base.py`
+- **Root cause:** setup after payment, or after Start, existed only as a queued task: with the queue down or the task lost, nothing started it again. An unexpected error on the last try left the status unfinished.
+- **Fix:** the request is saved with the plan and queued after the save; the beat job `redrive-stalled-provisioning` (every 15 minutes) starts again whatever made no progress for 15 minutes, up to 3 days. After the last try the status is "failed", so the owner can retry.
+
+### QA‑BE‑058 — Verification decisions: lost notices, and bulk reject could overwrite a decision
+- **Severity:** P2 · `apps/verification/views.py`
+- **Fix:** the decision and its notice are saved together (the notice no longer depends on the queue). Bulk reject takes one verification at a time under a lock and skips those decided meanwhile.
+
+### QA‑BE‑059 — Meta Graph API versions v18.0 and v20.0 have expired
+- **Severity:** P2 (launch) · `config/settings/base.py`, `apps/whatsapp/{numbers,production_provisioner,views}.py`, `apps/campaigns/campaign_manager.py`
+- **Found:** Meta lists v18.0 as expired on 26 January 2026 and v20.0 on 24 September 2026. Meta moves such calls to an older version still in use, but an app that never used an old version cannot call it, which is the case for a new app. Four of the five places also ignored `WA_API_URL`, so a test stack could reach the real Meta.
+- **Fix:** every call uses `WA_API_URL`, default v25.0 (expires 29 July 2028). A test refuses hard-coded addresses in `apps/`.
+- **Not verified:** calls to the real Meta (no account here). The Graph changelogs v19–v25 list no breaking WhatsApp change; the separate WhatsApp Business Platform changelog was not read.
+
+### QA‑BE‑060 — Seven more lists asked the database again for every row
+- **Severity:** P3 · organizations (4 queries per row), marketplace submissions and ledger (2), voice calls (2), viewings, verification queue, AI statistics, WhatsApp conversations nobody answered (1)
+- **Fix:** each list now uses the same number of queries whatever its length. A photo row without a file no longer fails the whole listings list with a 500.
+- **Scan:** repeated with 6–18 more rows per table, tables that were empty filled with 8: 95 of 250 list answers (path and role) had 5 or more rows, and none grows with its rows. The rest stayed short or empty and are not proven.

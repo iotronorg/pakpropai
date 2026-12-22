@@ -1,5 +1,6 @@
 import logging
 from dataclasses import dataclass
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -9,7 +10,7 @@ from .numbers import NumberError, meta_problem
 
 logger = logging.getLogger(__name__)
 
-GRAPH_API_BASE = 'https://graph.facebook.com/v18.0'
+GRAPH_API_BASE = settings.WA_API_URL
 
 
 class ProvisioningError(Exception):
@@ -172,7 +173,6 @@ class ProductionProvisioningService:
             if not record.webhook_verified_at:
                 record.last_step = 'webhook'
                 record.save(update_fields=['last_step'])
-                from django.conf import settings
                 webhook_url = getattr(settings, 'WHATSAPP_WEBHOOK_URL', '')
                 verify_token = wa_config.verify_token or ''
                 self._meta_client.register_webhook(

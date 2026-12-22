@@ -120,13 +120,13 @@ class VerificationReviewTriggerTests(TestCase):
         from rest_framework.test import APIClient
         client = APIClient()
         client.force_authenticate(user=self.admin)
-        with patch('apps.verification.tasks.generate_certificate_task.delay') as mock_cert, \
-             patch('apps.verification.tasks.notify_verification_status_change.delay'):
-            resp = client.patch(
-                f'/api/v1/verification/queue/{self.verif.pk}/',
-                {'status': new_status},
-                format='json',
-            )
+        with patch('apps.verification.tasks.generate_certificate_task.delay') as mock_cert:
+            with self.captureOnCommitCallbacks(execute=True):           # QA-BE-058: queued once the decision is saved
+                resp = client.patch(
+                    f'/api/v1/verification/queue/{self.verif.pk}/',
+                    {'status': new_status},
+                    format='json',
+                )
             return resp, mock_cert
 
     def test_task_dispatched_on_passed(self):

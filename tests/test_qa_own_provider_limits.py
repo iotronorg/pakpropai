@@ -133,7 +133,8 @@ class RoomTest(SimpleTestCase):
             raise RuntimeError
         self.assertFalse(self.busy('x'))
 
-    def test_workers_queue_instead(self):
+    def test_workers_have_their_own_slots(self):
+        cache.clear()
         with patch('celery.current_task', SimpleNamespace(name='t')), P.room(self.config('a')):
             self.assertEqual(dict(P._slots), {})
             self.assertIsNotNone(wire._until.get())

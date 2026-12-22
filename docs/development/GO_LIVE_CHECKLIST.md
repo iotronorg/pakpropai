@@ -394,6 +394,8 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 ## 47. Session-23 change: end-to-end journey (ADR‑046)
 - **Worker queues (KI‑096):** confirm in the hosting console that the worker start command reads `default,high-resource,outbound` (or that separate workers do).
 - Leave `WA_API_URL` unset in production: access tokens are sent to it.
+- **Meta version (QA‑BE‑059, 2026‑12‑22):** the default is Graph API v25.0, which expires on 29 July 2028. On staging with the real Meta app: go live with one organization, list templates, send one message and one campaign. Raise the version in `config/settings/base.py` before it expires.
+- **Scheduler (QA‑BE‑057):** Celery beat must run; it restarts a setup that stalled after payment.
 - **Staging run (MVP 1):** `E2E_SEED_DATABASE=<db> E2E_AGENT_PHONE=<your phone> python scripts/e2e/seed.py`, then `scripts/e2e/consumer_journey.py` with the variables in its header, then `seed.py --remove`. The seeded listings are public while they exist.
 
 ## 48. Session-24 change: form masking and provider callbacks (ADR‑047)
@@ -741,5 +743,6 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - Optional settings (`.env.example`): `AI_LOCAL_ALLOWED_HOSTS` (leave empty in production unless you host a shared model), `AI_REASONING_HEADROOM`, `AI_PROVIDER_CHANGE_RATE`, `AI_ORG_OPENAI_TRANSCRIPTION_MODEL`, `AI_ORG_OPENAI_EMBEDDING_MODEL`.
 - [ ] Before announcing it, test one real key per provider: Settings → AI provider → Test connection, then a WhatsApp message, a photo and a voice note.
 - Limits (QA‑BE‑045): `AI_OWN_WEB_CALLS` (default half of `GUNICORN_THREADS`), `AI_OWN_WEB_CALLS_PER_ORG` 3, `AI_OWN_WEB_LIMIT_S` 110 (keep it below the proxy's 130 s), `AI_OWN_WORKER_LIMIT_S` 240.
+- Workers (QA‑BE‑051): set `CELERY_CONCURRENCY` to 2 or more on the `high-resource` worker, so one process always serves organizations on the platform's AI (`AI_OWN_WORKER_CALLS`, default concurrency − 1).
 - Nothing changes for an organization until its owner or an admin switches.
 - **Rollback:** to send everyone back to the platform's AI without a deploy: `AIProviderConfig.objects.update(is_active=False)`. Reversing the migration deletes the stored keys.

@@ -45,11 +45,26 @@ def _is_admin(user):
     return is_platform_role(user, 'ops_admin')
 
 
-class SyndicationListingViewSet(ModelViewSet):
+# What a submission row shows (QA-BE-060).
+_SUBMISSION = ('listing__property', 'lead', 'submitted_by_org')
+
+
+class NewestFirst:
+    # A fixed order for paginated lists: without one, rows repeat or go missing between pages (QA-BE-055).
+    # A comment, because a docstring here becomes the description in the API schema.
+    newest_by = 'created_at'
+
+    def filter_queryset(self, queryset):
+        return super().filter_queryset(queryset).order_by(f'-{self.newest_by}', 'pk')
+
+
+class SyndicationListingViewSet(NewestFirst, ModelViewSet):
     """Developer manages own syndication listings. Admin sees all."""
     # Frozen for MVP: no new syndication (existing records stay manageable).
     permission_classes = [permissions.IsAuthenticated, FeatureEnabled('feature_syndication', methods=['POST'])]
     serializer_class = SyndicationListingSerializer
+
+    newest_by = 'created_at'
 
     def get_queryset(self):
         user = self.request.user
@@ -105,13 +120,15 @@ class SyndicationListingViewSet(ModelViewSet):
 
 
 class BrokerNetworkPartnershipViewSet(
-    mixins.ListModelMixin,
+    NewestFirst, mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
     GenericViewSet,
 ):
     permission_classes = [permissions.IsAuthenticated, FeatureEnabled('feature_syndication', methods=['POST'])]
     serializer_class = BrokerNetworkPartnershipSerializer
+
+    newest_by = 'invited_at'
 
     def get_queryset(self):
         user = self.request.user
@@ -176,11 +193,13 @@ class BrokerNetworkPartnershipViewSet(
 
 
 class CommissionLedgerView(
-    mixins.ListModelMixin,
+    NewestFirst, mixins.ListModelMixin,
     GenericViewSet,
 ):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = CommissionLedgerEntrySerializer
+
+    newest_by = 'created_at'
 
     def get_queryset(self):
         user = self.request.user
@@ -189,9 +208,9 @@ class CommissionLedgerView(
         if _is_developer(user):
             org = get_user_org(user)
             if org:
-                return CommissionLedgerEntry.objects.filter(developer_org=org)
+                return CommissionLedgerEntry.objects.filter(developer_org=org).select_related('developer_org', 'broker_org')
         if _is_agent(user):
-            return CommissionLedgerEntry.objects.filter(broker_agent=user)
+            return CommissionLedgerEntry.objects.filter(broker_agent=user).select_related('developer_org', 'broker_org')
         return CommissionLedgerEntry.objects.none()
 
     @action(detail=False, methods=['get'], url_path='verify-chain')
@@ -227,7 +246,7 @@ class SyndicationBrowseView(APIView):
 
 
 class SyndicationLeadSubmissionViewSet(
-    mixins.CreateModelMixin,
+    NewestFirst, mixins.CreateModelMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
@@ -236,19 +255,21 @@ class SyndicationLeadSubmissionViewSet(
     permission_classes = [permissions.IsAuthenticated, FeatureEnabled('feature_syndication', methods=['POST'])]
     serializer_class = SyndicationLeadSubmissionSerializer
 
+    newest_by = 'submitted_at'
+
     def get_queryset(self):
         user = self.request.user
         if _is_admin(user):
-            return SyndicationLeadSubmission.objects.select_related('listing', 'lead', 'submitted_by_org').all()
+            return SyndicationLeadSubmission.objects.select_related(*_SUBMISSION)
         if _is_developer(user):
             org = get_user_org(user)
             if org:
-                return SyndicationLeadSubmission.objects.filter(listing__developer_org=org).select_related('listing', 'lead')
+                return SyndicationLeadSubmission.objects.filter(listing__developer_org=org).select_related(*_SUBMISSION)
         if _is_agent(user):
-            return SyndicationLeadSubmission.objects.filter(submitted_by_agent=user).select_related('listing', 'lead')
+            return SyndicationLeadSubmission.objects.filter(submitted_by_agent=user).select_related(*_SUBMISSION)
         org = get_user_org(user)
         if org:
-            return SyndicationLeadSubmission.objects.filter(submitted_by_org=org).select_related('listing', 'lead')
+            return SyndicationLeadSubmission.objects.filter(submitted_by_org=org).select_related(*_SUBMISSION)
         return SyndicationLeadSubmission.objects.none()
 
     def perform_create(self, serializer):

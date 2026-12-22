@@ -66,7 +66,8 @@ class StartReturns202Test(TestCase):
     def test_202_and_task_queued(self, mock_delay):
         dev, org = _setup_org_with_waba()
         client = _auth(dev)
-        resp = client.post('/api/v1/provisioning/start/')
+        with self.captureOnCommitCallbacks(execute=True):               # QA-BE-057
+            resp = client.post('/api/v1/provisioning/start/')
         self.assertEqual(resp.status_code, 202)
         mock_delay.assert_called_once_with(str(org.id))
 
