@@ -10,8 +10,11 @@ env = environ.Env(DEBUG=(bool, False))
 # With real provider keys in it the suite ran against them (Cloudinary uploads and deletions with the
 # owner's account) and failed where tests expect local storage. CI has no .env; keys a workflow needs come
 # as real environment variables, as before.
-_THROWAWAY_SETTINGS = ('config.settings.test', 'config.settings.e2e', 'fuzz_settings')
-if os.environ.get('DJANGO_SETTINGS_MODULE', '') not in _THROWAWAY_SETTINGS:
+# QA-BE-048: the list names who may read it, not who may not. Overlays for throw-away stacks kept in other
+# places (e2e_settings and ux_settings for the web app's role suite and walks) were not on a list of exceptions,
+# and ran for days with the owner's Sentry, Gemini, WhatsApp and Cloudinary settings.
+_READS_DOTENV = ('', 'config.settings.base', 'config.settings.dev', 'config.settings.prod', 'config.settings.loadtest')
+if os.environ.get('DJANGO_SETTINGS_MODULE', '') in _READS_DOTENV:
     environ.Env.read_env(BASE_DIR / '.env')
 
 SECRET_KEY = env('SECRET_KEY')
@@ -804,6 +807,13 @@ OLLAMA_BASE_URL    = env('OLLAMA_BASE_URL',    default='http://localhost:11434')
 AI_LOCAL_ALLOWED_HOSTS = env.list('AI_LOCAL_ALLOWED_HOSTS', default=[])
 # Output tokens added to every limit for organization providers: models that reason count it as output.
 AI_REASONING_HEADROOM  = env.int('AI_REASONING_HEADROOM', default=4096)
+# QA-BE-045: an organization's server may be slow on purpose. Per web process: how many such operations run at
+# once (half of the threads by default) and how many of one organization; then seconds for one whole operation,
+# in web processes (below the proxy's 130 s) and in workers.
+AI_OWN_WEB_CALLS         = env.int('AI_OWN_WEB_CALLS', default=max(1, env.int('GUNICORN_THREADS', default=8) // 2))
+AI_OWN_WEB_CALLS_PER_ORG = env.int('AI_OWN_WEB_CALLS_PER_ORG', default=3)
+AI_OWN_WEB_LIMIT_S       = env.float('AI_OWN_WEB_LIMIT_S', default=110.0)
+AI_OWN_WORKER_LIMIT_S    = env.float('AI_OWN_WORKER_LIMIT_S', default=240.0)
 # Used for OpenAI organizations that name no other model for these two jobs.
 AI_ORG_OPENAI_TRANSCRIPTION_MODEL = env('AI_ORG_OPENAI_TRANSCRIPTION_MODEL', default='whisper-1')
 AI_ORG_OPENAI_EMBEDDING_MODEL     = env('AI_ORG_OPENAI_EMBEDDING_MODEL', default='text-embedding-3-small')

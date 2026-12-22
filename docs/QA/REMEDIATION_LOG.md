@@ -59,3 +59,8 @@ Root cause and evidence per item: BUG_TRACKER.md. Every fix has a regression tes
 | 2026‑12‑16 | QA‑BE‑044 | `apps/core/throttles.py`, `apps/core/views.py`, `config/settings/base.py` | `/health/`: own `health` limit (600/min, `HEALTH_RATE`), fails open without Redis → 503 naming Redis |
 | 2026‑12‑16 | (test) | `tests/test_qa_redrive.py` (13), `tests/test_qa_health.py` (4) | Regression tests for QA‑BE‑043 / 044 |
 | 2026‑12‑16 | (runbook) | `docs/runbooks/redis-postgres-outage.md` (new), `docs/runbooks/README.md` | Redis / Postgres outage: confirm, mitigate, what comes back by itself, what to ask people to repeat |
+| 2026‑12‑22 | QA‑BE‑045 | `apps/core/outbound.py`, `apps/ai/backends/wire.py`, `errors.py`, `apps/ai/providers.py`, `apps/ai/llm.py`, `config/settings/base.py`, `.env.example`; web: OpenAPI, client, `ai-provider-api.ts`, messages | Wall‑clock limit, operation limit, slots in web processes, `busy` code |
+| 2026‑12‑22 | QA‑BE‑046, 047 | `apps/billing/manual.py`, `apps/organizations/membership.py` | Organization lock around first invoice request and seat count |
+| 2026‑12‑22 | QA‑BE‑048 | `config/settings/base.py` | Only named settings read `.env` |
+| 2026‑12‑22 | QA‑BE‑050 | `apps/properties/serializers.py` | One lookup per person in the listing history |
+| 2026‑12‑22 | (test) | `tests/test_qa_own_provider_limits.py` (10), `tests/test_qa_dotenv_guard.py` (2) | Regression tests |

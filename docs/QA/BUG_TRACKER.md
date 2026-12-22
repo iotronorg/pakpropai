@@ -367,3 +367,29 @@ Regression tests: `tests/test_qa_auth_hardening.py` unless stated.
 - SSRF review (2026‑12‑16): the one customer‑supplied URL our servers call (inventory `base_url`) goes through `apps/core/outbound.py`, which checks the peer address on the open socket (redirects and DNS rebinding included); every other outbound call goes to a fixed provider host (Meta, Onfido, Jumio, Stripe, Companies House, ECB, sanctions lists) or an operator setting; organization‑entered ids only fill the path of a fixed host; the organization `logo_url` is never fetched by the server.
 - Production settings (2026‑12‑16): `manage.py check --deploy` with `config.settings.prod` and dummy values: no issues; it refuses to start without `FIELD_ENCRYPTION_KEYS` (fails closed). HTTPS redirect, HSTS 1 year + preload, secure/httpOnly/SameSite auth cookies, `nosniff`, `X-Frame-Options: DENY`, CORS/CSRF limited to the frontend origins.
 
+## Session 8 (2026‑12‑22): changes since `8a3b9fd` (UX programme 2, organization AI providers)
+
+### QA‑BE‑045 — A customer's own AI server could hold every web thread
+- **Severity:** P1 (availability of the whole platform) · **Module:** `apps/core/outbound.py`, `apps/ai/backends/wire.py`, `apps/ai/providers.py`, `apps/ai/llm.py`
+- **Root cause:** (1) `requests` applies its timeout to each socket read, so a server sending one header byte now and then was never cut off; the deadline in `bounded()` covered the body only. (2) Retries, refused parameters and tool steps each started a new timeout (`timeout_s` up to 120). (3) Nothing limited how many such calls ran at once: any organization owner may test 30 times an hour, and production serves HTTP with 16 threads.
+- **Reproduced:** `timeout=2`, slow headers: held 30.1 s (as long as the server went on). Portal calls (inventory `base_url`) had the same fault.
+- **Fix:** a watchdog closes the connection at the deadline (connect, headers, body; TLS too); one time limit for a whole operation (`AI_OWN_WEB_LIMIT_S` 110, `AI_OWN_WORKER_LIMIT_S` 240); per web process at most half of the threads for such calls, 3 per organization, else `ai_provider.busy` (new code, en/ar/ur). Portal answers limited to 60 s and 50 MB.
+- **Left over:** in workers one organization's slow server can still occupy worker slots, up to 240 s per message; it needs a connected WhatsApp number.
+
+### QA‑BE‑046 — Double‑clicked invoice request answered 500
+- **Severity:** P3 · `apps/billing/manual.py`. The first request has no row to lock; parallel ones met the unique constraint (3 of 4 failed). Now locks the organization.
+
+### QA‑BE‑047 — The last agent seat could be taken several times
+- **Severity:** P2 (paid limit) · `apps/organizations/membership.py`. Counting and taking a seat were separate steps: 4 of 4 parallel joins got 1 free seat. Now one step under the organization's lock (join and role change).
+
+### QA‑BE‑048 — Throw‑away stacks still read the owner's `.env`
+- **Severity:** P2 (tooling) · `config/settings/base.py`. QA‑BE‑032 listed the settings that must not read it; `e2e_settings` and `ux_settings` (role suite, UX walks) were not on the list and ran with the real Sentry, Gemini, WhatsApp and Cloudinary settings. The list now names the settings that may read it.
+
+### QA‑BE‑049 — Pillow 13.0.0: CVE‑2026‑137940, no fixed release (OPEN, owner decision)
+- **Severity:** P3 here, but **the CI `pip-audit` step fails**, and with it every image build. The fault is in `ImageMath` divide / modulo; our code never uses `ImageMath`. Options: accept it in CI with `--ignore-vuln CVE-2026-137940` until a release fixes it, or wait.
+
+### QA‑BE‑050 — Listing history looked up the same people again for every row
+- **Severity:** P3 · `apps/properties/serializers.py`. One lookup per person and listing (up to 100 rows).
+
+**Reviewed, no defect:** provider keys (encrypted, write‑only, never sent to a changed address, masked in logs, not kept in the browser), SSRF guard, Claude adapter against the 2026‑10‑21 API guide, two‑step move to a new phone, invitations, invoice requests, moderation additions, listing transitions, payment return page.
+**Drill:** live‑chat socket (daphne) with Redis restarted, then stopped for 6 s and returned empty: closes with 1011, connects again about 1 s after Redis is back, events arrive.

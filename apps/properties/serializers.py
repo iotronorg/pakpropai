@@ -601,6 +601,15 @@ class ListingTransitionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_actor_kind(self, obj) -> str:
+        # One answer per person and listing: the history has up to 100 rows, mostly by the same few people.
+        kinds = self.__dict__.setdefault('_kinds', {})
+        key = (obj.actor_id, obj.property_id)
+        if key not in kinds:
+            kinds[key] = self._actor_kind(obj)
+        return kinds[key]
+
+    @staticmethod
+    def _actor_kind(obj) -> str:
         if obj.actor_id is None:
             return 'system'
         if getattr(obj.actor, 'role', None) == 'admin':

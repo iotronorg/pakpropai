@@ -740,5 +740,6 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
 - [ ] Web **and** worker servers need outbound https to `api.openai.com`, `api.anthropic.com`, `api.deepseek.com`, `generativelanguage.googleapis.com` and to organizations' own servers. A proxy set by environment variable is not used.
 - Optional settings (`.env.example`): `AI_LOCAL_ALLOWED_HOSTS` (leave empty in production unless you host a shared model), `AI_REASONING_HEADROOM`, `AI_PROVIDER_CHANGE_RATE`, `AI_ORG_OPENAI_TRANSCRIPTION_MODEL`, `AI_ORG_OPENAI_EMBEDDING_MODEL`.
 - [ ] Before announcing it, test one real key per provider: Settings → AI provider → Test connection, then a WhatsApp message, a photo and a voice note.
+- Limits (QA‑BE‑045): `AI_OWN_WEB_CALLS` (default half of `GUNICORN_THREADS`), `AI_OWN_WEB_CALLS_PER_ORG` 3, `AI_OWN_WEB_LIMIT_S` 110 (keep it below the proxy's 130 s), `AI_OWN_WORKER_LIMIT_S` 240.
 - Nothing changes for an organization until its owner or an admin switches.
 - **Rollback:** to send everyone back to the platform's AI without a deploy: `AIProviderConfig.objects.update(is_active=False)`. Reversing the migration deletes the stored keys.

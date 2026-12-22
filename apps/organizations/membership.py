@@ -329,6 +329,12 @@ def _holds_seat(user, organization) -> bool:
     return m is not None and (m.role in SEAT_ROLES or hasattr(user, 'agent_profile'))
 
 
+def _lock_seats(organization) -> None:
+    """QA-BE-047: counting seats and taking one is a single step, or two people accepting at the same moment both
+    get the last seat. Inside a transaction, before any membership row is locked (as ownership transfer does)."""
+    type(organization).objects.select_for_update(no_key=True).get(pk=organization.pk)
+
+
 def require_agent_seat(organization, role, *, user=None) -> None:
     """
     UX-J11 (owner 2026-12-17): inviting, accepting or changing someone to agent or freelance agent needs a
@@ -357,6 +363,7 @@ def invite_member(actor, organization, user, role, employment_type='internal', *
     """
     from apps.core.models import AuditLog
 
+    _lock_seats(organization)
     check_invite(actor, organization, role, employment_type, user=user)
     Membership = _model()
     membership = (Membership.objects.select_for_update()
@@ -612,6 +619,7 @@ def change_role(actor, membership, role, employment_type=None, *, request=None):
 
     _validate_choices(role, employment_type)
     Membership = _model()
+    _lock_seats(membership.organization)
     membership = Membership.objects.select_for_update().get(pk=membership.pk)
     if not membership.is_active:
         raise MembershipConflict('The membership is not active.')

@@ -134,8 +134,9 @@ def _run_own(config, op, *, what: str):
         raise LLMUnavailable(f'the organization provider {config.provider} keeps failing')
     started = time.monotonic()
     try:
-        backend = providers.build(config)
-        out = op(backend)
+        with providers.room(config):
+            backend = providers.build(config)
+            out = op(backend)
     except Exception as exc:
         committed = isinstance(exc, TurnCommitted)
         error = classify(exc.__cause__ if committed and exc.__cause__ else exc)

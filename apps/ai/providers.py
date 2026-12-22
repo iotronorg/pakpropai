@@ -20,6 +20,9 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -132,6 +135,47 @@ def capabilities(config) -> dict:
             'embeddings': spec.embeddings or bool(o.get('embedding_model'))}
 
 
+# ── Room for everyone else (QA-BE-045) ─────────────────────────────────────────
+
+_slots_lock, _slots, _held = threading.Lock(), Counter(), threading.local()
+
+
+@contextmanager
+def room(config):
+    """
+    Around every operation on an organization's provider. How long it takes is up to a server the customer
+    chose, and a web process has few threads, so in web processes at most ``AI_OWN_WEB_CALLS`` run at once
+    (``AI_OWN_WEB_CALLS_PER_ORG`` of one organization); more are refused with ``busy``. The whole operation has
+    one time limit. Background workers queue instead, with their own limit. A model call made inside another
+    one (a tool that ranks results) shares its slot and its time.
+    """
+    from celery import current_task
+
+    from .backends.wire import time_limit
+    if getattr(_held, 'on', False):
+        yield
+        return
+    if current_task:
+        with time_limit(settings.AI_OWN_WORKER_LIMIT_S):
+            yield
+        return
+    org = str(config.organization_id)
+    with _slots_lock:
+        if sum(_slots.values()) >= settings.AI_OWN_WEB_CALLS or _slots[org] >= settings.AI_OWN_WEB_CALLS_PER_ORG:
+            raise ProviderError('busy')
+        _slots[org] += 1
+    _held.on = True
+    try:
+        with time_limit(settings.AI_OWN_WEB_LIMIT_S):
+            yield
+    finally:
+        _held.on = False
+        with _slots_lock:
+            _slots[org] -= 1
+            if not _slots[org]:
+                del _slots[org]
+
+
 # ── Health of the provider in use ─────────────────────────────────────────────
 
 def _breaker_key(config) -> str:
@@ -144,7 +188,7 @@ def blocked(config) -> bool:
 
 
 def note_failure(config, error: ProviderError) -> None:
-    if error.code in ('refused', 'unsupported', 'bad_request'):      # about one request, not the connection
+    if error.code in ('refused', 'unsupported', 'bad_request', 'busy'):      # not about the connection
         return
     key = _breaker_key(config)
     cache.add(key, 0, settings.AI_BREAKER_SECONDS)
@@ -290,6 +334,14 @@ _PROBE_TOOL = {'name': 'ping', 'description': 'Connection test. Never needed.',
 def check(config) -> ProviderError | None:
     """One real call with the key, address and model. None when the assistant can work with it."""
     try:
+        with room(config):
+            return _check(config)
+    except ProviderError as exc:             # no room
+        return exc
+
+
+def _check(config) -> ProviderError | None:
+    try:
         backend = build(config)
         ask = [{'role': 'user', 'text': 'Connection test. Reply with the word OK.'}]
         try:
@@ -316,7 +368,8 @@ def check(config) -> ProviderError | None:
 def models_for(config) -> list[dict]:
     """The provider's own list for this key, so no list is kept in code. Raises ``ProviderError``."""
     try:
-        return build(config).list_models()[:500]
+        with room(config):
+            return build(config).list_models()[:500]
     except Exception as exc:  # noqa: BLE001
         raise classify(exc) from None
 
@@ -344,6 +397,8 @@ def _same(a, b, fields=_SAVED) -> bool:
 def record_test(config, error: ProviderError | None, *, actor=None) -> None:
     """Keep the result when what was tested is what is stored (a draft's result is only shown)."""
     from .models import AIProviderConfig
+    if error is not None and error.code == 'busy':       # nothing was tried
+        return
     _audit('ai.provider_tested', actor, config.organization, config.provider,
            {'ok': error is None, 'code': error.code if error else '', 'model': config.model})
     stored = AIProviderConfig.objects.filter(pk=config.pk).first()

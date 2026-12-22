@@ -90,6 +90,8 @@ def request_invoice(org, plan: str, *, by=None):
     if plan not in PLANS:
         raise InvoiceError(f'Unknown plan {plan!r}.')
     with transaction.atomic():
+        # QA-BE-046: the first request has no row to lock; without this a double click met the unique constraint (500).
+        type(org).objects.select_for_update(no_key=True).get(pk=org.pk)
         req = (InvoiceRequest.objects.select_for_update()
                .filter(organization=org, status=InvoiceRequest.Status.OPEN).first())
         if req is not None and req.plan == plan:

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -18,6 +20,31 @@ from .errors import ProviderError, classify, from_status
 
 MAX_BYTES = 8 * 1024 * 1024
 RETRY_AFTER_MAX_S = 2.0
+
+
+_until: ContextVar[float | None] = ContextVar('ai_wire_until', default=None)
+
+
+@contextmanager
+def time_limit(seconds: float):
+    """All provider calls inside share ``seconds`` (QA-BE-045): retries, refused parameters and tool steps
+    each start a new call, and together they must not hold a thread longer than this. The nearest end wins."""
+    end, outer = time.monotonic() + seconds, _until.get()
+    token = _until.set(end if outer is None else min(end, outer))
+    try:
+        yield
+    finally:
+        _until.reset(token)
+
+
+def _left(timeout: float) -> float:
+    end = _until.get()
+    if end is None:
+        return timeout
+    left = end - time.monotonic()
+    if left < 1:
+        raise ProviderError('timeout')
+    return min(timeout, left)
 
 
 def host_allowed(url: str) -> bool:
@@ -35,8 +62,9 @@ def request(method: str, url: str, *, headers: dict, timeout: float, allow_liste
     """``allow_listed``: the provider may live on an operator-approved internal host (Local only)."""
     guarded = not (allow_listed and host_allowed(url))
     for attempt in (1, 2):
+        seconds = _left(timeout)
         try:
-            status, body, answer_headers = outbound.bounded(method, url, headers=headers, timeout=timeout,
+            status, body, answer_headers = outbound.bounded(method, url, headers=headers, timeout=seconds,
                                                             max_bytes=MAX_BYTES, guarded=guarded, **kwargs)
         except Exception as exc:  # noqa: BLE001 - the original may hold the URL or headers
             raise classify(exc) from None

@@ -23,6 +23,7 @@ MESSAGES = {
     'provider_error': 'The provider had an internal error. Try again later.',
     'tools_unsupported': 'The model answers, but it does not support tool calling, which the assistant needs.',
     'embedding_unusable': 'The embedding model did not return the 768 numbers per text that knowledge search needs.',
+    'busy': 'Too many AI requests are running for your organization. Try again in a minute.',
     'unsupported': 'The selected provider does not support this feature.',
 }
 

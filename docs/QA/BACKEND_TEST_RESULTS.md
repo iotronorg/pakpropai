@@ -57,3 +57,12 @@ History before this engagement: `docs/development/TESTING_STATUS.md`.
 | Session 7 live check, QA‑BE‑044 | e2e stack, Redis stopped; 45 probes in a burst | new | `503 degraded` naming `redis`, `celery_broker` (was 500); 45 × 200 (old limit: 429 after 30) |
 | Session 7 intermediate full run | `scripts/dev/test.sh` (started before the certificate sweep) | intermediate | **3675 passed, 1 skipped, 0 failed** (18 min) |
 | **After QA‑BE‑043…044 (2026‑12‑16)** | `scripts/dev/test.sh` under `caffeinate -i` | final | **3678 passed, 1 skipped, 0 failed**, 1204 subtests (26 min). `spectacular --validate --fail-on-warn` exit 0, schema **byte‑identical** to the web copy. Bandit (CI step, clean container) **0 medium/high**. `test_runbooks.py` 14 passed (new runbook). Fresh journey **94/94**; API fuzz 1868 jobs, **0 failing operations, 0 server errors**; stack removed |
+
+### Session 8 (2026‑12‑22)
+| Run | Result |
+|---|---|
+| Baseline at `9f39ce8` | 3849 passed, 1 skipped, 0 failed |
+| New tests on old code | both races failed (3 of 4 `IntegrityError`; 4 of 4 took 1 seat); 1 of the 2 wall‑clock cases failed (slow headers); overlay read `.env` |
+| **Final code (QA‑BE‑045…048, 050)** | **3861 passed, 1 skipped, 0 failed**; journey 94/94; fuzz 1912 jobs, 0 failing, 0 server errors; role suite 375/375; no missing migration |
+
+Faster full run: split the test files over 6 pytest containers, each with its own database name and its own Redis (shared Redis or database breaks both runs): 4–5 min instead of 17–26.
