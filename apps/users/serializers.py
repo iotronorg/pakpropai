@@ -7,8 +7,11 @@ from .models import User, _PK_CNIC_RE
 _E164_RE = re.compile(r'^\+\d{7,15}$')
 
 
+CODE_CHANNEL_CHOICES = [('whatsapp', 'WhatsApp'), ('email', 'Email')]
+
+
 def _channel():
-    return serializers.ChoiceField(choices=('whatsapp', 'email'), required=False, default='whatsapp',
+    return serializers.ChoiceField(choices=CODE_CHANNEL_CHOICES, required=False, default='whatsapp',
                                    help_text='How the code is sent; `email` needs a verified address')
 
 

@@ -379,6 +379,7 @@ SPECTACULAR_SETTINGS = {
         # Backend session 51 (FBG-147…152)
         'LanguageEnum': 'apps.organizations.models.Organization.Language',   # keeps its name next to WebLanguageEnum
         'WebLanguageEnum': 'apps.ai.lang.WEB_LANGUAGE_CHOICES',
+        'CodeChannelEnum': 'apps.users.serializers.CODE_CHANNEL_CHOICES',   # sign-in codes: WhatsApp or email
         'AIUnavailableCodeEnum': 'apps.ai.lang.AI_UNAVAILABLE_CODES',
         'SearchReasonCodeEnum': 'apps.properties.search_views.REASON_CODES',
         'InvestmentNoteCodeEnum': 'apps.properties.investment.NOTE_CODES',
