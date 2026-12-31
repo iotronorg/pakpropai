@@ -393,6 +393,7 @@ def _account(user):
     OutstandingToken.objects.filter(user=user).update(user=None)
     user.is_active, user.mfa_enabled, user.name, user.email = False, False, _DELETED, \
         f'deleted_{uuid.uuid4().hex[:8]}@deleted.invalid'
+    user.verified_email = ''
     user.phone, user.cnic, user.ntn = _placeholder(), None, None
     user.set_unusable_password()
     user.save()

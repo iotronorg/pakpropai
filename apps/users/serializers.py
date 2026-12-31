@@ -7,8 +7,14 @@ from .models import User, _PK_CNIC_RE
 _E164_RE = re.compile(r'^\+\d{7,15}$')
 
 
+def _channel():
+    return serializers.ChoiceField(choices=('whatsapp', 'email'), required=False, default='whatsapp',
+                                   help_text='How the code is sent; `email` needs a verified address')
+
+
 class SendOTPSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=20)
+    channel = _channel()
 
     def validate_phone(self, value):
         v = value.strip().replace(' ', '').replace('-', '')
@@ -24,6 +30,7 @@ class SendOTPSerializer(serializers.Serializer):
 class VerifyOTPSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=20)
     code  = serializers.CharField(max_length=6, min_length=6)
+    channel = _channel()
 
     def validate_phone(self, value):
         v = value.strip().replace(' ', '').replace('-', '')
@@ -97,12 +104,14 @@ class PasswordLoginSerializer(serializers.Serializer):
 
 class PasswordResetRequestSerializer(serializers.Serializer):
     phone = serializers.RegexField(r'^\+\d{7,15}$')
+    channel = _channel()
 
 
 class PasswordResetConfirmSerializer(serializers.Serializer):
     phone        = serializers.RegexField(r'^\+\d{7,15}$')
     code         = serializers.CharField(min_length=6, max_length=6)
     new_password = serializers.CharField(write_only=True)
+    channel      = _channel()
 
     def validate_new_password(self, value):
         try:
@@ -110,6 +119,14 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.messages)
         return value
+
+
+class EmailCodeRequestSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+
+
+class EmailCodeConfirmSerializer(serializers.Serializer):
+    code = serializers.CharField(min_length=6, max_length=6)
 
 
 class PasswordChangeSerializer(serializers.Serializer):

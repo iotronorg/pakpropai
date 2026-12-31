@@ -10,7 +10,7 @@ from drf_spectacular.utils import (
 from rest_framework import serializers
 
 from .serializers import (
-    PasswordChangeSerializer, PasswordLoginSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
+    EmailCodeConfirmSerializer, EmailCodeRequestSerializer, PasswordChangeSerializer, PasswordLoginSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
     RegistrationOTPVerifySerializer, SendOTPSerializer, UserCreateSerializer, UserListSerializer, UserSerializer,
     VerifyOTPSerializer,
 )
@@ -41,7 +41,7 @@ def login(name: str, signed_in):
 send_otp = extend_schema(
     request=SendOTPSerializer,
     responses={200: inline_serializer('OtpSent', {'message': serializers.CharField(), 'phone': serializers.CharField()}),
-               400: ERROR, 429: ERROR})
+               400: ERROR, 409: ERROR, 429: ERROR})
 verify_otp = extend_schema(
     request=VerifyOTPSerializer, description=LOGIN_NOTE,
     responses={200: login('OtpLoginResult', inline_serializer('OtpLoginUser', {'user': UserSerializer()})),
@@ -70,12 +70,18 @@ csrf = extend_schema(responses={200: inline_serializer('CsrfToken', {'csrfToken'
 registration_verify = extend_schema(request=RegistrationOTPVerifySerializer,
                                     responses={200: message('RegistrationVerified'), 400: ERROR})
 reset_request = extend_schema(request=PasswordResetRequestSerializer,
-                              responses={200: message('PasswordResetRequested')},
+                              responses={200: message('PasswordResetRequested'), 409: ERROR},
                               description='Always 200, whether or not the phone is registered.')
 reset_confirm = extend_schema(request=PasswordResetConfirmSerializer, description=LOGIN_NOTE,
                               responses={200: login('PasswordResetResult', UserSerializer), 400: ERROR})
 password_change = extend_schema(request=PasswordChangeSerializer,
                                 responses={200: message('PasswordChanged'), 400: ERROR})
+
+email_send_code = extend_schema(request=EmailCodeRequestSerializer,
+                                responses={200: message('EmailCodeSent'), 400: ERROR, 409: ERROR, 429: ERROR})
+email_verify = extend_schema(request=EmailCodeConfirmSerializer,
+                             responses={200: message('EmailVerified'), 400: ERROR})
+
 
 def _admin_list():
     from .serializers import UserAdminListSerializer

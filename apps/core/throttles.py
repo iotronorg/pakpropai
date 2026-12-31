@@ -19,6 +19,11 @@ def otp_phone(request) -> str:
     return phone
 
 
+def _otp_channel(request, view) -> str:
+    """Emailed codes count separately, so a person who used up the WhatsApp tries can still fall back."""
+    return ':email' if getattr(view, 'email_codes', False) and _field(request, 'channel') == 'email' else ''
+
+
 class HealthThrottle(AnonRateThrottle):
     """QA-BE-044: /health/ has its own per-address limit (load balancer and container probes share an address and
     poll often; the 30/min anonymous limit marked a healthy instance down) and fails open when the cache is
@@ -38,7 +43,7 @@ class OtpSendThrottle(AnonRateThrottle):
     def get_cache_key(self, request, view):
         phone = otp_phone(request)
         if phone:
-            return f'throttle_otp_{phone}'
+            return f'throttle_otp_{phone}{_otp_channel(request, view)}'
         return super().get_cache_key(request, view)
 
 
@@ -49,7 +54,7 @@ class OtpDailyThrottle(AnonRateThrottle):
     def get_cache_key(self, request, view):
         phone = otp_phone(request)
         if phone:
-            return f'throttle_otp_daily_{phone}'
+            return f'throttle_otp_daily_{phone}{_otp_channel(request, view)}'
         return super().get_cache_key(request, view)
 
 

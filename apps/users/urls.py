@@ -5,6 +5,7 @@ from .views import (
     CookieTokenRefreshView, UserCollectionView, UserDetailView, NotificationPreferencesView,
     CsrfTokenView, PasswordLoginView, RegistrationOTPVerifyView,
     PasswordResetRequestView, PasswordResetConfirmView, PasswordChangeView,
+    EmailCodeRequestView, EmailCodeConfirmView,
 )
 
 from .sessions import AuthSessionsView, AuthSessionView
@@ -29,6 +30,8 @@ urlpatterns = [
     path('me/',            MeView.as_view(),                 name='me'),
     path('link-token/exchange/', views_link.LinkTokenExchangeView.as_view(), name='link-token-exchange'),  # FBG-014
     path('me/notification-preferences/', NotificationPreferencesView.as_view(), name='notification-preferences'),
+    path('me/email/send-code/', EmailCodeRequestView.as_view(), name='email-send-code'),
+    path('me/email/verify/',    EmailCodeConfirmView.as_view(), name='email-verify'),
     path('sessions/',           AuthSessionsView.as_view(),  name='auth-sessions'),          # FBG-080
     path('sessions/<uuid:pk>/', AuthSessionView.as_view(),   name='auth-session'),
     path('logout/',        LogoutView.as_view(),             name='logout'),

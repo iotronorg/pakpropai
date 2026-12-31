@@ -67,6 +67,8 @@ class SessionSerializer(UserSerializer):
     platform_role = serializers.CharField(read_only=True, allow_null=True)
     mfa_enabled = serializers.BooleanField(read_only=True)
     mfa_required = serializers.SerializerMethodField()
+    email_verified = serializers.BooleanField(read_only=True)
+    has_password = serializers.BooleanField(source='has_usable_password', read_only=True)
     memberships = serializers.SerializerMethodField()
     active_organization_id = serializers.SerializerMethodField()
     moderator_markets = serializers.SerializerMethodField()
@@ -78,7 +80,7 @@ class SessionSerializer(UserSerializer):
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + (
-            'platform_role', 'mfa_enabled', 'mfa_required', 'memberships', 'active_organization_id',
+            'platform_role', 'mfa_enabled', 'mfa_required', 'email_verified', 'has_password', 'memberships', 'active_organization_id',
             'moderator_markets', 'is_global_moderator', 'features', 'locale', 'time_zone', 'effective_time_zone')
         read_only_fields = UserSerializer.Meta.read_only_fields + ('platform_role', 'mfa_enabled')
 

@@ -69,10 +69,10 @@ from .serializers import (
     SendOTPSerializer, VerifyOTPSerializer, UserSerializer, UserListSerializer,
     UserCreateSerializer, PasswordLoginSerializer, PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer, PasswordChangeSerializer,
-    RegistrationOTPVerifySerializer,
+    RegistrationOTPVerifySerializer, EmailCodeRequestSerializer, EmailCodeConfirmSerializer,
 )
 from . import openapi as API
-from .services import OTPService
+from .services import EmailCodeService, OTPService
 from apps.core.errors import ApiError
 
 logger = logging.getLogger(__name__)
@@ -93,7 +93,13 @@ def _awaiting_org_verification(phone: str) -> bool:
     ).exists()
 
 
+def _require_email_codes() -> None:
+    if not EmailCodeService.available():
+        raise ApiError('Codes by email are not available.', 'auth.email_unavailable', 409)
+
+
 class SendOTPView(APIView):
+    email_codes = True                         # OtpSendThrottle: emailed codes have their own limit
     authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     ALLOWED_PURPOSES = ('otp_login', 'registration_verify', 'org_registration')
@@ -111,6 +117,14 @@ class SendOTPView(APIView):
         if purpose not in self.ALLOWED_PURPOSES:
             from rest_framework.exceptions import ValidationError
             raise ValidationError({'purpose': f"Must be one of: {', '.join(self.ALLOWED_PURPOSES)}."})
+        if serializer.validated_data['channel'] == 'email':
+            if purpose != 'otp_login':         # the other purposes prove the phone number
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({'channel': 'This code can only be sent by WhatsApp.'})
+            _require_email_codes()
+            EmailCodeService.send(phone, 'email_login')
+            return Response({'message': 'If this account has a verified email address, a code was sent to it.',
+                             'phone': phone}, status=status.HTTP_200_OK)
         if purpose == 'org_registration' and not _awaiting_org_verification(phone):
             # FBG-086: a new code only for an organization sign-up that waits for it. Same answer
             # otherwise, so the endpoint does not reveal which numbers have registered.
@@ -139,6 +153,7 @@ class SendOTPView(APIView):
 
 
 class VerifyOTPView(APIView):
+    email_codes = True
     authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes = [OtpSendThrottle, OtpDailyThrottle]
@@ -151,8 +166,14 @@ class VerifyOTPView(APIView):
         phone = serializer.validated_data['phone']
         code  = serializer.validated_data['code']
 
+        by_email = serializer.validated_data['channel'] == 'email'
         try:
-            user = OTPService.verify_login(phone, code)
+            if by_email:
+                user = EmailCodeService.verify(phone, code, 'email_login')
+                user.last_active = timezone.now()
+                user.save(update_fields=['last_active'])
+            else:
+                user = OTPService.verify_login(phone, code)
         except ValueError as exc:
             raise ApiError(str(exc), 'auth.otp_invalid', 400)
 
@@ -160,7 +181,8 @@ class VerifyOTPView(APIView):
             raise ApiError('Your account has been deactivated. Please contact support.', 'auth.account_deactivated', 403)
 
         from .mfa import login_response              # T-1011: second factor when enrolled
-        _claim_invites(user)
+        if not by_email:                            # an emailed code does not prove the number
+            _claim_invites(user)
         return login_response(user, {'user': UserSerializer(user).data}, request=request)
 
 
@@ -551,6 +573,7 @@ class RegistrationOTPVerifyView(APIView):
 
 
 class PasswordResetRequestView(APIView):
+    email_codes = True
     authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes   = [OtpSendThrottle, OtpDailyThrottle]
@@ -562,6 +585,11 @@ class PasswordResetRequestView(APIView):
             return Response(serializer.errors, status=400)
 
         phone     = serializer.validated_data['phone']
+        if serializer.validated_data['channel'] == 'email':
+            _require_email_codes()
+            EmailCodeService.send(phone, 'email_password_reset')
+            return Response({'detail': 'If that account has a verified email address, a reset code was sent to it.'},
+                            status=200)
         UserModel = get_user_model()
         user      = UserModel.objects.filter(phone=phone).first()
 
@@ -583,6 +611,7 @@ class PasswordResetRequestView(APIView):
 
 
 class PasswordResetConfirmView(APIView):
+    email_codes = True
     authentication_classes = []                # FBG-085: a dead cookie must not block signing in
     permission_classes = [AllowAny]
     throttle_classes   = [OtpSendThrottle]
@@ -598,7 +627,10 @@ class PasswordResetConfirmView(APIView):
         new_password = serializer.validated_data['new_password']
 
         try:
-            OTPService.verify(phone, code, purpose='password_reset')
+            if serializer.validated_data['channel'] == 'email':
+                EmailCodeService.verify(phone, code, 'email_password_reset')
+            else:
+                OTPService.verify(phone, code, purpose='password_reset')
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=400)
 
@@ -618,7 +650,7 @@ class PasswordResetConfirmView(APIView):
         user.set_password(new_password)
         user.save(update_fields=['password'])
 
-        # T-1011: a reset proves phone access only; an enrolled user still needs the second factor.
+        # T-1011: a reset proves phone or email access only; an enrolled user still needs the second factor.
         from .mfa import login_response
         return login_response(user, UserSerializer(user).data, request=request)
 
@@ -647,6 +679,53 @@ class PasswordChangeView(APIView):
             BlacklistedToken.objects.get_or_create(token=token)
 
         return Response({'detail': 'Password updated.'}, status=200)
+
+
+class EmailCodeRequestView(APIView):
+    """
+    POST /auth/me/email/send-code/ {current_password} — email a code to the account's address.
+    The password is asked because a verified address becomes a way to sign in: a borrowed
+    session must not be able to add one.
+    """
+    permission_classes = [IsAuthenticated]
+
+    @API.email_send_code
+    def post(self, request):
+        serializer = EmailCodeRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        _require_email_codes()
+        if not user.email:
+            raise ApiError('Add an email address to your profile first.', 'auth.email_missing', 400)
+        if not user.has_usable_password():
+            raise ApiError('Set a password first.', 'auth.password_not_set', 400)
+        if not user.check_password(serializer.validated_data['current_password']):
+            raise ApiError('Current password is incorrect.', 'auth.password_wrong', 400)
+        try:
+            EmailCodeService.issue_to(user, 'email_verify')
+        except ValueError as exc:
+            raise ApiError(str(exc), 'auth.otp_rate_limited', 429)
+        return Response({'detail': 'Code sent.'})
+
+
+class EmailCodeConfirmView(APIView):
+    """POST /auth/me/email/verify/ {code} — the address is the person's: sign-in codes may go to it."""
+    permission_classes = [IsAuthenticated]
+
+    @API.email_verify
+    def post(self, request):
+        serializer = EmailCodeConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        try:
+            # Bound to the address: a code sent to an earlier one does not verify the current one.
+            OTPService.verify(user.phone, serializer.validated_data['code'], purpose='email_verify', bind=user.email)
+        except ValueError as exc:
+            raise ApiError(str(exc), 'auth.otp_invalid', 400)
+        user.verified_email = user.email
+        user.save(update_fields=['verified_email'])
+        return Response({'detail': 'Email address verified.'})
+
 
 class LinkTokenExchangeView(APIView):
     """

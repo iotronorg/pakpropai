@@ -186,7 +186,7 @@ WHERE key IN ('scraper_search_enabled','feature_deal_lock','feature_voice_calls'
   - `properties.0038`: nullable FK plus a precision column with a DB default. The FK check scans the table once, while every value is NULL.
   - `properties.0039`: concurrent index; run it on a direct DB connection.
 - **After rollout:** run `python manage.py match_listing_locations` (batched; prints coverage). Then work the review queue in *Admin → Locations* (filter "verified: No"): verify the real places and merge the misspellings. Restart celery beat so it picks up the hourly `link-unmatched-listings` job.
-- **Branding:** user‑facing text is now RealTron. The WhatsApp OTP template is approved by Meta, so **edit and re‑submit its body text ("Your RealTron AI code is …") in Meta Business Manager**. The code only sends parameters.
+- **Branding:** user‑facing text is now RealTron. The WhatsApp OTP template must be an *Authentication* template with a **Copy code** button, in `en_US`. Meta fixes its body wording (`<code> is your verification code.`), so there is no RealTron text to edit; people see the sender's business display name, so check that it says RealTron. The code sends the OTP in both the body and the button.
 
 ## 22. Session‑9 change: listing schema contract, part 1 (T‑1070g‑1)
 - **Order matters:** run `migrate` (`properties 0040` trigger, `0041` non‑atomic repair) **before** rolling out the new pods. Pods of the previous release keep working with these migrations applied. New pods without the trigger would fail inserts (NOT NULL `area_unit`/`property_type`).

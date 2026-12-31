@@ -191,8 +191,12 @@ class WhatsAppClient:
         template_name    = SystemConfigService.get('wa_otp_template_name')
         default_placeholder = 'otp_verification'
         if template_name and template_name != default_placeholder:
+            # Meta authentication templates need the code twice: in the body and in the
+            # copy-code button, which is sent as sub_type "url" with a string index.
+            parameters = [{'type': 'text', 'text': code}]
             components = [
-                {'type': 'body', 'parameters': [{'type': 'text', 'text': code}]}
+                {'type': 'body', 'parameters': parameters},
+                {'type': 'button', 'sub_type': 'url', 'index': '0', 'parameters': parameters},
             ]
             return self.send_template(phone, template_name, components=components)
         body = f"Your RealTron AI verification code is: *{code}*\n\nExpires in 5 minutes. Do not share."

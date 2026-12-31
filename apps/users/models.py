@@ -61,6 +61,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     phone     = models.CharField(max_length=20, unique=True, db_index=True, validators=[_phone_validator])
     name      = models.CharField(max_length=200, blank=True, null=True)
     email     = models.EmailField(blank=True)
+    # The address the person proved with a code. Codes are emailed only while it is still ``email``
+    # (``email_verified``), so changing the address anywhere ends the verification.
+    verified_email = models.EmailField(blank=True, default='', db_default='')
     role      = models.CharField(max_length=20, choices=Role.choices, default=Role.CLIENT)
     platform_role = models.CharField(
         max_length=30,
@@ -92,6 +95,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         db_table = 'users'
 
+    @property
+    def email_verified(self) -> bool:
+        return bool(self.email) and self.email.lower() == self.verified_email.lower()
+
     def clean(self):
         # Validate CNIC only for Pakistani phone numbers (prefix +92 or 03).
         # For other markets, any national ID format is accepted.
@@ -114,6 +121,10 @@ class OTPCode(models.Model):
         OTP_LOGIN           = 'otp_login',           'OTP Login'
         REGISTRATION_VERIFY = 'registration_verify', 'Registration Verify'
         PASSWORD_RESET      = 'password_reset',      'Password Reset'
+        # Emailed codes have their own purposes: they never prove the phone number.
+        EMAIL_LOGIN          = 'email_login',          'Login code by email'
+        EMAIL_PASSWORD_RESET = 'email_password_reset', 'Password reset code by email'
+        EMAIL_VERIFY         = 'email_verify',         'Email address verification'
 
     phone      = models.CharField(max_length=20, db_index=True)
     # T-1010 / KI-016: only a keyed HMAC of the code is stored, never the code.
@@ -144,21 +155,22 @@ class OTPCode(models.Model):
         )
 
     @staticmethod
-    def hash_code(phone: str, purpose: str, code: str) -> str:
-        """Keyed HMAC-SHA256 bound to phone + purpose (key: FIELD_HASH_KEY / encryption key)."""
+    def hash_code(phone: str, purpose: str, code: str, bind: str = '') -> str:
+        """Keyed HMAC-SHA256 bound to phone + purpose, and to ``bind`` (the address an email code
+        was sent to) when given (key: FIELD_HASH_KEY / encryption key)."""
         from apps.core.crypto import blind_index
-        return blind_index(f'otp:v1:{purpose}:{phone}:{code}')
+        return blind_index(f'otp:v1:{purpose}:{phone}:{code}' + (f':{bind.lower()}' if bind else ''))
 
-    def set_code(self, code: str) -> None:
+    def set_code(self, code: str, bind: str = '') -> None:
         """Store the hash and keep the plaintext on this instance only (for delivery)."""
         self.code = code
-        self.code_hash = self.hash_code(self.phone, self.purpose, code)
+        self.code_hash = self.hash_code(self.phone, self.purpose, code, bind)
 
-    def check_code(self, code: str) -> bool:
+    def check_code(self, code: str, bind: str = '') -> bool:
         import hmac
         if not code or not self.code_hash:
             return False
-        return hmac.compare_digest(self.code_hash, self.hash_code(self.phone, self.purpose, str(code)))
+        return hmac.compare_digest(self.code_hash, self.hash_code(self.phone, self.purpose, str(code), bind))
 
     def __str__(self):
         return f"OTP for {self.phone} — used={self.is_used}"

@@ -76,7 +76,7 @@ _Last updated: 2026-12-14 (session 71; git commit subjects number sessions diffe
 ## Open questions (non‑blocking)
 - GitHub Actions has not run the updated workflow (no push).
 - T‑1060a (location tree) is done and needs no new infrastructure. Before T‑1060b/c are deployed, the operator must provide PostGIS in every DB and `GOOGLE_MAPS_API_KEY`.
-- Meta: re‑submit the OTP template body with the RealTron name.
+- Meta: get an *Authentication* template with a Copy code button (`en_US`) approved and set `WA_OTP_TEMPLATE_NAME`. Its wording is fixed by Meta; the RealTron name comes from the business display name.
 
 ## Operator actions before deploying these changes
 - **Session 41** (checklist §80): migration **`escrow 0009`** (rolling-safe; needs a stable `FIELD_HASH_KEY`). New org knowledge API `/api/v1/ai/knowledge/` (Gemini embedding calls per upload, rate-limited). The legacy listing API hides contacts in private sellers' text. Deal locks refuse sandbox, expired and inactive-market listings. `check_release` warns on an empty `CLAMAV_HOST`.

@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 # kind → dotted path of the handler. Explicit so a worker never depends on import order.
 HANDLERS: dict[str, str] = {
     'whatsapp.otp':          'apps.notifications.delivery.deliver_otp',
+    'email.otp':             'apps.notifications.delivery.deliver_email_otp',
     'notification.whatsapp': 'apps.notifications.delivery.deliver_notification',
     'notification.email':    'apps.notifications.delivery.deliver_email',
     'whatsapp.text':         'apps.notifications.delivery.deliver_whatsapp_text',
@@ -45,7 +46,7 @@ HANDLERS: dict[str, str] = {
     'whatsapp.image':        'apps.whatsapp.delivery.deliver_image',         # FBG-013 / FBG-025
 }
 # Payload is wiped once the message reaches a terminal state (data minimisation).
-SENSITIVE_KINDS = frozenset({'whatsapp.otp', 'whatsapp.text', 'notification.email', 'whatsapp.template',
+SENSITIVE_KINDS = frozenset({'whatsapp.otp', 'email.otp', 'whatsapp.text', 'notification.email', 'whatsapp.template',
                              'whatsapp.image'})
 
 LEASE = timedelta(minutes=2)

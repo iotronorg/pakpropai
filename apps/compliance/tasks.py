@@ -125,7 +125,7 @@ def generate_data_export(request_id: str):
             'user': {
                 'phone': user.phone,
                 'name':  getattr(user, 'name', ''),
-                'email': getattr(user, 'email', ''),
+                'email': getattr(user, 'email', ''), 'verified_email': user.verified_email,
                 'cnic': user.cnic, 'ntn': user.ntn, 'role': user.role,
                 'created_at': user.created_at, 'last_active': user.last_active,
             },

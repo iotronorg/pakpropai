@@ -715,7 +715,7 @@ The `Procfile` (web / worker / beat) still works on Heroku-style hosts, but that
 3. **Platform settings:** log in to the frontend as admin → **Settings**. Enter the WhatsApp, Gemini and payment credentials, check the feature flags, and confirm `setup_complete` is `true`. Frozen MVP modules (deal lock, voice, syndication, portal scraping) must stay off in production.
 4. **Data:** `python manage.py ingest_knowledge --market-packs` (the deploy runs it too) and `python manage.py import_fx_rates` (enter PKR by hand).
 5. **WhatsApp webhook** (Meta → WhatsApp → Configuration): callback `https://api.yourdomain.com/api/v1/whatsapp/webhook/`, verify token = `WA_VERIFY_TOKEN`, subscribe to `messages`.
-6. **OTP template** (Meta → Message Templates): category *Authentication*, name = `WA_OTP_TEMPLATE_NAME`, body `Your RealTron AI code is {{1}}. Expires in 5 minutes.` Approval takes 1–24 h.
+6. **OTP template** (Meta → Message Templates): category *Authentication*, code delivery *Copy code*, language *English (US)* (`en_US`), name = `WA_OTP_TEMPLATE_NAME`, expiry 5 minutes, security recommendation on. Meta fixes the body wording (`<code> is your verification code.`), so it can't be customised. Approval takes 1–24 h.
 7. **Stripe webhook:** `https://api.yourdomain.com/api/v1/billing/webhook/stripe/`, with its secret in `STRIPE_WEBHOOK_SECRET`.
 8. **End-to-end:** `curl -X POST https://api.yourdomain.com/api/v1/auth/otp/send/ -H "Content-Type: application/json" -d '{"phone":"+92300…"}'`, then run `python scripts/smoke_test.py` with `STAGING_URL` set.
 9. Work through the rest of [`docs/development/GO_LIVE_CHECKLIST.md`](docs/development/GO_LIVE_CHECKLIST.md), including running a backup restore drill.

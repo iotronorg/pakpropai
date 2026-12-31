@@ -55,6 +55,39 @@ def deliver_otp(msg, payload) -> str:
     return _confirmed(get_wa_client(None).send_otp(phone, code, buffer_on_failure=False))
 
 
+# subject, text ({code}); the person's language, else English
+_EMAIL_OTP = {
+    'en': ('Your RealTron code', 'Your RealTron code is {code}\n\nIt works for 5 minutes. Do not share it. '
+           'If you did not ask for it, you can ignore this email.'),
+    'ur': ('آپ کا RealTron کوڈ', 'آپ کا RealTron کوڈ {code} ہے۔\n\nیہ 5 منٹ تک کارآمد ہے۔ اسے کسی کو نہ بتائیں۔ '
+           'اگر آپ نے یہ نہیں مانگا تو اس ای میل کو نظر انداز کریں۔'),
+    'ar': ('رمز RealTron الخاص بك', 'رمز RealTron الخاص بك هو {code}\n\nالرمز صالح لمدة 5 دقائق. لا تشاركه مع أحد. '
+           'إذا لم تطلبه فتجاهل هذه الرسالة.'),
+}
+
+
+def enqueue_email_otp(otp, user):
+    """Queue a code to the user's email address. Notification preferences do not apply: they asked for it."""
+    return outbox.enqueue(
+        'email.otp',
+        {'address': user.email, 'code': otp.code, 'locale': user.locale},
+        key=f'otp:{otp.pk}',
+        expires_at=otp.expires_at,
+        max_attempts=4,
+    )
+
+
+def deliver_email_otp(msg, payload) -> str:
+    from django.core.mail import EmailMessage
+    address, code = payload.get('address'), payload.get('code')
+    if not address or not code:
+        raise PermanentDeliveryError('payload missing address/code')
+    subject, body = _EMAIL_OTP.get(payload.get('locale') or 'en', _EMAIL_OTP['en'])
+    EmailMessage(subject, body.format(code=code), to=[address],
+                 headers={'Message-ID': f'<{msg.pk}@realtron>', 'Auto-Submitted': 'auto-generated'}).send()
+    return ''
+
+
 # ── Notifications ─────────────────────────────────────────────────────────────
 
 def enqueue_notification(notification, *, retry: bool = False):
